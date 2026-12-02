@@ -1,20 +1,26 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
-import { api, errorText, type Status } from "../api";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import {
+  api,
+  ApiError,
+  errorText,
+  type Setting,
+  type Settings,
+  type SettingsGroup,
+  type SettingsPatch,
+  type SettingValue,
+  type Status,
+} from "../api";
 import { formatSize, percent } from "../format";
 import { href } from "../router";
 import { BackIcon } from "../components/Icons";
 
-// The limit field is in GB using the same 1024-based units as formatSize, so
-// the number typed matches the number shown on the usage bar.
-const GB = 1024 ** 3;
-
-function toGB(bytes: number): string {
-  return String(Math.round((bytes / GB) * 10) / 10);
-}
+// The page is drawn from the settings schema the server sends: one panel per
+// group, one control per setting type. Only the cache usage meter and the
+// System panel are not settings.
 
 export function SettingsPage() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [limit, setLimit] = useState("");
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadStatus = () =>
@@ -27,13 +33,18 @@ export function SettingsPage() {
     void loadStatus();
     api
       .settings()
-      .then((s) => setLimit(toGB(s.cacheLimitBytes)))
+      .then(setSettings)
       .catch((err: unknown) => setLoadError(errorText(err)));
     const t = window.setInterval(() => {
       if (!document.hidden) void loadStatus();
     }, 5000);
     return () => window.clearInterval(t);
   }, []);
+
+  const onSaved = (s: Settings) => {
+    setSettings(s);
+    void loadStatus();
+  };
 
   return (
     <div className="page narrow">
@@ -48,24 +59,11 @@ export function SettingsPage() {
         </div>
       )}
 
-      <section className="panel" aria-labelledby="cache-heading">
-        <h2 id="cache-heading" className="panel-title">
-          Cache
-        </h2>
-        {status && <CacheUsage status={status} />}
-        <CacheLimitForm
-          value={limit}
-          onChange={setLimit}
-          onSaved={(bytes) => {
-            setLimit(toGB(bytes));
-            void loadStatus();
-          }}
-        />
-        <p className="hint">
-          When the cache grows past this limit, the least recently watched items that are not kept
-          are removed from disk; they stay in your library and download again when you play them.
-        </p>
-      </section>
+      {settings?.groups.map((group) => (
+        <GroupPanel key={group.id} group={group} onSaved={onSaved}>
+          {group.id === "cache" && status && <CacheUsage status={status} />}
+        </GroupPanel>
+      ))}
 
       <section className="panel" aria-labelledby="system-heading">
         <h2 id="system-heading" className="panel-title">
@@ -112,70 +110,327 @@ function CacheUsage({ status }: { status: Status }) {
   );
 }
 
-type FormProps = {
-  value: string;
-  onChange: (v: string) => void;
-  onSaved: (bytes: number) => void;
-};
+/** What the user has typed or toggled but not saved yet, by key. */
+type Drafts = Record<string, string | boolean>;
 
-function CacheLimitForm({ value, onChange, onSaved }: FormProps) {
-  const [busy, setBusy] = useState(false);
+const editable = (s: Setting) => !s.locked && !s.envOnly;
+
+/** The text an input shows for a saved value. */
+function inputText(s: Setting): string {
+  return s.value === undefined ? "" : String(s.value);
+}
+
+/** A value for reading, not editing. */
+function displayValue(s: Setting, v: SettingValue | undefined): string {
+  if (s.type === "secret") return s.set ? "Set" : "Not set";
+  if (typeof v === "boolean") return v ? "On" : "Off";
+  if (v === undefined || v === "") return "None";
+  if (s.type === "enum") return s.options?.find((o) => o.value === v)?.label ?? String(v);
+  return s.unit ? `${v} ${s.unit}` : String(v);
+}
+
+/** Turns a draft into the value to send, or a message saying what is wrong. */
+function parseDraft(s: Setting, draft: string | boolean): { value: SettingValue } | { error: string } {
+  if (typeof draft === "boolean") return { value: draft };
+  if (s.type === "int" || s.type === "number") {
+    const n = Number(draft.trim());
+    if (draft.trim() === "" || !Number.isFinite(n)) return { error: "Enter a number." };
+    return { value: n };
+  }
+  if (s.type === "secret" && draft === "") return { error: "Enter a value, or cancel." };
+  return { value: draft };
+}
+
+type GroupProps = { group: SettingsGroup; onSaved: (s: Settings) => void; children?: ReactNode };
+
+function GroupPanel({ group, onSaved, children }: GroupProps) {
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const headingId = useId();
+  const dirty = Object.keys(drafts).length > 0;
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const gb = Number(value);
-    if (!Number.isFinite(gb) || gb <= 0) {
-      setMessage({ kind: "error", text: "Enter a size in GB greater than zero." });
-      return;
-    }
+  const setDraft = (s: Setting, draft: string | boolean | undefined) => {
+    setDrafts((d) => {
+      const next = { ...d };
+      // A draft equal to the saved value is no change at all.
+      const unchanged = s.type !== "secret" && (draft === s.value || draft === inputText(s));
+      if (draft === undefined || unchanged) delete next[s.key];
+      else next[s.key] = draft;
+      return next;
+    });
+    setErrors((e) => {
+      const { [s.key]: _, ...rest } = e;
+      return rest;
+    });
+    setMessage(null);
+  };
+
+  const send = async (patch: SettingsPatch) => {
     setBusy(true);
     setMessage(null);
     try {
-      const saved = await api.saveSettings({ cacheLimitBytes: Math.round(gb * GB) });
-      onSaved(saved.cacheLimitBytes);
+      const saved = await api.updateSettings(patch);
+      setDrafts((d) => {
+        const next = { ...d };
+        for (const key of Object.keys(patch)) delete next[key];
+        return next;
+      });
+      setErrors({});
+      onSaved(saved);
       setMessage({ kind: "ok", text: "Saved." });
     } catch (err) {
-      setMessage({ kind: "error", text: errorText(err) });
+      const fields = err instanceof ApiError ? err.fields : {};
+      setErrors(fields);
+      setMessage({
+        kind: "error",
+        text: Object.keys(fields).length > 0 ? "Nothing was saved; fix the fields marked below." : errorText(err),
+      });
     } finally {
       setBusy(false);
     }
   };
 
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const patch: SettingsPatch = {};
+    const invalid: Record<string, string> = {};
+    for (const s of group.settings) {
+      const draft = drafts[s.key];
+      if (draft === undefined) continue;
+      const parsed = parseDraft(s, draft);
+      if ("error" in parsed) invalid[s.key] = parsed.error;
+      else patch[s.key] = parsed.value;
+    }
+    if (Object.keys(invalid).length > 0) {
+      setErrors(invalid);
+      setMessage({ kind: "error", text: "Nothing was saved; fix the fields marked below." });
+      return;
+    }
+    void send(patch);
+  };
+
+  const anyEditable = group.settings.some(editable);
+
   return (
-    <form className="limit-form" onSubmit={submit}>
-      <label htmlFor={`${id}-limit`}>
-        Cache limit <span className="visually-hidden">in GB</span>
-      </label>
-      <div className="limit-row">
-        <div className="input-unit">
-          <input
-            id={`${id}-limit`}
-            type="number"
-            inputMode="decimal"
-            min="0.1"
-            step="any"
-            value={value}
-            onChange={(e) => {
-              onChange(e.target.value);
-              setMessage(null);
-            }}
-            aria-describedby={`${id}-msg`}
+    <section className="panel" aria-labelledby={headingId}>
+      <h2 id={headingId} className="panel-title">
+        {group.label}
+      </h2>
+      {children}
+      <form className="settings-form" onSubmit={submit} noValidate>
+        {group.settings.map((s) => (
+          <SettingField
+            key={s.key}
+            setting={s}
+            draft={drafts[s.key]}
+            error={errors[s.key]}
+            busy={busy}
+            onDraft={(d) => setDraft(s, d)}
+            onReset={() => void send({ [s.key]: null })}
           />
-          <span aria-hidden="true">GB</span>
-        </div>
-        <button type="submit" className="button primary" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
-        </button>
-      </div>
-      <p
-        id={`${id}-msg`}
-        className={message?.kind === "error" ? "form-error" : "form-ok"}
-        role={message?.kind === "error" ? "alert" : "status"}
+        ))}
+        {anyEditable && (
+          <div className="settings-actions">
+            <button type="submit" className="button primary" disabled={busy || !dirty}>
+              {busy ? "Saving…" : "Save"}
+            </button>
+            <p
+              className={message?.kind === "error" ? "form-error" : "form-ok"}
+              role={message?.kind === "error" ? "alert" : "status"}
+            >
+              {message?.text}
+            </p>
+          </div>
+        )}
+      </form>
+    </section>
+  );
+}
+
+type FieldProps = {
+  setting: Setting;
+  draft: string | boolean | undefined;
+  error: string | undefined;
+  busy: boolean;
+  onDraft: (draft: string | boolean | undefined) => void;
+  onReset: () => void;
+};
+
+function SettingField({ setting: s, draft, error, busy, onDraft, onReset }: FieldProps) {
+  const id = useId();
+  const helpId = `${id}-help`;
+  const errorId = `${id}-error`;
+  const describedBy = [s.help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
+  const canEdit = editable(s);
+
+  let control: ReactNode;
+  if (!canEdit) {
+    control = <p className="setting-value">{displayValue(s, s.value)}</p>;
+  } else if (s.type === "bool") {
+    const on = typeof draft === "boolean" ? draft : s.value === true;
+    control = (
+      <button
+        type="button"
+        id={id}
+        className="switch"
+        role="switch"
+        aria-checked={on}
+        aria-describedby={describedBy}
+        onClick={() => onDraft(!on)}
       >
-        {message?.text}
-      </p>
-    </form>
+        <span className="switch-track" aria-hidden="true" />
+        <span>{on ? "On" : "Off"}</span>
+      </button>
+    );
+  } else if (s.type === "enum") {
+    control = (
+      <select
+        id={id}
+        value={typeof draft === "string" ? draft : inputText(s)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => onDraft(e.target.value)}
+      >
+        {s.options?.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (s.type === "secret") {
+    control = (
+      <SecretControl
+        id={id}
+        setting={s}
+        draft={typeof draft === "string" ? draft : undefined}
+        invalid={Boolean(error)}
+        describedBy={describedBy}
+        busy={busy}
+        onDraft={onDraft}
+        onClear={onReset}
+      />
+    );
+  } else {
+    const numeric = s.type === "int" || s.type === "number";
+    const input = (
+      <input
+        id={id}
+        type={numeric ? "number" : "text"}
+        inputMode={s.type === "int" ? "numeric" : s.type === "number" ? "decimal" : undefined}
+        min={s.min}
+        max={s.max}
+        step={s.step ?? (numeric ? "any" : undefined)}
+        spellCheck={numeric ? undefined : false}
+        autoComplete="off"
+        value={typeof draft === "string" ? draft : inputText(s)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => onDraft(e.target.value)}
+      />
+    );
+    control = s.unit ? (
+      <div className="input-unit">
+        {input}
+        <span aria-hidden="true">{s.unit}</span>
+      </div>
+    ) : (
+      input
+    );
+  }
+
+  return (
+    <div className="setting">
+      {canEdit ? (
+        <label htmlFor={id} className="setting-label">
+          {s.label}
+          {s.unit && <span className="visually-hidden"> in {s.unit}</span>}
+        </label>
+      ) : (
+        <span className="setting-label">{s.label}</span>
+      )}
+      {control}
+      {s.help && (
+        <p className="hint" id={helpId}>
+          {s.help}
+        </p>
+      )}
+      {s.locked && s.env && (
+        <p className="setting-note">
+          Set by <code>{s.env}</code>.
+        </p>
+      )}
+      {!s.locked && s.envOnly && s.env && (
+        <p className="setting-note">
+          Can only be changed with <code>{s.env}</code>.
+        </p>
+      )}
+      {s.pendingRestart && <p className="setting-note restart-note">Restart Phinema to apply.</p>}
+      {canEdit && s.source === "saved" && s.type !== "secret" && (
+        <button type="button" className="link-button setting-reset" disabled={busy} onClick={onReset}>
+          Reset to default ({displayValue(s, s.default)})
+        </button>
+      )}
+      {error && (
+        <p className="form-error" id={errorId} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+type SecretProps = {
+  id: string;
+  setting: Setting;
+  /** Undefined while not being replaced. */
+  draft: string | undefined;
+  invalid: boolean;
+  describedBy: string | undefined;
+  busy: boolean;
+  onDraft: (draft: string | undefined) => void;
+  onClear: () => void;
+};
+
+/** A write-only field: the saved value is never shown, only whether one is set. */
+function SecretControl({ id, setting: s, draft, invalid, describedBy, busy, onDraft, onClear }: SecretProps) {
+  if (s.set && draft === undefined) {
+    return (
+      <div className="secret-row">
+        <span className="setting-value" id={id}>
+          Set
+        </span>
+        <button type="button" className="button small" disabled={busy} onClick={() => onDraft("")}>
+          Replace
+        </button>
+        {s.source === "saved" && (
+          <button type="button" className="button small" disabled={busy} onClick={onClear}>
+            Clear
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="secret-row">
+      <input
+        id={id}
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={s.set ? "New value" : "Not set"}
+        value={draft ?? ""}
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => onDraft(e.target.value === "" && !s.set ? undefined : e.target.value)}
+      />
+      {s.set && (
+        <button type="button" className="button small" disabled={busy} onClick={() => onDraft(undefined)}>
+          Cancel
+        </button>
+      )}
+    </div>
   );
 }

@@ -8,9 +8,11 @@ services:
       - "42069:42069/udp"
     volumes:
       - ./data:/data
+    # Settings can be changed in the web UI. A variable set here (non-empty)
+    # pins its setting: the UI shows it but cannot change it.
     environment:
       # Extra hostnames the UI may be opened under, comma separated. IP
       # addresses, localhost and .local/.lan names always work.
       - PHINEMA_ALLOWED_HOSTS=
-      # Starting cache size limit in GB; it can be changed later in Settings.
-      - PHINEMA_CACHE_LIMIT_GB=20
+      # Cache size limit in GB (default 20).
+      # - PHINEMA_CACHE_LIMIT_GB=20

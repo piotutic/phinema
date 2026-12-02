@@ -18,6 +18,7 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
+	"golang.org/x/time/rate"
 )
 
 // Config holds the settings the engine needs from the outside world.
@@ -35,6 +36,10 @@ type Config struct {
 	ListenPort int
 	// Seed keeps uploading data that is already on disk.
 	Seed bool
+	// UploadRate and DownloadRate cap transfer speed in bytes per second;
+	// 0 is unlimited. Change them later with SetUploadRate and
+	// SetDownloadRate.
+	UploadRate, DownloadRate int
 	// Offline disables DHT, trackers, PEX, webseeds and port forwarding, so
 	// the client only talks to peers it is handed directly. Used by tests and
 	// local development.
@@ -81,6 +86,7 @@ type Engine struct {
 	completion storage.PieceCompletion
 	dataDir    string
 	flat       bool
+	up, down   *rate.Limiter
 
 	mu      sync.Mutex
 	readers map[string]int // open streams per info hash
@@ -124,6 +130,11 @@ func New(cfg Config) (*Engine, error) {
 	cc.ListenPort = cfg.ListenPort
 	cc.Seed = cfg.Seed
 	cc.NoUpload = !cfg.Seed
+	// The client only lets limiters it was given at the start be adjusted
+	// later, so both always exist and "unlimited" is an infinite rate.
+	up, down := newLimiter(cfg.UploadRate), newLimiter(cfg.DownloadRate)
+	cc.UploadRateLimiter = up
+	cc.DownloadRateLimiter = down
 	if cfg.Offline {
 		cc.NoDHT = true
 		cc.DisableTrackers = true
@@ -145,8 +156,42 @@ func New(cfg Config) (*Engine, error) {
 		completion: completion,
 		dataDir:    cfg.DataDir,
 		flat:       cfg.Flat,
+		up:         up,
+		down:       down,
 		readers:    map[string]int{},
 	}, nil
+}
+
+// rateBurst is the token bucket size of both rate limiters. The client
+// requires it to hold a whole upload chunk, and truncates each read from a
+// peer to it, so a small burst would stall downloads in tiny reads. Peer
+// requests are capped at 1 MiB (the client's MaxAllocPeerRequestDataPerConn),
+// so a fixed 1 MiB fits every chunk, whatever the limit is changed to.
+const rateBurst = 1 << 20
+
+func newLimiter(bytesPerSec int) *rate.Limiter {
+	l := rate.NewLimiter(rate.Inf, rateBurst)
+	setRate(l, bytesPerSec)
+	return l
+}
+
+func setRate(l *rate.Limiter, bytesPerSec int) {
+	if bytesPerSec <= 0 {
+		l.SetLimit(rate.Inf)
+	} else {
+		l.SetLimit(rate.Limit(bytesPerSec))
+	}
+}
+
+// SetUploadRate changes the upload cap in bytes per second; 0 is unlimited.
+func (e *Engine) SetUploadRate(bytesPerSec int) {
+	setRate(e.up, bytesPerSec)
+}
+
+// SetDownloadRate changes the download cap in bytes per second; 0 is
+// unlimited.
+func (e *Engine) SetDownloadRate(bytesPerSec int) {
+	setRate(e.down, bytesPerSec)
 }
 
 // Close stops the client and releases its storage.

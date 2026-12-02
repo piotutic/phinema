@@ -3,23 +3,27 @@ package library
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/piotutic/phinema/internal/engine"
+	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
 	"github.com/piotutic/phinema/internal/testutil"
 )
 
 // stack is a library with its own store and engine under one data directory.
 type stack struct {
-	lib    *Library
-	engine *engine.Engine
-	store  *store.Store
-	root   string
+	lib      *Library
+	engine   *engine.Engine
+	store    *store.Store
+	settings *settings.Settings
+	root     string
 }
 
 func open(t *testing.T, root string) *stack {
@@ -39,11 +43,18 @@ func open(t *testing.T, root string) *stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lib := New(Options{Store: db, Engine: eng, ThumbDir: dbDir, DefaultCacheLimit: 1 << 40})
+	cfg, err := settings.New(func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Load(db, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	lib := New(Options{Store: db, Engine: eng, ThumbDir: dbDir, Settings: cfg})
 	if err := lib.Start(); err != nil {
 		t.Fatal(err)
 	}
-	s := &stack{lib: lib, engine: eng, store: db, root: root}
+	s := &stack{lib: lib, engine: eng, store: db, settings: cfg, root: root}
 	t.Cleanup(s.close)
 	return s
 }
@@ -264,7 +275,9 @@ func TestRestartKeepsLibraryProgressAndCache(t *testing.T) {
 func TestEviction(t *testing.T) {
 	clock := time.Now()
 	timeNow = func() time.Time { return clock }
-	t.Cleanup(func() { timeNow = time.Now })
+	// Cache limits in MiB rather than GiB, to keep the test data small.
+	bytesPerGB = 1 << 20
+	t.Cleanup(func() { timeNow, bytesPerGB = time.Now, 1<<30 })
 
 	oldData := testutil.RandomBytes(6, 1_500_000)
 	newData := testutil.RandomBytes(7, 1_200_000)
@@ -298,10 +311,7 @@ func TestEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	status, err := s.lib.Status()
-	if err != nil {
-		t.Fatal(err)
-	}
+	status := s.lib.Status()
 	if want := int64(len(oldData) + len(newData)); status.CacheUsed != want {
 		t.Fatalf("cache used = %d, want %d", status.CacheUsed, want)
 	}
@@ -316,8 +326,12 @@ func TestEviction(t *testing.T) {
 	if _, err := s.lib.UpdateItem(oldItem.ID, store.ItemPatch{Pinned: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.lib.SetCacheLimit(int64(len(newData)) + 1000); err != nil {
+	// Changing the setting runs eviction at once; it must spare both too.
+	if err := s.settings.Update(map[string]json.RawMessage{"cache.limit_gb": json.RawMessage("2")}); err != nil {
 		t.Fatal(err)
+	}
+	if limit := s.lib.CacheLimit(); limit < int64(len(newData)) || limit >= int64(len(oldData)+len(newData)) {
+		t.Fatalf("cache limit = %d, want room for one of the two torrents", limit)
 	}
 	if ev := s.lib.Evict(); len(ev) != 0 {
 		t.Fatalf("evicted %v: one is kept, the other was just watched", ev)
@@ -364,7 +378,7 @@ func TestEviction(t *testing.T) {
 			}
 		}
 	}
-	status, _ = s.lib.Status()
+	status = s.lib.Status()
 	if status.CacheUsed != int64(len(newData)) {
 		t.Errorf("cache used after eviction = %d, want %d", status.CacheUsed, len(newData))
 	}
@@ -437,9 +451,6 @@ func TestValidation(t *testing.T) {
 	}
 	if _, err := s.lib.UpdateItem(id, store.ItemPatch{Title: ptr("   ")}); err == nil {
 		t.Error("blank title accepted")
-	}
-	if err := s.lib.SetCacheLimit(0); err == nil {
-		t.Error("zero cache limit accepted")
 	}
 	if _, err := s.lib.AddMagnet("magnet:?dn=nohash"); err == nil {
 		t.Error("magnet without a hash accepted")

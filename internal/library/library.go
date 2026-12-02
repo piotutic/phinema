@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/piotutic/phinema/internal/engine"
+	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
 )
 
@@ -28,8 +29,6 @@ var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid request")
 
 const (
-	settingCacheLimit = "cache_limit_bytes"
-
 	// recentlyWatched protects a torrent from eviction while someone is
 	// probably still watching it, even if no stream is open at the moment.
 	recentlyWatched = 10 * time.Minute
@@ -45,8 +44,8 @@ type Options struct {
 	Engine *engine.Engine
 	// ThumbDir is where thumbnails are written.
 	ThumbDir string
-	// DefaultCacheLimit applies until the user stores a limit of their own.
-	DefaultCacheLimit int64
+	// Settings supplies the cache limit. A change to it applies at once.
+	Settings *settings.Settings
 	// FFmpeg is the path to ffmpeg, or "" when it is not installed.
 	FFmpeg string
 	// Offline says the engine was started without DHT and trackers, so the
@@ -60,7 +59,7 @@ type Library struct {
 	store    *store.Store
 	engine   *engine.Engine
 	thumbDir string
-	defLimit int64
+	settings *settings.Settings
 	ffmpeg   string
 	offline  bool
 	log      *slog.Logger
@@ -112,11 +111,11 @@ func New(opts Options) *Library {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Library{
+	l := &Library{
 		store:    opts.Store,
 		engine:   opts.Engine,
 		thumbDir: opts.ThumbDir,
-		defLimit: opts.DefaultCacheLimit,
+		settings: opts.Settings,
 		ffmpeg:   opts.FFmpeg,
 		offline:  opts.Offline,
 		log:      log,
@@ -124,6 +123,8 @@ func New(opts Options) *Library {
 		cancel:   cancel,
 		thumbing: map[int64]bool{},
 	}
+	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.Evict() })
+	return l
 }
 
 // SetLoopback tells the library the base URL of this server's own stream
@@ -485,44 +486,20 @@ func (l *Library) makeThumb(it store.Item, position float64) {
 }
 
 // CacheLimit returns the cache size limit in bytes.
-func (l *Library) CacheLimit() (int64, error) {
-	v, ok, err := l.store.Setting(settingCacheLimit)
-	if err != nil {
-		return 0, err
-	}
-	if !ok {
-		return l.defLimit, nil
-	}
-	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || n <= 0 {
-		return l.defLimit, nil
-	}
-	return n, nil
+func (l *Library) CacheLimit() int64 {
+	return int64(settings.Get(l.settings, settings.CacheLimitGB) * float64(bytesPerGB))
 }
 
-// SetCacheLimit stores the cache size limit and applies it straight away.
-func (l *Library) SetCacheLimit(bytes int64) error {
-	if bytes <= 0 {
-		return fmt.Errorf("%w: cache limit must be greater than zero", ErrInvalid)
-	}
-	if err := l.store.SetSetting(settingCacheLimit, strconv.FormatInt(bytes, 10)); err != nil {
-		return err
-	}
-	l.Evict()
-	return nil
-}
+// bytesPerGB is the unit of the cache limit setting; tests shrink it.
+var bytesPerGB int64 = 1 << 30
 
 // Status summarises cache use.
-func (l *Library) Status() (Status, error) {
-	limit, err := l.CacheLimit()
-	if err != nil {
-		return Status{}, err
-	}
+func (l *Library) Status() Status {
 	var used int64
 	for _, s := range l.engine.Stats() {
 		used += s.Completed
 	}
-	return Status{CacheUsed: used, CacheLimit: limit, FFmpeg: l.ffmpeg != "", Offline: l.offline}, nil
+	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.ffmpeg != "", Offline: l.offline}
 }
 
 // Evict brings the cache back under its limit by deleting the data of the
@@ -533,11 +510,7 @@ func (l *Library) Evict() []string {
 	l.evictMu.Lock()
 	defer l.evictMu.Unlock()
 
-	limit, err := l.CacheLimit()
-	if err != nil {
-		l.log.Error("eviction: read limit", "error", err)
-		return nil
-	}
+	limit := l.CacheLimit()
 	stats := l.engine.Stats()
 	var used int64
 	for _, s := range stats {

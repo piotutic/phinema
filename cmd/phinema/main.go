@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -14,13 +13,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/library"
 	"github.com/piotutic/phinema/internal/server"
+	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
 	"github.com/piotutic/phinema/web"
 )
@@ -37,23 +36,15 @@ func main() {
 }
 
 func run(log *slog.Logger) error {
-	listen := env("PHINEMA_LISTEN", ":8080")
-	dataDir := env("PHINEMA_DATA", "data")
-	peerPort, err := strconv.Atoi(env("PHINEMA_PEER_PORT", "42069"))
+	cfg, err := settings.New(os.LookupEnv)
 	if err != nil {
-		return errors.New("PHINEMA_PEER_PORT must be a number")
+		return err
 	}
-	cacheLimitGB, err := strconv.ParseFloat(env("PHINEMA_CACHE_LIMIT_GB", "20"), 64)
-	if err != nil || cacheLimitGB <= 0 {
-		return errors.New("PHINEMA_CACHE_LIMIT_GB must be a positive number")
-	}
-	seed := env("PHINEMA_SEED", "true") != "false"
-	// Development aid: no DHT, trackers or port forwarding, loopback only.
-	offline := os.Getenv("PHINEMA_OFFLINE") == "true"
-	var allowedHosts []string
-	if v := os.Getenv("PHINEMA_ALLOWED_HOSTS"); v != "" {
-		allowedHosts = strings.Split(v, ",")
-	}
+	// These come from the environment only: they are needed before the
+	// database that holds saved settings is open.
+	listen := settings.Get(cfg, settings.Listen)
+	dataDir := settings.Get(cfg, settings.DataDir)
+	offline := settings.Get(cfg, settings.Offline)
 
 	cacheDir := filepath.Join(dataDir, "cache")
 	dbDir := filepath.Join(dataDir, "db")
@@ -69,18 +60,27 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
+	if err := cfg.Load(db, log); err != nil {
+		return err
+	}
+	peerPort := settings.Get(cfg, settings.PeerPort)
+	seed := settings.Get(cfg, settings.Seed)
 
 	eng, err := engine.New(engine.Config{
-		DataDir:    cacheDir,
-		StateDir:   dbDir,
-		ListenPort: peerPort,
-		Seed:       seed,
-		Offline:    offline,
+		DataDir:      cacheDir,
+		StateDir:     dbDir,
+		ListenPort:   peerPort,
+		Seed:         seed,
+		UploadRate:   settings.Get(cfg, settings.UploadLimitKBps) << 10,
+		DownloadRate: settings.Get(cfg, settings.DownloadLimitKBps) << 10,
+		Offline:      offline,
 	})
 	if err != nil {
 		return err
 	}
 	defer eng.Close()
+	settings.Watch(cfg, settings.UploadLimitKBps, func(kbps int) { eng.SetUploadRate(kbps << 10) })
+	settings.Watch(cfg, settings.DownloadLimitKBps, func(kbps int) { eng.SetDownloadRate(kbps << 10) })
 
 	ffmpeg, _ := exec.LookPath("ffmpeg")
 	if ffmpeg == "" {
@@ -88,13 +88,13 @@ func run(log *slog.Logger) error {
 	}
 
 	lib := library.New(library.Options{
-		Store:             db,
-		Engine:            eng,
-		ThumbDir:          thumbDir,
-		DefaultCacheLimit: int64(cacheLimitGB * (1 << 30)),
-		FFmpeg:            ffmpeg,
-		Offline:           offline,
-		Logger:            log,
+		Store:    db,
+		Engine:   eng,
+		ThumbDir: thumbDir,
+		Settings: cfg,
+		FFmpeg:   ffmpeg,
+		Offline:  offline,
+		Logger:   log,
 	})
 	defer lib.Close()
 
@@ -123,11 +123,11 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Handler: server.New(server.Options{
-			Library:      lib,
-			Static:       static,
-			AllowedHosts: allowedHosts,
-			Version:      version,
-			Logger:       log,
+			Library:  lib,
+			Static:   static,
+			Settings: cfg,
+			Version:  version,
+			Logger:   log,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -154,11 +154,4 @@ func run(log *slog.Logger) error {
 		_ = srv.Close()
 	}
 	return nil
-}
-
-func env(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
 }

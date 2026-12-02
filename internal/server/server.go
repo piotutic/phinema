@@ -9,15 +9,18 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/library"
+	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
 )
 
@@ -26,11 +29,12 @@ const maxBody = 10 << 20
 
 // Server wires the library to HTTP.
 type Server struct {
-	lib     *library.Library
-	guard   *guard
-	static  fs.FS
-	version string
-	log     *slog.Logger
+	lib      *library.Library
+	settings *settings.Settings
+	guard    *guard
+	static   fs.FS
+	version  string
+	log      *slog.Logger
 }
 
 // Options configures the HTTP server.
@@ -38,18 +42,21 @@ type Options struct {
 	Library *library.Library
 	// Static is the built web UI.
 	Static fs.FS
-	// AllowedHosts are extra Host header values accepted besides the built-in
-	// local ones. A single "*" accepts any host.
-	AllowedHosts []string
-	Version      string
-	Logger       *slog.Logger
+	// Settings is served and changed by the settings API. Its allowed hosts
+	// are the Host header values accepted besides the built-in local ones.
+	Settings *settings.Settings
+	Version  string
+	Logger   *slog.Logger
 }
 
 // New builds the HTTP handler.
 func New(opts Options) http.Handler {
 	s := &Server{
-		lib:     opts.Library,
-		guard:   newGuard(opts.AllowedHosts),
+		lib:      opts.Library,
+		settings: opts.Settings,
+		guard: &guard{allowedHosts: func() string {
+			return settings.Get(opts.Settings, settings.AllowedHosts)
+		}},
 		static:  opts.Static,
 		version: opts.Version,
 		log:     opts.Logger,
@@ -69,7 +76,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/items/{id}/thumb", s.getThumb)
 	mux.HandleFunc("GET /api/status", s.getStatus)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
-	mux.HandleFunc("PUT /api/settings", s.putSettings)
+	mux.HandleFunc("PATCH /api/settings", s.patchSettings)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
@@ -111,10 +118,6 @@ type pendingJSON struct {
 	Name     string `json:"name"`
 	Peers    int    `json:"peers"`
 	AddedAt  int64  `json:"addedAt"`
-}
-
-type settingsJSON struct {
-	CacheLimitBytes int64 `json:"cacheLimitBytes"`
 }
 
 func toItemJSON(it library.Item) itemJSON {
@@ -282,11 +285,7 @@ func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
-	st, err := s.lib.Status()
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
+	st := s.lib.Status()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"cacheUsed": st.CacheUsed, "cacheLimit": st.CacheLimit,
 		"ffmpeg": st.FFmpeg, "offline": st.Offline, "version": s.version,
@@ -294,23 +293,28 @@ func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	limit, err := s.lib.CacheLimit()
+	writeJSON(w, http.StatusOK, s.settings.Snapshot())
+}
+
+// patchSettings takes {"<key>": value, ...}; null resets a key to its
+// default. Nothing is saved unless every key is valid.
+func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
+	var req map[string]json.RawMessage
+	if !readJSON(w, r, &req) {
+		return
+	}
+	err := s.settings.Update(req)
+	if verr, ok := errors.AsType[*settings.ValidationError](err); ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": "some settings were not saved", "fields": verr.Fields,
+		})
+		return
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, settingsJSON{CacheLimitBytes: limit})
-}
-
-func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
-	var req settingsJSON
-	if !readJSON(w, r, &req) {
-		return
-	}
-	if err := s.lib.SetCacheLimit(req.CacheLimitBytes); err != nil {
-		s.fail(w, err)
-		return
-	}
+	s.log.Info("settings changed", "keys", slices.Sorted(maps.Keys(req)))
 	s.getSettings(w, r)
 }
 

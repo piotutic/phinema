@@ -320,21 +320,45 @@ func (s *Store) SetThumb(id, at int64) error {
 	return err
 }
 
-// Setting returns a stored setting, or ok=false when it was never set.
-func (s *Store) Setting(key string) (value string, ok bool, err error) {
-	err = s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&value)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+// Settings returns every stored setting.
+func (s *Store) Settings() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT key, value FROM settings`)
+	if err != nil {
+		return nil, err
 	}
-	return value, err == nil, err
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
 }
 
-// SetSetting stores a setting.
-func (s *Store) SetSetting(key, value string) error {
-	_, err := s.db.Exec(`
-		INSERT INTO settings (key, value) VALUES (?, ?)
-		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
-	return err
+// UpdateSettings stores and deletes settings in one transaction. A nil value
+// deletes the key.
+func (s *Store) UpdateSettings(changes map[string]*string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for k, v := range changes {
+		if v == nil {
+			_, err = tx.Exec(`DELETE FROM settings WHERE key = ?`, k)
+		} else {
+			_, err = tx.Exec(`
+				INSERT INTO settings (key, value) VALUES (?, ?)
+				ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, *v)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func mustAffect(res sql.Result) error {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/library"
+	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
 	"github.com/piotutic/phinema/internal/testutil"
 )
@@ -27,10 +29,13 @@ type app struct {
 	url    string
 	engine *engine.Engine
 	lib    *library.Library
+	db     *store.Store
 	client *http.Client
 }
 
-func newApp(t *testing.T) *app {
+// newApp starts a server whose settings see the given environment, and saves
+// media.example.org as an allowed host.
+func newApp(t *testing.T, env ...string) *app {
 	t.Helper()
 	root := t.TempDir()
 	dbDir, cacheDir := filepath.Join(root, "db"), filepath.Join(root, "cache")
@@ -47,15 +52,32 @@ func newApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg, err := settings.New(func(key string) (string, bool) {
+		for i := 0; i+1 < len(env); i += 2 {
+			if env[i] == key {
+				return env[i+1], true
+			}
+		}
+		return "", false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateSettings(map[string]*string{"server.allowed_hosts": ptr("media.example.org")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Load(db, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
 	ffmpeg, _ := exec.LookPath("ffmpeg")
 	lib := library.New(library.Options{
-		Store: db, Engine: eng, ThumbDir: dbDir, DefaultCacheLimit: 5 << 30, FFmpeg: ffmpeg, Offline: true,
+		Store: db, Engine: eng, ThumbDir: dbDir, Settings: cfg, FFmpeg: ffmpeg, Offline: true,
 	})
 	if err := lib.Start(); err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(New(Options{
-		Library: lib, Static: fstest.MapFS{}, Version: "test", AllowedHosts: []string{"media.example.org"},
+		Library: lib, Static: fstest.MapFS{}, Version: "test", Settings: cfg,
 	}))
 	lib.SetLoopback(ts.URL)
 	t.Cleanup(func() {
@@ -64,7 +86,7 @@ func newApp(t *testing.T) *app {
 		eng.Close()
 		db.Close()
 	})
-	return &app{t: t, url: ts.URL, engine: eng, lib: lib, client: &http.Client{Timeout: 60 * time.Second}}
+	return &app{t: t, url: ts.URL, engine: eng, lib: lib, db: db, client: &http.Client{Timeout: 60 * time.Second}}
 }
 
 // do sends a request and returns the status and body.
@@ -257,22 +279,13 @@ func TestLibraryFlow(t *testing.T) {
 		t.Errorf("blank title: status %d, want 400", status)
 	}
 
-	// Settings and status.
-	var settings map[string]any
-	a.getJSON("/api/settings", &settings)
-	if settings["cacheLimitBytes"] != float64(5<<30) {
-		t.Errorf("default cache limit = %v", settings["cacheLimitBytes"])
-	}
-	status, _, body = a.do("PUT", "/api/settings", "application/json", []byte(`{"cacheLimitBytes":3000000000}`))
-	if status != http.StatusOK || !strings.Contains(string(body), `"cacheLimitBytes":3000000000`) {
-		t.Fatalf("put settings: status %d: %s", status, body)
-	}
-	if status, _, _ := a.do("PUT", "/api/settings", "application/json", []byte(`{"cacheLimitBytes":0}`)); status != http.StatusBadRequest {
-		t.Errorf("zero cache limit: status %d, want 400", status)
+	// Status reports the cache limit setting in bytes.
+	if status, _, body := a.do("PATCH", "/api/settings", "application/json", []byte(`{"cache.limit_gb":3}`)); status != http.StatusOK {
+		t.Fatalf("patch settings: status %d: %s", status, body)
 	}
 	var st map[string]any
 	a.getJSON("/api/status", &st)
-	if st["cacheLimit"] != 3000000000.0 || st["version"] != "test" || st["cacheUsed"].(float64) < float64(len(movie)) {
+	if st["cacheLimit"] != float64(3<<30) || st["version"] != "test" || st["cacheUsed"].(float64) < float64(len(movie)) {
 		t.Errorf("status = %v", st)
 	}
 	if st["offline"] != true {
@@ -445,6 +458,136 @@ func TestAddRejectsBadInput(t *testing.T) {
 	}
 }
 
+// setting finds one setting in a GET /api/settings response.
+func setting(t *testing.T, snap map[string]any, key string) map[string]any {
+	t.Helper()
+	for _, g := range snap["groups"].([]any) {
+		for _, e := range g.(map[string]any)["settings"].([]any) {
+			if e := e.(map[string]any); e["key"] == key {
+				return e
+			}
+		}
+	}
+	t.Fatalf("setting %q not in %v", key, snap)
+	return nil
+}
+
+func TestSettingsAPI(t *testing.T) {
+	a := newApp(t, "PHINEMA_SEED", "false", "PHINEMA_LISTEN", "127.0.0.1:9999")
+
+	var snap map[string]any
+	a.getJSON("/api/settings", &snap)
+	var ids []string
+	for _, g := range snap["groups"].([]any) {
+		g := g.(map[string]any)
+		ids = append(ids, g["id"].(string))
+		if g["label"] == "" || len(g["settings"].([]any)) == 0 {
+			t.Errorf("group %v", g)
+		}
+	}
+	if strings.Join(ids, ",") != "cache,torrent,server" {
+		t.Errorf("groups = %v", ids)
+	}
+
+	cache := setting(t, snap, "cache.limit_gb")
+	want := map[string]any{
+		"type": "number", "label": "Cache limit", "unit": "GB", "min": 1.0, "default": 20.0, "value": 20.0,
+		"source": "default", "env": "PHINEMA_CACHE_LIMIT_GB", "locked": false,
+	}
+	for k, v := range want {
+		if cache[k] != v {
+			t.Errorf("cache.limit_gb[%q] = %v, want %v", k, cache[k], v)
+		}
+	}
+	for _, k := range []string{"max", "options", "set", "envOnly", "restart", "pendingRestart"} {
+		if _, present := cache[k]; present {
+			t.Errorf("cache.limit_gb has %q, which does not apply", k)
+		}
+	}
+	if seed := setting(t, snap, "torrent.seed"); seed["value"] != false || seed["source"] != "env" ||
+		seed["locked"] != true || seed["restart"] != true || seed["pendingRestart"] != false {
+		t.Errorf("env-pinned torrent.seed = %v", seed)
+	}
+	if listen := setting(t, snap, "server.listen"); listen["value"] != "127.0.0.1:9999" || listen["envOnly"] != true || listen["source"] != "env" {
+		t.Errorf("server.listen = %v", listen)
+	}
+	if hosts := setting(t, snap, "server.allowed_hosts"); hosts["value"] != "media.example.org" || hosts["source"] != "saved" {
+		t.Errorf("server.allowed_hosts = %v", hosts)
+	}
+
+	// A valid change answers with the full snapshot.
+	status, _, body := a.do("PATCH", "/api/settings", "application/json",
+		[]byte(`{"cache.limit_gb": 7.5, "torrent.peer_port": 6881, "torrent.upload_limit_kbps": 500}`))
+	if status != http.StatusOK {
+		t.Fatalf("patch: status %d: %s", status, body)
+	}
+	if err := json.Unmarshal(body, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if c := setting(t, snap, "cache.limit_gb"); c["value"] != 7.5 || c["source"] != "saved" {
+		t.Errorf("after patch cache.limit_gb = %v", c)
+	}
+	if p := setting(t, snap, "torrent.peer_port"); p["value"] != 6881.0 || p["pendingRestart"] != true {
+		t.Errorf("after patch torrent.peer_port = %v", p)
+	}
+	if u := setting(t, snap, "torrent.upload_limit_kbps"); u["value"] != 500.0 || u["pendingRestart"] != nil {
+		t.Errorf("after patch torrent.upload_limit_kbps = %v", u)
+	}
+
+	// One bad key refuses the whole request, with a message per field.
+	status, _, body = a.do("PATCH", "/api/settings", "application/json", []byte(`{
+		"cache.limit_gb": 9, "torrent.peer_port": 70000, "torrent.seed": true,
+		"server.listen": ":1", "nope": 1, "torrent.download_limit_kbps": "fast"}`))
+	if status != http.StatusBadRequest {
+		t.Fatalf("invalid patch: status %d: %s", status, body)
+	}
+	var verr struct {
+		Error  string            `json:"error"`
+		Fields map[string]string `json:"fields"`
+	}
+	if err := json.Unmarshal(body, &verr); err != nil || verr.Error == "" {
+		t.Fatalf("error body %s (%v)", body, err)
+	}
+	wantFields := map[string]string{
+		"torrent.peer_port":           "must be a whole number from 0 to 65535",
+		"torrent.seed":                "set by PHINEMA_SEED",
+		"server.listen":               "can only be set with PHINEMA_LISTEN",
+		"nope":                        "unknown setting",
+		"torrent.download_limit_kbps": "must be a whole number of at least 0",
+	}
+	if len(verr.Fields) != len(wantFields) {
+		t.Errorf("fields = %v", verr.Fields)
+	}
+	for k, v := range wantFields {
+		if verr.Fields[k] != v {
+			t.Errorf("fields[%q] = %q, want %q", k, verr.Fields[k], v)
+		}
+	}
+	a.getJSON("/api/settings", &snap)
+	if c := setting(t, snap, "cache.limit_gb"); c["value"] != 7.5 {
+		t.Errorf("a refused request changed cache.limit_gb to %v", c["value"])
+	}
+
+	// null resets to the default and clears pendingRestart.
+	status, _, body = a.do("PATCH", "/api/settings", "application/json", []byte(`{"torrent.peer_port": null}`))
+	if status != http.StatusOK {
+		t.Fatalf("reset: status %d: %s", status, body)
+	}
+	json.Unmarshal(body, &snap)
+	if p := setting(t, snap, "torrent.peer_port"); p["value"] != 42069.0 || p["source"] != "default" || p["pendingRestart"] != false {
+		t.Errorf("after reset torrent.peer_port = %v", p)
+	}
+
+	for _, bad := range []string{`[1]`, `nonsense`} {
+		if status, _, _ := a.do("PATCH", "/api/settings", "application/json", []byte(bad)); status != http.StatusBadRequest {
+			t.Errorf("PATCH %s: status %d, want 400", bad, status)
+		}
+	}
+	if status, _, _ := a.do("PUT", "/api/settings", "application/json", []byte(`{}`)); status != http.StatusNotFound {
+		t.Errorf("PUT (the old API): status %d, want 404", status)
+	}
+}
+
 func TestGuard(t *testing.T) {
 	a := newApp(t)
 	missing := "/api/torrents/" + strings.Repeat("0", 40)
@@ -458,6 +601,7 @@ func TestGuard(t *testing.T) {
 		{"single label", "GET", "nas:8080", "", http.StatusOK},
 		{"mdns name", "GET", "nas.local", "", http.StatusOK},
 		{"configured name", "GET", "media.example.org", "", http.StatusOK},
+		{"configured name, any case and port", "GET", "Media.Example.ORG:8080", "", http.StatusOK},
 		{"rebinding domain", "GET", "attacker.example.com:8080", "", http.StatusForbidden},
 		{"lookalike suffix", "GET", "evil-local.com", "", http.StatusForbidden},
 		{"same-origin write", "DELETE", "localhost:8080", "http://localhost:8080", http.StatusNotFound},
@@ -488,3 +632,41 @@ func TestGuard(t *testing.T) {
 		})
 	}
 }
+
+// TestGuardAllowedHostsAreLive checks that a change to the allowed hosts
+// applies to the next request.
+func TestGuardAllowedHostsAreLive(t *testing.T) {
+	a := newApp(t)
+	get := func(host string) int {
+		req, _ := http.NewRequest("GET", a.url+"/api/status", nil)
+		req.Host = host
+		res, err := a.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if s := get("tv.example.net"); s != http.StatusForbidden {
+		t.Fatalf("before: status %d", s)
+	}
+	patch := func(body string) {
+		if s, _, b := a.do("PATCH", "/api/settings", "application/json", []byte(body)); s != http.StatusOK {
+			t.Fatalf("patch %s: status %d: %s", body, s, b)
+		}
+	}
+	patch(`{"server.allowed_hosts": " media.example.org , tv.example.net "}`)
+	if s := get("tv.example.net"); s != http.StatusOK {
+		t.Fatalf("after adding: status %d", s)
+	}
+	patch(`{"server.allowed_hosts": "*"}`)
+	if s := get("anything.example.com"); s != http.StatusOK {
+		t.Fatalf("with *: status %d", s)
+	}
+	patch(`{"server.allowed_hosts": null}`)
+	if s := get("tv.example.net"); s != http.StatusForbidden {
+		t.Fatalf("after reset: status %d", s)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

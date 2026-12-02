@@ -18,33 +18,20 @@ import (
 //   - Same-origin writes. A state-changing request that carries an Origin
 //     header must come from this server's own origin.
 type guard struct {
-	allowAll bool
-	allowed  map[string]bool
+	// allowedHosts returns the extra accepted Host names, comma separated. A
+	// "*" entry accepts any host. It is read on every request, so a change
+	// applies at once.
+	allowedHosts func() string
 }
 
 // localSuffixes are name endings that cannot be registered on the public DNS.
 var localSuffixes = []string{".local", ".lan", ".home.arpa", ".internal", ".localhost"}
 
-func newGuard(extra []string) *guard {
-	g := &guard{allowed: map[string]bool{}}
-	for _, h := range extra {
-		h = strings.ToLower(strings.TrimSpace(h))
-		switch h {
-		case "":
-		case "*":
-			g.allowAll = true
-		default:
-			g.allowed[h] = true
-		}
-	}
-	return g
-}
-
 func (g *guard) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !g.hostAllowed(r.Host) {
 			writeError(w, http.StatusForbidden,
-				"host not allowed; add it to PHINEMA_ALLOWED_HOSTS")
+				"host not allowed; add it to Allowed hosts in Settings (open Phinema by IP address to get there) or to PHINEMA_ALLOWED_HOSTS")
 			return
 		}
 		if !safeMethod(r.Method) && !sameOrigin(r) {
@@ -56,15 +43,15 @@ func (g *guard) wrap(next http.Handler) http.Handler {
 }
 
 func (g *guard) hostAllowed(hostport string) bool {
-	if g.allowAll {
-		return true
-	}
 	host := strings.ToLower(hostname(hostport))
+	for _, h := range strings.Split(g.allowedHosts(), ",") {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h == "*" || (h != "" && h == host) {
+			return true
+		}
+	}
 	if host == "" {
 		return false
-	}
-	if g.allowed[host] {
-		return true
 	}
 	if net.ParseIP(host) != nil {
 		return true

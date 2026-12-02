@@ -1,4 +1,4 @@
-// Typed wrappers for every backend endpoint. Each call throws an Error whose
+// Typed wrappers for every backend endpoint. Each call throws an ApiError whose
 // message is the server's `error` field when the request fails.
 
 export type Progress = { position: number; duration: number; updatedAt: number };
@@ -40,10 +40,52 @@ export type Status = {
   offline: boolean;
   version: string;
 };
-export type Settings = { cacheLimitBytes: number };
+
+export type SettingType = "bool" | "int" | "number" | "string" | "enum" | "secret";
+export type SettingValue = boolean | number | string;
+
+/** One declared setting, as GET /api/settings describes it. */
+export type Setting = {
+  key: string;
+  type: SettingType;
+  label: string;
+  help?: string;
+  unit?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: { value: string; label: string }[];
+  /** Absent for secrets, which report `set` instead. */
+  default?: SettingValue;
+  value?: SettingValue;
+  set?: boolean;
+  source: "default" | "saved" | "env";
+  /** The environment variable that pins the setting. */
+  env?: string;
+  /** Pinned by its environment variable; cannot be changed here. */
+  locked: boolean;
+  /** Can only ever come from the environment. */
+  envOnly?: boolean;
+  restart?: boolean;
+  /** Saved, but takes effect only after a restart. */
+  pendingRestart?: boolean;
+};
+export type SettingsGroup = { id: string; label: string; settings: Setting[] };
+export type Settings = { groups: SettingsGroup[] };
+/** New values by key; null resets a key to its default. */
+export type SettingsPatch = Record<string, SettingValue | null>;
 export type ItemPatch = { title?: string; pinned?: boolean };
 
 type RequestOptions = { method?: string; body?: BodyInit; contentType?: string; keepalive?: boolean };
+
+/** A failed request. `fields` holds per-setting messages from PATCH /api/settings. */
+export class ApiError extends Error {
+  fields: Record<string, string>;
+  constructor(message: string, fields: Record<string, string> = {}) {
+    super(message);
+    this.fields = fields;
+  }
+}
 
 async function request(path: string, opts: RequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {};
@@ -57,22 +99,26 @@ async function request(path: string, opts: RequestOptions = {}): Promise<Respons
       keepalive: opts.keepalive,
     });
   } catch {
-    throw new Error("Cannot reach the Phinema server.");
+    throw new ApiError("Cannot reach the Phinema server.");
   }
-  if (!res.ok) throw new Error(await errorMessage(res));
+  if (!res.ok) throw await apiError(res);
   return res;
 }
 
-async function errorMessage(res: Response): Promise<string> {
+async function apiError(res: Response): Promise<ApiError> {
   try {
     const data: unknown = await res.json();
     if (data && typeof data === "object" && "error" in data && typeof data.error === "string") {
-      return data.error;
+      const fields =
+        "fields" in data && data.fields && typeof data.fields === "object"
+          ? (data.fields as Record<string, string>)
+          : {};
+      return new ApiError(data.error, fields);
     }
   } catch {
     // Not JSON; fall through to the status text.
   }
-  return res.statusText || `Request failed (${res.status})`;
+  return new ApiError(res.statusText || `Request failed (${res.status})`);
 }
 
 async function json<T>(path: string, opts?: RequestOptions): Promise<T> {
@@ -125,7 +171,9 @@ export const api = {
 
   settings: () => json<Settings>("/api/settings"),
 
-  saveSettings: (s: Settings) => json<Settings>("/api/settings", { method: "PUT", ...jsonBody(s) }),
+  /** Saves every key or none; on failure the ApiError's `fields` says why per key. */
+  updateSettings: (patch: SettingsPatch) =>
+    json<Settings>("/api/settings", { method: "PATCH", ...jsonBody(patch) }),
 };
 
 export function errorText(err: unknown): string {
