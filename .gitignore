@@ -1,0 +1,10 @@
+/data/
+/phinema
+.DS_Store
+.claude/
+
+# Web UI: dependencies and build output. The placeholder keeps web/dist
+# present so the Go embed compiles before the UI has been built.
+/web/node_modules/
+/web/dist/*
+!/web/dist/.gitkeep

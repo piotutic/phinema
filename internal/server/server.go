@@ -1,0 +1,404 @@
+// Package server is the HTTP layer: the JSON API, the range-request stream
+// endpoint, and the embedded web UI.
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/piotutic/phinema/internal/engine"
+	"github.com/piotutic/phinema/internal/library"
+	"github.com/piotutic/phinema/internal/store"
+)
+
+// maxBody caps request bodies; the largest legitimate one is a .torrent file.
+const maxBody = 10 << 20
+
+// Server wires the library to HTTP.
+type Server struct {
+	lib     *library.Library
+	guard   *guard
+	static  fs.FS
+	version string
+	log     *slog.Logger
+}
+
+// Options configures the HTTP server.
+type Options struct {
+	Library *library.Library
+	// Static is the built web UI.
+	Static fs.FS
+	// AllowedHosts are extra Host header values accepted besides the built-in
+	// local ones. A single "*" accepts any host.
+	AllowedHosts []string
+	Version      string
+	Logger       *slog.Logger
+}
+
+// New builds the HTTP handler.
+func New(opts Options) http.Handler {
+	s := &Server{
+		lib:     opts.Library,
+		guard:   newGuard(opts.AllowedHosts),
+		static:  opts.Static,
+		version: opts.Version,
+		log:     opts.Logger,
+	}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/library", s.getLibrary)
+	mux.HandleFunc("POST /api/torrents", s.addTorrent)
+	mux.HandleFunc("DELETE /api/torrents/{hash}", s.deleteTorrent)
+	mux.HandleFunc("GET /api/items/{id}", s.getItem)
+	mux.HandleFunc("PATCH /api/items/{id}", s.patchItem)
+	mux.HandleFunc("DELETE /api/items/{id}", s.deleteItem)
+	mux.HandleFunc("PUT /api/items/{id}/progress", s.putProgress)
+	mux.HandleFunc("GET /api/items/{id}/thumb", s.getThumb)
+	mux.HandleFunc("GET /api/status", s.getStatus)
+	mux.HandleFunc("GET /api/settings", s.getSettings)
+	mux.HandleFunc("PUT /api/settings", s.putSettings)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "not found")
+	})
+	mux.HandleFunc("GET /stream/{hash}/{index}", s.stream)
+	mux.Handle("/", http.FileServerFS(s.static))
+	return s.guard.wrap(mux)
+}
+
+// JSON shapes. These are the API contract the web UI is written against.
+
+type progressJSON struct {
+	Position  float64 `json:"position"`
+	Duration  float64 `json:"duration"`
+	UpdatedAt int64   `json:"updatedAt"`
+}
+
+type itemJSON struct {
+	ID        int64         `json:"id"`
+	InfoHash  string        `json:"infoHash"`
+	FileIndex int           `json:"fileIndex"`
+	Title     string        `json:"title"`
+	Year      *int          `json:"year"`
+	Kind      string        `json:"kind"`
+	Season    *int          `json:"season"`
+	Episode   *int          `json:"episode"`
+	Path      string        `json:"path"`
+	Size      int64         `json:"size"`
+	Cached    int64         `json:"cached"`
+	Pinned    bool          `json:"pinned"`
+	ThumbURL  *string       `json:"thumbUrl"`
+	StreamURL string        `json:"streamUrl"`
+	AddedAt   int64         `json:"addedAt"`
+	Progress  *progressJSON `json:"progress"`
+	Peers     int           `json:"peers"`
+}
+
+type pendingJSON struct {
+	InfoHash string `json:"infoHash"`
+	Name     string `json:"name"`
+	Peers    int    `json:"peers"`
+	AddedAt  int64  `json:"addedAt"`
+}
+
+type settingsJSON struct {
+	CacheLimitBytes int64 `json:"cacheLimitBytes"`
+}
+
+func toItemJSON(it library.Item) itemJSON {
+	out := itemJSON{
+		ID: it.ID, InfoHash: it.InfoHash, FileIndex: it.FileIndex,
+		Title: it.Title, Year: it.Year, Kind: it.Kind, Season: it.Season, Episode: it.Episode,
+		Path: it.Path, Size: it.Size, Cached: it.Cached, Pinned: it.Pinned,
+		StreamURL: fmt.Sprintf("/stream/%s/%d", it.InfoHash, it.FileIndex),
+		AddedAt:   it.AddedAt, Peers: it.Peers,
+	}
+	if it.ThumbAt != 0 {
+		u := fmt.Sprintf("/api/items/%d/thumb?v=%d", it.ID, it.ThumbAt)
+		out.ThumbURL = &u
+	}
+	if p := it.Progress; p != nil {
+		out.Progress = &progressJSON{Position: p.Position, Duration: p.Duration, UpdatedAt: p.UpdatedAt}
+	}
+	return out
+}
+
+func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
+	items, pending, err := s.lib.Snapshot()
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out := struct {
+		Items   []itemJSON    `json:"items"`
+		Pending []pendingJSON `json:"pending"`
+	}{Items: make([]itemJSON, 0, len(items)), Pending: make([]pendingJSON, 0, len(pending))}
+	for _, it := range items {
+		out.Items = append(out.Items, toItemJSON(it))
+	}
+	for _, p := range pending {
+		out.Pending = append(out.Pending, pendingJSON(p))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// addTorrent accepts either JSON {"magnet": "..."} or a raw .torrent file
+// with Content-Type application/x-bittorrent.
+func (s *Server) addTorrent(w http.ResponseWriter, r *http.Request) {
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	var (
+		added library.Added
+		err   error
+	)
+	switch mediaType {
+	case "application/json":
+		var req struct {
+			Magnet string `json:"magnet"`
+		}
+		if !readJSON(w, r, &req) {
+			return
+		}
+		added, err = s.lib.AddMagnet(req.Magnet)
+	case "application/x-bittorrent":
+		data, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		if readErr != nil {
+			writeError(w, http.StatusRequestEntityTooLarge, "torrent file too large")
+			return
+		}
+		added, err = s.lib.AddTorrentFile(data)
+	default:
+		writeError(w, http.StatusUnsupportedMediaType,
+			"send application/json with a magnet, or application/x-bittorrent")
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.log.Info("torrent added", "infoHash", added.InfoHash, "name", added.Name)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"infoHash": added.InfoHash, "name": added.Name, "ready": added.Ready,
+	})
+}
+
+func (s *Server) deleteTorrent(w http.ResponseWriter, r *http.Request) {
+	if err := s.lib.DeleteTorrent(r.PathValue("hash")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) getItem(w http.ResponseWriter, r *http.Request) {
+	id, ok := itemID(w, r)
+	if !ok {
+		return
+	}
+	it, err := s.lib.Item(id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toItemJSON(it))
+}
+
+func (s *Server) patchItem(w http.ResponseWriter, r *http.Request) {
+	id, ok := itemID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Title  *string `json:"title"`
+		Pinned *bool   `json:"pinned"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	it, err := s.lib.UpdateItem(id, store.ItemPatch{Title: req.Title, Pinned: req.Pinned})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toItemJSON(it))
+}
+
+func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request) {
+	id, ok := itemID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.lib.DeleteItem(id); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
+	id, ok := itemID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Position float64 `json:"position"`
+		Duration float64 `json:"duration"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if err := s.lib.SetProgress(id, req.Position, req.Duration); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
+	id, ok := itemID(w, r)
+	if !ok {
+		return
+	}
+	file, err := s.lib.ThumbPath(id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	// The URL carries a version, so the image behind it never changes.
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.Header().Set("Content-Type", "image/jpeg")
+	http.ServeFile(w, r, file)
+}
+
+func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
+	st, err := s.lib.Status()
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cacheUsed": st.CacheUsed, "cacheLimit": st.CacheLimit,
+		"ffmpeg": st.FFmpeg, "offline": st.Offline, "version": s.version,
+	})
+}
+
+func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
+	limit, err := s.lib.CacheLimit()
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settingsJSON{CacheLimitBytes: limit})
+}
+
+func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
+	var req settingsJSON
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if err := s.lib.SetCacheLimit(req.CacheLimitBytes); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.getSettings(w, r)
+}
+
+// stream serves one file of a torrent with HTTP Range support. The player
+// seeks by asking for a new range; the engine fetches those pieces first.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
+	index, err := strconv.Atoi(r.PathValue("index"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	f, err := s.lib.Open(r.Context(), r.PathValue("hash"), index)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	defer f.Close()
+
+	if ct := contentType(f.Name); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	// The zero time disables If-Modified-Since handling; torrent data is
+	// immutable, so the info hash and index in the URL identify it fully.
+	http.ServeContent(w, r, f.Name, time.Time{}, f)
+}
+
+// contentType maps the containers browsers care about. Returning "" lets
+// ServeContent fall back to its own detection.
+func contentType(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".mov":
+		return "video/quicktime"
+	case ".ogv":
+		return "video/ogg"
+	}
+	return ""
+}
+
+func itemID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not found")
+		return 0, false
+	}
+	return id, true
+}
+
+// readJSON decodes a JSON request body, answering 4xx itself on failure.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "send application/json")
+		return false
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return false
+	}
+	return true
+}
+
+// fail maps a library error to an HTTP response.
+func (s *Server) fail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, library.ErrNotFound), errors.Is(err, engine.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, engine.ErrNotReady):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, library.ErrInvalid):
+		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), library.ErrInvalid.Error()+": "))
+	default:
+		s.log.Error("request failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

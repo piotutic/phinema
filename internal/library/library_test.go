@@ -1,0 +1,449 @@
+package library
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/piotutic/phinema/internal/engine"
+	"github.com/piotutic/phinema/internal/store"
+	"github.com/piotutic/phinema/internal/testutil"
+)
+
+// stack is a library with its own store and engine under one data directory.
+type stack struct {
+	lib    *Library
+	engine *engine.Engine
+	store  *store.Store
+	root   string
+}
+
+func open(t *testing.T, root string) *stack {
+	t.Helper()
+	dbDir := filepath.Join(root, "db")
+	cacheDir := filepath.Join(root, "cache")
+	for _, d := range []string{dbDir, cacheDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := store.Open(filepath.Join(dbDir, "phinema.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, err := engine.New(engine.Config{DataDir: cacheDir, StateDir: dbDir, Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := New(Options{Store: db, Engine: eng, ThumbDir: dbDir, DefaultCacheLimit: 1 << 40})
+	if err := lib.Start(); err != nil {
+		t.Fatal(err)
+	}
+	s := &stack{lib: lib, engine: eng, store: db, root: root}
+	t.Cleanup(s.close)
+	return s
+}
+
+func (s *stack) close() {
+	if s.lib == nil {
+		return
+	}
+	s.lib.Close()
+	s.engine.Close()
+	s.store.Close()
+	s.lib = nil
+}
+
+func (s *stack) cacheDir(infoHash string) string {
+	return filepath.Join(s.root, "cache", infoHash)
+}
+
+// readAll streams one file to the end through the library.
+func (s *stack) readAll(t *testing.T, seed *testutil.Seeded, index int) []byte {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	r, err := s.lib.Open(ctx, seed.Meta.InfoHash, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if !seed.Connect(s.engine) {
+		t.Fatal("torrent not loaded after Open")
+	}
+	data, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func (s *stack) items(t *testing.T) []Item {
+	t.Helper()
+	items, _, err := s.lib.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items
+}
+
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for: %s", what)
+}
+
+func TestTorrentFileBecomesItems(t *testing.T) {
+	seed := testutil.Seed(t, "Pioneer.One.S01.720p", map[string][]byte{
+		"Pioneer.One.S01E01.720p.mp4": testutil.RandomBytes(1, 900_000),
+		"Pioneer.One.S01E02.720p.mp4": testutil.RandomBytes(2, 800_000),
+		"Sample/sample.mp4":           testutil.RandomBytes(3, 50_000),
+		"readme.txt":                  []byte("notes"),
+	})
+	s := open(t, t.TempDir())
+
+	added, err := s.lib.AddTorrentFile(seed.TorrentFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !added.Ready || added.InfoHash != seed.Meta.InfoHash {
+		t.Fatalf("unexpected result: %+v", added)
+	}
+	// Adding the same torrent again changes nothing.
+	if _, err := s.lib.AddTorrentFile(seed.TorrentFile); err != nil {
+		t.Fatal(err)
+	}
+
+	items, pending, err := s.lib.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("pending = %+v, want none", pending)
+	}
+	if len(items) != 2 {
+		t.Fatalf("got %d items, want the 2 episodes: %+v", len(items), items)
+	}
+	seen := map[int]bool{}
+	for _, it := range items {
+		if it.Title != "Pioneer One" || it.Kind != "episode" || it.Season == nil || *it.Season != 1 || it.Episode == nil {
+			t.Errorf("item parsed wrongly: %+v", it.Item)
+			continue
+		}
+		seen[*it.Episode] = true
+	}
+	if !seen[1] || !seen[2] {
+		t.Errorf("episodes seen: %v", seen)
+	}
+}
+
+func TestMagnetBecomesItemsOnceMetadataArrives(t *testing.T) {
+	movie := testutil.RandomBytes(4, 700_000)
+	seed := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{"Sintel.2010.mp4": movie})
+	s := open(t, t.TempDir())
+
+	added, err := s.lib.AddMagnet(seed.Magnet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added.Ready {
+		t.Fatal("magnet reported ready before metadata was fetched")
+	}
+	if _, pending, _ := s.lib.Snapshot(); len(pending) != 1 || pending[0].InfoHash != seed.Meta.InfoHash {
+		t.Fatalf("pending = %+v", pending)
+	}
+
+	var items []Item
+	eventually(t, "items to appear from magnet metadata", func() bool {
+		items = s.items(t)
+		return len(items) == 1
+	})
+	if _, pending, _ := s.lib.Snapshot(); len(pending) != 0 {
+		t.Fatalf("still pending after metadata: %+v", pending)
+	}
+	it := items[0]
+	if it.Title != "Sintel" || it.Year == nil || *it.Year != 2010 || it.Kind != "movie" || it.Size != int64(len(movie)) {
+		t.Fatalf("item parsed wrongly: %+v", it.Item)
+	}
+	if got := s.readAll(t, seed, it.FileIndex); !bytes.Equal(got, movie) {
+		t.Fatal("streamed bytes differ from the source")
+	}
+
+	// Pasting the same magnet again reports it as ready and adds nothing.
+	again, err := s.lib.AddMagnet(seed.Magnet())
+	if err != nil || !again.Ready {
+		t.Fatalf("re-adding magnet: %+v, %v", again, err)
+	}
+	if n := len(s.items(t)); n != 1 {
+		t.Fatalf("%d items after re-adding", n)
+	}
+}
+
+func TestCancelPendingMagnet(t *testing.T) {
+	s := open(t, t.TempDir())
+	// No peer is named, so metadata never arrives.
+	added, err := s.lib.AddMagnet("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=never")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.lib.DeleteTorrent(added.InfoHash); err != nil {
+		t.Fatal(err)
+	}
+	if _, pending, _ := s.lib.Snapshot(); len(pending) != 0 {
+		t.Fatalf("pending after cancel: %+v", pending)
+	}
+	if s.engine.Loaded(added.InfoHash) {
+		t.Fatal("torrent still loaded after cancel")
+	}
+	if err := s.lib.DeleteTorrent(added.InfoHash); err != ErrNotFound {
+		t.Fatalf("second delete: %v, want ErrNotFound", err)
+	}
+}
+
+func TestRestartKeepsLibraryProgressAndCache(t *testing.T) {
+	movie := testutil.RandomBytes(5, 2_000_000)
+	seed := testutil.Seed(t, "Big.Buck.Bunny.2008.mp4", map[string][]byte{"Big.Buck.Bunny.2008.mp4": movie})
+	root := t.TempDir()
+
+	s := open(t, root)
+	if _, err := s.lib.AddTorrentFile(seed.TorrentFile); err != nil {
+		t.Fatal(err)
+	}
+	it := s.items(t)[0]
+	if got := s.readAll(t, seed, it.FileIndex); !bytes.Equal(got, movie) {
+		t.Fatal("streamed bytes differ from the source")
+	}
+	if err := s.lib.SetProgress(it.ID, 321.5, 600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.lib.UpdateItem(it.ID, store.ItemPatch{Title: ptr("  Bunny  "), Pinned: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+
+	// Restart with no seeder connected: everything must come from disk.
+	s = open(t, root)
+	var got Item
+	eventually(t, "cached data to be recognised after restart", func() bool {
+		items := s.items(t)
+		if len(items) != 1 {
+			t.Fatalf("%d items after restart", len(items))
+		}
+		got = items[0]
+		return got.Cached == int64(len(movie))
+	})
+	if got.Title != "Bunny" || !got.Pinned {
+		t.Errorf("title/pinned not kept: %q pinned=%v", got.Title, got.Pinned)
+	}
+	if got.Progress == nil || got.Progress.Position != 321.5 || got.Progress.Duration != 600 {
+		t.Errorf("progress not kept: %+v", got.Progress)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	r, err := s.lib.Open(ctx, got.InfoHash, got.FileIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	fromDisk, err := io.ReadAll(r)
+	if err != nil || !bytes.Equal(fromDisk, movie) {
+		t.Fatalf("reading cached file after restart: %d bytes, err %v", len(fromDisk), err)
+	}
+}
+
+func TestEviction(t *testing.T) {
+	clock := time.Now()
+	timeNow = func() time.Time { return clock }
+	t.Cleanup(func() { timeNow = time.Now })
+
+	oldData := testutil.RandomBytes(6, 1_500_000)
+	newData := testutil.RandomBytes(7, 1_200_000)
+	oldSeed := testutil.Seed(t, "Night.of.the.Living.Dead.1968.mp4", map[string][]byte{"Night.of.the.Living.Dead.1968.mp4": oldData})
+	newSeed := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{"Sintel.2010.mp4": newData})
+	s := open(t, t.TempDir())
+
+	add := func(seed *testutil.Seeded, want []byte) Item {
+		t.Helper()
+		if _, err := s.lib.AddTorrentFile(seed.TorrentFile); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range s.items(t) {
+			if it.InfoHash == seed.Meta.InfoHash {
+				if got := s.readAll(t, seed, it.FileIndex); !bytes.Equal(got, want) {
+					t.Fatal("streamed bytes differ from the source")
+				}
+				return it
+			}
+		}
+		t.Fatal("item not found after add")
+		return Item{}
+	}
+	oldItem := add(oldSeed, oldData)
+	if err := s.lib.SetProgress(oldItem.ID, 100, 5000); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	newItem := add(newSeed, newData)
+	if err := s.lib.SetProgress(newItem.ID, 100, 5000); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := s.lib.Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(len(oldData) + len(newData)); status.CacheUsed != want {
+		t.Fatalf("cache used = %d, want %d", status.CacheUsed, want)
+	}
+
+	// Under the limit: nothing happens.
+	if ev := s.lib.Evict(); len(ev) != 0 {
+		t.Fatalf("evicted %v while under the limit", ev)
+	}
+
+	// Room for one of the two. The older one is kept (pinned), and the newer
+	// one was watched moments ago, so nothing may be evicted yet.
+	if _, err := s.lib.UpdateItem(oldItem.ID, store.ItemPatch{Pinned: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.lib.SetCacheLimit(int64(len(newData)) + 1000); err != nil {
+		t.Fatal(err)
+	}
+	if ev := s.lib.Evict(); len(ev) != 0 {
+		t.Fatalf("evicted %v: one is kept, the other was just watched", ev)
+	}
+
+	// An open stream protects a torrent even after the recent-watch window.
+	clock = clock.Add(time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stream, err := s.lib.Open(ctx, newItem.InfoHash, newItem.FileIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev := s.lib.Evict(); len(ev) != 0 {
+		t.Fatalf("evicted %v while a stream was open", ev)
+	}
+	stream.Close()
+
+	// Unpin the older one: it is now the least recently watched and goes.
+	if _, err := s.lib.UpdateItem(oldItem.ID, store.ItemPatch{Pinned: ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	ev := s.lib.Evict()
+	if len(ev) != 1 || ev[0] != oldItem.InfoHash {
+		t.Fatalf("evicted %v, want only the older torrent %s", ev, oldItem.InfoHash)
+	}
+	if _, err := os.Stat(s.cacheDir(oldItem.InfoHash)); !os.IsNotExist(err) {
+		t.Fatalf("evicted data still on disk (stat error: %v)", err)
+	}
+	if _, err := os.Stat(s.cacheDir(newItem.InfoHash)); err != nil {
+		t.Fatalf("the newer torrent's data is gone: %v", err)
+	}
+
+	// The evicted item is still in the library, with its progress, uncached.
+	for _, it := range s.items(t) {
+		switch it.ID {
+		case oldItem.ID:
+			if it.Cached != 0 || it.Progress == nil {
+				t.Errorf("evicted item: cached=%d progress=%+v", it.Cached, it.Progress)
+			}
+		case newItem.ID:
+			if it.Cached != int64(len(newData)) {
+				t.Errorf("surviving item cached=%d", it.Cached)
+			}
+		}
+	}
+	status, _ = s.lib.Status()
+	if status.CacheUsed != int64(len(newData)) {
+		t.Errorf("cache used after eviction = %d, want %d", status.CacheUsed, len(newData))
+	}
+
+	// Playing the evicted item downloads it again, intact.
+	if got := s.readAll(t, oldSeed, oldItem.FileIndex); !bytes.Equal(got, oldData) {
+		t.Fatal("re-downloaded bytes differ from the source")
+	}
+}
+
+func TestDeleteItemRemovesTorrentAndData(t *testing.T) {
+	a := testutil.RandomBytes(8, 600_000)
+	b := testutil.RandomBytes(9, 500_000)
+	seed := testutil.Seed(t, "Pioneer One", map[string][]byte{
+		"Pioneer.One.S01E01.mp4": a,
+		"Pioneer.One.S01E02.mp4": b,
+	})
+	s := open(t, t.TempDir())
+	if _, err := s.lib.AddTorrentFile(seed.TorrentFile); err != nil {
+		t.Fatal(err)
+	}
+	items := s.items(t)
+	if len(items) != 2 {
+		t.Fatalf("%d items", len(items))
+	}
+	s.readAll(t, seed, items[0].FileIndex)
+
+	if err := s.lib.DeleteItem(items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(s.items(t)); n != 1 {
+		t.Fatalf("%d items after deleting one", n)
+	}
+	if !s.engine.Loaded(seed.Meta.InfoHash) {
+		t.Fatal("torrent unloaded while it still has an item")
+	}
+
+	if err := s.lib.DeleteItem(items[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(s.items(t)); n != 0 {
+		t.Fatalf("%d items after deleting both", n)
+	}
+	if s.engine.Loaded(seed.Meta.InfoHash) {
+		t.Fatal("torrent still loaded after its last item was deleted")
+	}
+	if _, err := os.Stat(s.cacheDir(seed.Meta.InfoHash)); !os.IsNotExist(err) {
+		t.Fatalf("data still on disk (stat error: %v)", err)
+	}
+	if err := s.lib.DeleteItem(items[1].ID); err != ErrNotFound {
+		t.Fatalf("deleting a missing item: %v, want ErrNotFound", err)
+	}
+}
+
+func TestValidation(t *testing.T) {
+	seed := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{"Sintel.2010.mp4": testutil.RandomBytes(10, 300_000)})
+	s := open(t, t.TempDir())
+	if _, err := s.lib.AddTorrentFile(seed.TorrentFile); err != nil {
+		t.Fatal(err)
+	}
+	id := s.items(t)[0].ID
+
+	for _, c := range []struct{ pos, dur float64 }{{10, 0}, {-1, 100}, {500, 100}} {
+		if err := s.lib.SetProgress(id, c.pos, c.dur); err == nil {
+			t.Errorf("SetProgress(%v, %v) accepted", c.pos, c.dur)
+		}
+	}
+	if err := s.lib.SetProgress(9999, 1, 100); err != ErrNotFound {
+		t.Errorf("progress on a missing item: %v", err)
+	}
+	if _, err := s.lib.UpdateItem(id, store.ItemPatch{Title: ptr("   ")}); err == nil {
+		t.Error("blank title accepted")
+	}
+	if err := s.lib.SetCacheLimit(0); err == nil {
+		t.Error("zero cache limit accepted")
+	}
+	if _, err := s.lib.AddMagnet("magnet:?dn=nohash"); err == nil {
+		t.Error("magnet without a hash accepted")
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

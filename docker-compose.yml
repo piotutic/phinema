@@ -1,0 +1,16 @@
+services:
+  phinema:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"           # web UI
+      - "42069:42069/tcp"     # BitTorrent peers
+      - "42069:42069/udp"
+    volumes:
+      - ./data:/data
+    environment:
+      # Extra hostnames the UI may be opened under, comma separated. IP
+      # addresses, localhost and .local/.lan names always work.
+      - PHINEMA_ALLOWED_HOSTS=
+      # Starting cache size limit in GB; it can be changed later in Settings.
+      - PHINEMA_CACHE_LIMIT_GB=20
