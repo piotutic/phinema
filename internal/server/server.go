@@ -18,8 +18,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/piotutic/phinema/internal/convert"
 	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/library"
+	"github.com/piotutic/phinema/internal/metadata"
 	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
 )
@@ -30,6 +32,8 @@ const maxBody = 10 << 20
 // Server wires the library to HTTP.
 type Server struct {
 	lib      *library.Library
+	meta     *metadata.Service
+	conv     *convert.Manager
 	settings *settings.Settings
 	guard    *guard
 	static   fs.FS
@@ -39,7 +43,10 @@ type Server struct {
 
 // Options configures the HTTP server.
 type Options struct {
-	Library *library.Library
+	Library  *library.Library
+	Metadata *metadata.Service
+	// Converter runs the conversion sessions of the player.
+	Converter *convert.Manager
 	// Static is the built web UI.
 	Static fs.FS
 	// Settings is served and changed by the settings API. Its allowed hosts
@@ -53,6 +60,8 @@ type Options struct {
 func New(opts Options) http.Handler {
 	s := &Server{
 		lib:      opts.Library,
+		meta:     opts.Metadata,
+		conv:     opts.Converter,
 		settings: opts.Settings,
 		guard: &guard{allowedHosts: func() string {
 			return settings.Get(opts.Settings, settings.AllowedHosts)
@@ -74,6 +83,29 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("DELETE /api/items/{id}", s.deleteItem)
 	mux.HandleFunc("PUT /api/items/{id}/progress", s.putProgress)
 	mux.HandleFunc("GET /api/items/{id}/thumb", s.getThumb)
+	mux.HandleFunc("GET /api/items/{id}/media", s.getMedia)
+	mux.HandleFunc("GET /api/items/{id}/subtitles/{track}", s.getSubtitle)
+	mux.HandleFunc("POST /api/items/{id}/subtitles/extract", s.extractSubtitles)
+	mux.HandleFunc("GET /api/items/{id}/stats", s.getItemStats)
+	mux.HandleFunc("GET /api/items/{id}/preview", s.getPreview)
+	mux.HandleFunc("POST /api/items/{id}/sessions", s.startSession)
+	mux.HandleFunc("GET /api/sessions/{sid}", s.getSession)
+	mux.HandleFunc("DELETE /api/sessions/{sid}", s.deleteSession)
+	mux.HandleFunc("GET /api/sessions/{sid}/index.m3u8", s.getPlaylist)
+	mux.HandleFunc("GET /api/sessions/{sid}/{name}", s.getSegment)
+	mux.HandleFunc("GET /api/activity", s.getActivity)
+	mux.HandleFunc("GET /api/titles/{id}", s.getTitle)
+	mux.HandleFunc("PATCH /api/titles/{id}", s.patchTitle)
+	mux.HandleFunc("DELETE /api/titles/{id}", s.deleteTitle)
+	mux.HandleFunc("GET /api/titles/{id}/matches", s.getMatches)
+	mux.HandleFunc("GET /api/titles/{id}/matches/{providerId}/poster", s.getCandidatePoster)
+	mux.HandleFunc("PUT /api/titles/{id}/match", s.putMatch)
+	mux.HandleFunc("DELETE /api/titles/{id}/match", s.deleteMatch)
+	mux.HandleFunc("POST /api/titles/{id}/refresh", s.refreshTitle)
+	mux.HandleFunc("GET /api/titles/{id}/poster", s.titleImage(metadata.Poster))
+	mux.HandleFunc("GET /api/titles/{id}/backdrop", s.titleImage(metadata.Backdrop))
+	mux.HandleFunc("GET /api/titles/{id}/seasons/{a}/episodes/{b}/still", s.titleImage(metadata.Still))
+	mux.HandleFunc("GET /api/titles/{id}/cast/{a}/photo", s.titleImage(metadata.Profile))
 	mux.HandleFunc("GET /api/status", s.getStatus)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PATCH /api/settings", s.patchSettings)
@@ -111,6 +143,9 @@ type itemJSON struct {
 	AddedAt   int64         `json:"addedAt"`
 	Progress  *progressJSON `json:"progress"`
 	Peers     int           `json:"peers"`
+	TitleID   *int64        `json:"titleId"`
+	// NextID is the next episode of the same show in the library.
+	NextID *int64 `json:"nextId"`
 }
 
 type pendingJSON struct {
@@ -135,6 +170,12 @@ func toItemJSON(it library.Item) itemJSON {
 	if p := it.Progress; p != nil {
 		out.Progress = &progressJSON{Position: p.Position, Duration: p.Duration, UpdatedAt: p.UpdatedAt}
 	}
+	if it.TitleID != 0 {
+		out.TitleID = &it.TitleID
+	}
+	if it.Next != 0 {
+		out.NextID = &it.Next
+	}
 	return out
 }
 
@@ -144,15 +185,28 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	titles, err := s.lib.Titles()
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	out := struct {
 		Items   []itemJSON    `json:"items"`
 		Pending []pendingJSON `json:"pending"`
-	}{Items: make([]itemJSON, 0, len(items)), Pending: make([]pendingJSON, 0, len(pending))}
+		Titles  []titleJSON   `json:"titles"`
+	}{
+		Items:   make([]itemJSON, 0, len(items)),
+		Pending: make([]pendingJSON, 0, len(pending)),
+		Titles:  make([]titleJSON, 0, len(titles)),
+	}
 	for _, it := range items {
 		out.Items = append(out.Items, toItemJSON(it))
 	}
 	for _, p := range pending {
 		out.Pending = append(out.Pending, pendingJSON(p))
+	}
+	for _, t := range titles {
+		out.Titles = append(out.Titles, toTitleJSON(t))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -229,7 +283,7 @@ func (s *Server) patchItem(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	it, err := s.lib.UpdateItem(id, store.ItemPatch{Title: req.Title, Pinned: req.Pinned})
+	it, err := s.lib.UpdateItem(id, library.ItemPatch{Title: req.Title, Pinned: req.Pinned})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -286,9 +340,16 @@ func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.lib.Status()
+	meta, err := s.meta.Status()
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"cacheUsed": st.CacheUsed, "cacheLimit": st.CacheLimit,
-		"ffmpeg": st.FFmpeg, "offline": st.Offline, "version": s.version,
+		"ffmpeg": st.FFmpeg, "media": st.Media, "conversion": s.conv.Available(),
+		"offline": st.Offline, "version": s.version,
+		"metadataEnabled": meta.Enabled, "metadataPending": meta.Waiting, "metadataError": meta.Error,
 	})
 }
 
@@ -320,25 +381,41 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 
 // stream serves one file of a torrent with HTTP Range support. The player
 // seeks by asking for a new range; the engine fetches those pieces first.
+// With ?cached=1 only data already downloaded is served and the response
+// breaks off where it ends; ffmpeg reads preview frames this way. With
+// ?session=<id> the file is a conversion session's input, and reads wait
+// while that session is far enough ahead of its player.
 func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	index, err := strconv.Atoi(r.PathValue("index"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	f, err := s.lib.Open(r.Context(), r.PathValue("hash"), index)
+	var f *engine.Stream
+	if r.URL.Query().Get("cached") == "1" {
+		f, err = s.lib.OpenCached(r.PathValue("hash"), index)
+	} else {
+		f, err = s.lib.Open(r.Context(), r.PathValue("hash"), index)
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	defer f.Close()
+	var content io.ReadSeeker = f
+	if sid := r.URL.Query().Get("session"); sid != "" {
+		if content, err = s.conv.Pace(r.Context(), sid, f); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
 
 	if ct := contentType(f.Name); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
 	// The zero time disables If-Modified-Since handling; torrent data is
 	// immutable, so the info hash and index in the URL identify it fully.
-	http.ServeContent(w, r, f.Name, time.Time{}, f)
+	http.ServeContent(w, r, f.Name, time.Time{}, content)
 }
 
 // contentType maps the containers browsers care about. Returning "" lets
@@ -382,15 +459,40 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// fail maps a library error to an HTTP response.
+// fail maps a library or metadata error to an HTTP response.
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, library.ErrNotFound), errors.Is(err, engine.ErrNotFound):
+	case errors.Is(err, library.ErrNotFound), errors.Is(err, engine.ErrNotFound),
+		errors.Is(err, metadata.ErrNotFound), errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, metadata.ErrDisabled):
+		writeError(w, http.StatusConflict, err.Error())
+	case metadata.IsProviderError(err):
+		s.log.Warn("metadata request failed", "error", err)
+		writeError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, engine.ErrNotReady):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, library.ErrInvalid):
 		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), library.ErrInvalid.Error()+": "))
+	case errors.Is(err, library.ErrPending):
+		writeError(w, http.StatusConflict, strings.TrimPrefix(err.Error(), library.ErrPending.Error()+": "))
+	case errors.Is(err, library.ErrUnsupported):
+		writeError(w, http.StatusUnprocessableEntity, strings.TrimPrefix(err.Error(), library.ErrUnsupported.Error()+": "))
+	case errors.Is(err, library.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, strings.TrimPrefix(err.Error(), library.ErrUnavailable.Error()+": "))
+	case errors.Is(err, library.ErrBusy):
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, strings.TrimPrefix(err.Error(), library.ErrBusy.Error()+": "))
+	case errors.Is(err, convert.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, convert.ErrInvalid):
+		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), convert.ErrInvalid.Error()+": "))
+	case errors.Is(err, convert.ErrOff):
+		writeError(w, http.StatusConflict, strings.TrimPrefix(err.Error(), convert.ErrOff.Error()+": "))
+	case errors.Is(err, convert.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, strings.TrimPrefix(err.Error(), convert.ErrUnavailable.Error()+": "))
+	case errors.Is(err, convert.ErrBusy):
+		writeError(w, http.StatusServiceUnavailable, strings.TrimPrefix(err.Error(), convert.ErrBusy.Error()+": "))
 	default:
 		s.log.Error("request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal error")

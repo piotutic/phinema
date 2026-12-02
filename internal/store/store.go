@@ -1,4 +1,5 @@
-// Package store is the SQLite database: torrents, library items, watch
+// Package store is the SQLite database: torrents, library items, the titles
+// they belong to with their metadata, what probing their files found, watch
 // progress and settings.
 package store
 
@@ -16,7 +17,13 @@ import (
 // ErrNotFound is returned when a row does not exist.
 var ErrNotFound = errors.New("not found")
 
-const schema = `
+// migrations upgrade the schema one step at a time; a database's
+// user_version is the number of steps applied to it. A released step never
+// changes: a schema change is a new step at the end.
+var migrations = []string{
+	// 1: the original schema. Databases made before migrations existed have
+	// these tables at user_version 0, hence IF NOT EXISTS.
+	`
 CREATE TABLE IF NOT EXISTS torrents (
 	infohash  TEXT PRIMARY KEY,
 	name      TEXT NOT NULL DEFAULT '',
@@ -49,8 +56,97 @@ CREATE TABLE IF NOT EXISTS progress (
 CREATE TABLE IF NOT EXISTS settings (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
+);`,
+	// 2: titles (a movie, or a show with episodes) with their metadata and
+	// cast. Every item belongs to a title; the library assigns titles to the
+	// items that existed before this step when it starts.
+	`
+CREATE TABLE titles (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	kind         TEXT NOT NULL,
+	name_key     TEXT NOT NULL,
+	local_title  TEXT NOT NULL,
+	local_year   INTEGER,
+	title        TEXT NOT NULL,
+	year         INTEGER,
+	overview     TEXT NOT NULL DEFAULT '',
+	runtime      INTEGER,
+	genres       TEXT NOT NULL DEFAULT '[]',
+	rating       REAL,
+	poster       TEXT NOT NULL DEFAULT '',
+	backdrop     TEXT NOT NULL DEFAULT '',
+	provider     TEXT NOT NULL DEFAULT '',
+	provider_id  INTEGER,
+	match_state  TEXT NOT NULL DEFAULT 'pending',
+	attempts     INTEGER NOT NULL DEFAULT 0,
+	attempted_at INTEGER NOT NULL DEFAULT 0,
+	fetched_at   INTEGER NOT NULL DEFAULT 0,
+	language     TEXT NOT NULL DEFAULT '',
+	created_at   INTEGER NOT NULL,
+	updated_at   INTEGER NOT NULL
 );
-`
+CREATE INDEX titles_name ON titles (kind, name_key);
+CREATE TABLE episodes (
+	title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+	season   INTEGER NOT NULL,
+	episode  INTEGER NOT NULL,
+	name     TEXT NOT NULL DEFAULT '',
+	overview TEXT NOT NULL DEFAULT '',
+	air_date TEXT NOT NULL DEFAULT '',
+	runtime  INTEGER,
+	still    TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (title_id, season, episode)
+);
+CREATE TABLE credits (
+	title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+	position INTEGER NOT NULL,
+	name     TEXT NOT NULL,
+	role     TEXT NOT NULL DEFAULT '',
+	photo    TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (title_id, position)
+);
+ALTER TABLE items ADD COLUMN title_id INTEGER REFERENCES titles(id);
+CREATE INDEX items_title ON items (title_id);`,
+	// 3: what ffprobe found in an item's file, kept once a probe succeeded,
+	// and when its embedded text subtitles were extracted (0: not yet).
+	`
+CREATE TABLE media (
+	item_id   INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+	probe     BLOB NOT NULL,
+	probed_at INTEGER NOT NULL,
+	subs_at   INTEGER NOT NULL DEFAULT 0
+);`,
+}
+
+// migrate applies the steps a database has not had yet, each in its own
+// transaction.
+func migrate(db *sql.DB) error {
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version > len(migrations) {
+		return fmt.Errorf("database schema version %d is newer than this Phinema (%d)", version, len(migrations))
+	}
+	for i := version; i < len(migrations); i++ {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[i]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("step %d: %w", i+1, err)
+		}
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // Torrent is a torrent the library knows about. MetaInfo is nil until its
 // metadata has been fetched.
@@ -82,6 +178,9 @@ type Item struct {
 	Season    *int
 	Episode   *int
 	Pinned    bool
+	// TitleID is the title the item belongs to; 0 only for items stored
+	// before titles existed, until the library assigns them one.
+	TitleID int64
 	// ThumbAt is when the thumbnail was made; 0 means there is none.
 	ThumbAt  int64
 	AddedAt  int64
@@ -105,9 +204,9 @@ func Open(path string) (*Store, error) {
 	}
 	// One connection: the workload is tiny and this rules out lock contention.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("create schema: %w", err)
+		return nil, fmt.Errorf("migrate database: %w", err)
 	}
 	return &Store{db: db}, nil
 }
@@ -170,29 +269,55 @@ func (s *Store) torrents(where string, args ...any) ([]Torrent, error) {
 	return out, rows.Err()
 }
 
-// DeleteTorrent removes a torrent with its items and their progress.
-func (s *Store) DeleteTorrent(infoHash string) error {
-	res, err := s.db.Exec(`DELETE FROM torrents WHERE infohash = ?`, infoHash)
+// DeleteTorrent removes a torrent with its items and their progress, and the
+// titles left without items, whose ids it returns.
+func (s *Store) DeleteTorrent(infoHash string) (gone []int64, err error) {
+	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return mustAffect(res)
+	defer tx.Rollback()
+	res, err := tx.Exec(`DELETE FROM torrents WHERE infohash = ?`, infoHash)
+	if err != nil {
+		return nil, err
+	}
+	if err := mustAffect(res); err != nil {
+		return nil, err
+	}
+	if gone, err = pruneTitles(tx); err != nil {
+		return nil, err
+	}
+	return gone, tx.Commit()
 }
 
 // AddItems inserts items, skipping any (infohash, file_index) already there.
-func (s *Store) AddItems(items []Item) error {
+// Each new item joins the title for its name and year (see ensureTitle), which
+// is created when there is none; nameKey normalises a name for grouping.
+func (s *Store) AddItems(items []Item, nameKey func(string) string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	for _, it := range items {
-		_, err := tx.Exec(`
-			INSERT INTO items (infohash, file_index, path, size, title, year, kind, season, episode, added_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (infohash, file_index) DO NOTHING`,
+		var exists bool
+		err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM items WHERE infohash = ? AND file_index = ?)`,
+			it.InfoHash, it.FileIndex).Scan(&exists)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		titleID, err := ensureTitle(tx, TitleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, it.AddedAt)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`
+			INSERT INTO items (infohash, file_index, path, size, title, year, kind, season, episode, title_id, added_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			it.InfoHash, it.FileIndex, it.Path, it.Size, it.Title, it.Year, it.Kind,
-			it.Season, it.Episode, it.AddedAt)
+			it.Season, it.Episode, titleID, it.AddedAt)
 		if err != nil {
 			return err
 		}
@@ -200,9 +325,33 @@ func (s *Store) AddItems(items []Item) error {
 	return tx.Commit()
 }
 
+// AssignTitles gives every item without a title the one it would get if it
+// were added now. It reports how many items it assigned.
+func (s *Store) AssignTitles(nameKey func(string) string, now int64) (int, error) {
+	items, err := s.items(`WHERE i.title_id IS NULL`)
+	if err != nil {
+		return 0, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	for _, it := range items {
+		titleID, err := ensureTitle(tx, TitleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, now)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`UPDATE items SET title_id = ? WHERE id = ?`, titleID, it.ID); err != nil {
+			return 0, err
+		}
+	}
+	return len(items), tx.Commit()
+}
+
 const itemQuery = `
 	SELECT i.id, i.infohash, i.file_index, i.path, i.size, i.title, i.year, i.kind,
-	       i.season, i.episode, i.pinned, i.thumb_at, i.added_at,
+	       i.season, i.episode, i.pinned, COALESCE(i.title_id, 0), i.thumb_at, i.added_at,
 	       p.position, p.duration, p.updated_at
 	FROM items i LEFT JOIN progress p ON p.item_id = i.id `
 
@@ -238,7 +387,7 @@ func (s *Store) items(where string, args ...any) ([]Item, error) {
 			progressUpdatedAt sql.NullInt64
 		)
 		if err := rows.Scan(&it.ID, &it.InfoHash, &it.FileIndex, &it.Path, &it.Size, &it.Title,
-			&year, &it.Kind, &season, &ep, &it.Pinned, &it.ThumbAt, &it.AddedAt,
+			&year, &it.Kind, &season, &ep, &it.Pinned, &it.TitleID, &it.ThumbAt, &it.AddedAt,
 			&pos, &dur, &progressUpdatedAt); err != nil {
 			return nil, err
 		}
@@ -251,54 +400,68 @@ func (s *Store) items(where string, args ...any) ([]Item, error) {
 	return out, rows.Err()
 }
 
-// ItemPatch holds the item fields a user may change; nil leaves one as it is.
-type ItemPatch struct {
-	Title  *string
-	Pinned *bool
-}
-
-// UpdateItem applies a patch.
-func (s *Store) UpdateItem(id int64, p ItemPatch) error {
-	var sets []string
-	var args []any
-	if p.Title != nil {
-		sets = append(sets, "title = ?")
-		args = append(args, *p.Title)
-	}
-	if p.Pinned != nil {
-		sets = append(sets, "pinned = ?")
-		args = append(args, *p.Pinned)
-	}
-	if len(sets) == 0 {
-		_, err := s.Item(id)
-		return err
-	}
-	args = append(args, id)
-	res, err := s.db.Exec(`UPDATE items SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
+// SetPinned sets whether an item is kept in the cache.
+func (s *Store) SetPinned(id int64, pinned bool) error {
+	res, err := s.db.Exec(`UPDATE items SET pinned = ? WHERE id = ?`, pinned, id)
 	if err != nil {
 		return err
 	}
 	return mustAffect(res)
 }
 
-// DeleteItem removes one item and reports how many items its torrent has left.
-func (s *Store) DeleteItem(id int64) (infoHash string, remaining int, err error) {
+// RetitleItem renames an item and moves it to the title for its new name,
+// which is created when there is none. A title left without items is
+// deleted; its id is returned in gone.
+func (s *Store) RetitleItem(id int64, name string, nameKey func(string) string, now int64) (gone []int64, err error) {
+	it, err := s.Item(id)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	titleID, err := ensureTitle(tx, TitleKind(it.Kind), nameKey(name), name, it.Year, now)
+	if err != nil {
+		return nil, err
+	}
+	res, err := tx.Exec(`UPDATE items SET title = ?, title_id = ? WHERE id = ?`, name, titleID, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := mustAffect(res); err != nil {
+		return nil, err
+	}
+	if gone, err = pruneTitles(tx); err != nil {
+		return nil, err
+	}
+	return gone, tx.Commit()
+}
+
+// DeleteItem removes one item and reports how many items its torrent has
+// left. When it was the last item of its title, the title goes too and its id
+// is returned in gone.
+func (s *Store) DeleteItem(id int64) (infoHash string, remaining int, gone []int64, err error) {
 	tx, err := s.db.BeginTx(context.Background(), nil)
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
 	defer tx.Rollback()
 	err = tx.QueryRow(`DELETE FROM items WHERE id = ? RETURNING infohash`, id).Scan(&infoHash)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, ErrNotFound
+		return "", 0, nil, ErrNotFound
 	}
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM items WHERE infohash = ?`, infoHash).Scan(&remaining); err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
-	return infoHash, remaining, tx.Commit()
+	if gone, err = pruneTitles(tx); err != nil {
+		return "", 0, nil, err
+	}
+	return infoHash, remaining, gone, tx.Commit()
 }
 
 // SetProgress records how far an item has been watched.

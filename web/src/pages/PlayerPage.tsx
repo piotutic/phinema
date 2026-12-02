@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type Item } from "../api";
-import { BackIcon, PinIcon } from "../components/Icons";
-import { VideoPlayer } from "../components/VideoPlayer";
-import { formatSize, peersText, percent, subtitle } from "../format";
-import { useLibraryItem } from "../library";
-import { href } from "../router";
+import { Icon } from "../components/Icons";
+import { Player } from "../player/Player";
+import { goBack } from "../router";
 
+/** Full-bleed playback. */
 export function PlayerPage({ id }: { id: number }) {
   // Fetched once: the player needs a fixed stream URL and the progress as it
-  // was when playback started. Live fields come from the library poll below.
+  // was when playback started.
   const [item, setItem] = useState<Item | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const live = useLibraryItem(id);
 
   useEffect(() => {
     let cancelled = false;
@@ -24,77 +22,26 @@ export function PlayerPage({ id }: { id: number }) {
     };
   }, [id]);
 
-  const current = live ?? item;
-
+  if (item) return <Player item={item} />;
   return (
-    <div className="page player-page">
-      <a className="back-link" href={href.library}>
-        <BackIcon size={16} />
-        <span>Library</span>
-      </a>
-
-      {error && !item && (
-        <div className="banner error" role="alert">
-          {error}
+    <div className="player player-empty">
+      <header className="player-top">
+        <button type="button" className="round-btn" aria-label="Back" onClick={goBack} data-autofocus>
+          <Icon name="back" />
+        </button>
+      </header>
+      {error ? (
+        <div className="player-failure" role="alert">
+          <Icon name="alert" className="state-icon" />
+          <h2>Can’t open this file</h2>
+          <p>{error}</p>
+        </div>
+      ) : (
+        <div className="player-loading" role="status">
+          <span className="spinner" aria-hidden="true" />
+          <b>Opening</b>
         </div>
       )}
-
-      {item && current && (
-        <>
-          <VideoPlayer
-            id={item.id}
-            streamUrl={item.streamUrl}
-            initialProgress={item.progress}
-            path={item.path}
-          />
-          <div className="player-info">
-            <div className="player-heading">
-              <h1 className="player-title">{current.title}</h1>
-              {subtitle(current) && <p className="player-sub">{subtitle(current)}</p>}
-            </div>
-            <DownloadState item={current} />
-          </div>
-        </>
-      )}
-
-      {!item && !error && <div className="player-frame skeleton" aria-label="Loading" />}
-    </div>
-  );
-}
-
-function DownloadState({ item }: { item: Item }) {
-  const pct = percent(item.cached, item.size);
-  const complete = item.size > 0 && item.cached >= item.size;
-  return (
-    <div className="download-state">
-      <div
-        className="meter"
-        role="progressbar"
-        aria-label="Downloaded"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-      >
-        <span style={{ width: `${pct}%` }} />
-      </div>
-      <p className="muted small">
-        {complete ? "Fully downloaded" : `${pct}% downloaded`}
-        {" · "}
-        {formatSize(item.size)}
-        {" · "}
-        {peersText(item.peers)}
-        {item.pinned && (
-          <>
-            {" · "}
-            <span className="kept">
-              <PinIcon size={12} /> Kept
-            </span>
-          </>
-        )}
-      </p>
-      <p className="muted small path" title={item.path}>
-        {item.path}
-      </p>
     </div>
   );
 }

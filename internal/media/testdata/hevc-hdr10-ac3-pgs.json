@@ -1,0 +1,107 @@
+{
+    "streams": [
+        {
+            "index": 0,
+            "codec_name": "hevc",
+            "codec_long_name": "H.265 / HEVC (High Efficiency Video Coding)",
+            "profile": "Main 10",
+            "codec_type": "video",
+            "width": 3840,
+            "height": 2160,
+            "pix_fmt": "yuv420p10le",
+            "color_range": "tv",
+            "color_space": "bt2020nc",
+            "color_transfer": "smpte2084",
+            "color_primaries": "bt2020",
+            "r_frame_rate": "24000/1001",
+            "avg_frame_rate": "24000/1001",
+            "time_base": "1/1000",
+            "disposition": {"default": 1, "forced": 0, "hearing_impaired": 0, "attached_pic": 0},
+            "tags": {"language": "eng", "DURATION": "01:52:10.432000000"},
+            "side_data_list": [
+                {"side_data_type": "Mastering display metadata"},
+                {"side_data_type": "Content light level metadata"}
+            ]
+        },
+        {
+            "index": 1,
+            "codec_name": "eac3",
+            "codec_long_name": "ATSC A/52B (AC-3, E-AC-3)",
+            "codec_type": "audio",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "channels": 6,
+            "channel_layout": "5.1(side)",
+            "disposition": {"default": 1, "forced": 0, "hearing_impaired": 0, "attached_pic": 0},
+            "tags": {"language": "eng", "title": "Surround 5.1"}
+        },
+        {
+            "index": 2,
+            "codec_name": "dts",
+            "codec_long_name": "DCA (DTS Coherent Acoustics)",
+            "profile": "DTS-HD MA",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 8,
+            "channel_layout": "7.1",
+            "disposition": {"default": 0, "forced": 0, "hearing_impaired": 0, "attached_pic": 0},
+            "tags": {"language": "ger"}
+        },
+        {
+            "index": 3,
+            "codec_name": "aac",
+            "profile": "LC",
+            "codec_type": "audio",
+            "channels": 2,
+            "channel_layout": "stereo",
+            "disposition": {"default": 0, "forced": 0, "hearing_impaired": 0, "attached_pic": 0},
+            "tags": {"language": "eng", "title": "Commentary"}
+        },
+        {
+            "index": 4,
+            "codec_name": "hdmv_pgs_subtitle",
+            "codec_long_name": "HDMV Presentation Graphic Stream subtitles",
+            "codec_type": "subtitle",
+            "width": 1920,
+            "height": 1080,
+            "disposition": {"default": 0, "forced": 0, "hearing_impaired": 0, "attached_pic": 0},
+            "tags": {"language": "eng"}
+        },
+        {
+            "index": 5,
+            "codec_name": "subrip",
+            "codec_long_name": "SubRip subtitle",
+            "codec_type": "subtitle",
+            "disposition": {"default": 1, "forced": 1, "hearing_impaired": 0, "attached_pic": 0},
+            "tags": {"LANGUAGE": "ger", "TITLE": "Forced"}
+        },
+        {
+            "index": 6,
+            "codec_name": "ass",
+            "codec_type": "subtitle",
+            "disposition": {"default": 0, "forced": 0, "hearing_impaired": 1, "attached_pic": 0},
+            "tags": {"language": "und"}
+        },
+        {
+            "index": 7,
+            "codec_name": "mjpeg",
+            "codec_type": "video",
+            "width": 600,
+            "height": 900,
+            "pix_fmt": "yuvj420p",
+            "disposition": {"default": 0, "forced": 0, "hearing_impaired": 0, "attached_pic": 1},
+            "tags": {"filename": "cover.jpg", "mimetype": "image/jpeg"}
+        }
+    ],
+    "format": {
+        "filename": "http://127.0.0.1:8080/stream/0123456789abcdef0123456789abcdef01234567/0",
+        "nb_streams": 8,
+        "format_name": "matroska,webm",
+        "format_long_name": "Matroska / WebM",
+        "start_time": "0.000000",
+        "duration": "6730.432000",
+        "size": "58451236864",
+        "bit_rate": "69476891",
+        "probe_score": 100
+    }
+}

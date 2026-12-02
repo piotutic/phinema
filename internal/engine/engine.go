@@ -72,11 +72,27 @@ type Meta struct {
 
 // Stats is the live state of a loaded torrent.
 type Stats struct {
-	Ready     bool
-	Peers     int
+	// Name is the torrent's name, or the magnet's display name until the
+	// metadata has arrived.
+	Name  string
+	Ready bool
+	// Peers is the number of connected peers, Seeders those of them that
+	// have the whole torrent.
+	Peers, Seeders int
+	// Size is the total size of the torrent; 0 until Ready.
+	Size      int64
 	Completed int64
-	// FileCompleted is indexed by file index; empty until Ready.
+	// DownloadRate and UploadRate are in bytes of torrent data per second,
+	// averaged over about the last second.
+	DownloadRate, UploadRate int64
+	// FileCompleted is indexed by file index; empty until Ready. Only Stats
+	// fills it.
 	FileCompleted []int64
+}
+
+// Range is a span of bytes, Start inclusive and End exclusive.
+type Range struct {
+	Start, End int64
 }
 
 // Engine owns the torrent client.
@@ -87,6 +103,7 @@ type Engine struct {
 	dataDir    string
 	flat       bool
 	up, down   *rate.Limiter
+	rates      *rates
 
 	mu      sync.Mutex
 	readers map[string]int // open streams per info hash
@@ -158,6 +175,7 @@ func New(cfg Config) (*Engine, error) {
 		flat:       cfg.Flat,
 		up:         up,
 		down:       down,
+		rates:      startRates(client),
 		readers:    map[string]int{},
 	}, nil
 }
@@ -196,6 +214,7 @@ func (e *Engine) SetDownloadRate(bytesPerSec int) {
 
 // Close stops the client and releases its storage.
 func (e *Engine) Close() {
+	e.rates.stop()
 	e.client.Close()
 	e.storage.Close()
 }
@@ -275,10 +294,8 @@ func (e *Engine) Loaded(infoHash string) bool {
 func (e *Engine) Stats() map[string]Stats {
 	out := map[string]Stats{}
 	for _, t := range e.client.Torrents() {
-		s := Stats{Peers: t.Stats().ActivePeers}
-		if t.Info() != nil {
-			s.Ready = true
-			s.Completed = t.BytesCompleted()
+		s := e.statsOf(t)
+		if s.Ready {
 			files := t.Files()
 			s.FileCompleted = make([]int64, len(files))
 			for i, f := range files {
@@ -288,6 +305,64 @@ func (e *Engine) Stats() map[string]Stats {
 		out[t.InfoHash().HexString()] = s
 	}
 	return out
+}
+
+// TorrentStats returns the live state of one loaded torrent, without
+// FileCompleted.
+func (e *Engine) TorrentStats(infoHash string) (Stats, error) {
+	t, err := e.lookup(infoHash)
+	if err != nil {
+		return Stats{}, err
+	}
+	return e.statsOf(t), nil
+}
+
+func (e *Engine) statsOf(t *torrent.Torrent) Stats {
+	ts := t.Stats()
+	s := Stats{Name: t.Name(), Peers: ts.ActivePeers, Seeders: ts.ConnectedSeeders}
+	s.DownloadRate, s.UploadRate = e.rates.get(t.InfoHash().HexString())
+	if t.Info() != nil {
+		s.Ready = true
+		s.Size = t.Length()
+		s.Completed = t.BytesCompleted()
+	}
+	return s
+}
+
+// FileRanges returns the downloaded parts of one file as byte ranges within
+// the file, in order and merged. Only verified pieces count.
+func (e *Engine) FileRanges(infoHash string, index int) (size int64, ranges []Range, err error) {
+	f, err := e.file(infoHash, index)
+	if err != nil {
+		return 0, nil, err
+	}
+	var off int64
+	for _, ps := range f.State() {
+		if ps.Complete {
+			if n := len(ranges); n > 0 && ranges[n-1].End == off {
+				ranges[n-1].End += ps.Bytes
+			} else {
+				ranges = append(ranges, Range{off, off + ps.Bytes})
+			}
+		}
+		off += ps.Bytes
+	}
+	return f.Length(), ranges, nil
+}
+
+func (e *Engine) file(infoHash string, index int) (*torrent.File, error) {
+	t, err := e.lookup(infoHash)
+	if err != nil {
+		return nil, err
+	}
+	if t.Info() == nil {
+		return nil, ErrNotReady
+	}
+	files := t.Files()
+	if index < 0 || index >= len(files) {
+		return nil, ErrNotFound
+	}
+	return files[index], nil
 }
 
 // Streaming reports whether any reader is open on the torrent.
@@ -363,23 +438,38 @@ const readahead = 32 << 20
 // readahead) are downloaded; other files in the torrent are not fetched. Reads
 // are cancelled when ctx is done.
 func (e *Engine) Open(ctx context.Context, infoHash string, index int) (*Stream, error) {
-	t, err := e.lookup(infoHash)
+	f, err := e.file(infoHash, index)
 	if err != nil {
 		return nil, err
 	}
-	if t.Info() == nil {
-		return nil, ErrNotReady
-	}
-	files := t.Files()
-	if index < 0 || index >= len(files) {
-		return nil, ErrNotFound
-	}
-	f := files[index]
 	r := f.NewReader()
 	r.SetContext(ctx)
 	r.SetResponsive()
 	r.SetReadahead(readahead)
+	return e.stream(infoHash, f, r, r.Close), nil
+}
 
+// ErrNotCached is returned by a reader from OpenCached that reaches data
+// which has not been downloaded.
+var ErrNotCached = errors.New("data not downloaded")
+
+// OpenCached returns a reader over the part of one file that is already
+// downloaded. It never asks peers for anything: a read that reaches a piece
+// that is not complete fails with ErrNotCached.
+func (e *Engine) OpenCached(infoHash string, index int) (*Stream, error) {
+	f, err := e.file(infoHash, index)
+	if err != nil {
+		return nil, err
+	}
+	r := &cachedReader{
+		t: f.Torrent(), offset: f.Offset(), size: f.Length(), pieceLen: f.Torrent().Info().PieceLength,
+	}
+	return e.stream(infoHash, f, r, func() error { return nil }), nil
+}
+
+// stream wraps a reader so that it counts as an open stream until closed,
+// which protects its torrent from eviction.
+func (e *Engine) stream(infoHash string, f *torrent.File, r io.ReadSeeker, closeReader func() error) *Stream {
 	e.mu.Lock()
 	e.readers[infoHash]++
 	e.mu.Unlock()
@@ -391,7 +481,7 @@ func (e *Engine) Open(ctx context.Context, infoHash string, index int) (*Stream,
 		Size:       f.Length(),
 		close: func() (err error) {
 			once.Do(func() {
-				err = r.Close()
+				err = closeReader()
 				e.mu.Lock()
 				if e.readers[infoHash]--; e.readers[infoHash] <= 0 {
 					delete(e.readers, infoHash)
@@ -400,7 +490,70 @@ func (e *Engine) Open(ctx context.Context, infoHash string, index int) (*Stream,
 			})
 			return err
 		},
-	}, nil
+	}
+}
+
+// cachedReader reads one file straight from piece storage, one complete
+// piece at a time. Unlike a torrent reader it never changes piece
+// priorities, so it cannot cause a download.
+type cachedReader struct {
+	t                      *torrent.Torrent
+	offset, size, pieceLen int64 // the file's place in the torrent
+	pos                    int64
+}
+
+func (r *cachedReader) Read(p []byte) (int, error) {
+	if r.pos >= r.size {
+		return 0, io.EOF
+	}
+	abs := r.offset + r.pos
+	piece := int(abs / r.pieceLen)
+	if !r.t.PieceState(piece).Complete {
+		return 0, ErrNotCached
+	}
+	within := abs - int64(piece)*r.pieceLen
+	n := min(int64(len(p)), r.pieceLen-within, r.size-r.pos)
+	got, err := r.t.Piece(piece).Storage().ReadAt(p[:n], within)
+	r.pos += int64(got)
+	if err == io.EOF && got > 0 {
+		err = nil
+	}
+	return got, err
+}
+
+func (r *cachedReader) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekStart:
+	case io.SeekCurrent:
+		offset += r.pos
+	case io.SeekEnd:
+		offset += r.size
+	default:
+		return 0, errors.New("invalid whence")
+	}
+	if offset < 0 {
+		return 0, errors.New("negative position")
+	}
+	r.pos = offset
+	return offset, nil
+}
+
+// ParseFiles lists the files of a .torrent without loading it.
+func ParseFiles(torrentFile []byte) ([]File, error) {
+	mi, err := metainfo.Load(bytes.NewReader(torrentFile))
+	if err != nil {
+		return nil, fmt.Errorf("read torrent file: %w", err)
+	}
+	info, err := mi.UnmarshalInfo()
+	if err != nil {
+		return nil, fmt.Errorf("read torrent file: %w", err)
+	}
+	var files []File
+	for i, fi := range info.UpvertedFiles() {
+		p := fi.DisplayPath(&info)
+		files = append(files, File{Index: i, Path: p, Size: fi.Length, Video: isVideo(p)})
+	}
+	return files, nil
 }
 
 func (e *Engine) lookup(infoHash string) (*torrent.Torrent, error) {

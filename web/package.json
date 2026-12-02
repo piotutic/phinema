@@ -6,10 +6,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:mock": "vite --mode mock",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "build": "pnpm run typecheck && vite build"
   },
   "dependencies": {
+    "hls.js": "1.7.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

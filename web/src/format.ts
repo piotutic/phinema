@@ -12,6 +12,9 @@ export function formatSize(bytes: number): string {
   return `${n.toFixed(digits)} ${units[i]}`;
 }
 
+/** Bytes per second as "1.5 MB/s". */
+export const formatRate = (bytesPerSecond: number) => `${formatSize(bytesPerSecond)}/s`;
+
 /** 754 -> "12:34", 4000 -> "1:06:40" */
 export function formatClock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -21,13 +24,17 @@ export function formatClock(seconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
+/** 94 -> "1 h 34 min", 12 -> "12 min" */
+export function formatRuntime(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
 /** Remaining time as "1 h 12 min left" / "8 min left". */
 export function formatRemaining(p: Progress): string {
-  const mins = Math.max(1, Math.round((p.duration - p.position) / 60));
-  if (mins < 60) return `${mins} min left`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m ? `${h} h ${m} min left` : `${h} h left`;
+  return `${formatRuntime(Math.max(1, Math.round((p.duration - p.position) / 60)))} left`;
 }
 
 export function fraction(p: Progress | null): number {
@@ -44,30 +51,27 @@ export function isInProgress(item: Item): boolean {
   return f > 0.01 && f < 0.95;
 }
 
-export function episodeLabel(item: Item): string | null {
-  if (item.kind !== "episode") return null;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  if (item.season != null && item.episode != null) return `S${pad(item.season)}E${pad(item.episode)}`;
-  if (item.episode != null) return `E${pad(item.episode)}`;
-  if (item.season != null) return `Season ${item.season}`;
-  return null;
-}
-
-/** Secondary line under a card title: year, or episode label. */
-export function subtitle(item: Item): string {
-  return episodeLabel(item) ?? (item.year != null ? String(item.year) : "");
-}
-
 export function percent(part: number, whole: number): number {
   if (!(whole > 0)) return 0;
   return Math.min(100, Math.floor((part / whole) * 100));
 }
 
-export function peersText(n: number): string {
-  return n === 1 ? "1 peer" : `${n} peers`;
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Stable hue (0-359) for a title, used to tint thumbnail placeholders. */
+export const peersText = (n: number) => plural(n, "peer");
+
+/** Unix seconds as "just now", "5 min ago", "3 days ago". */
+export function timeAgo(seconds: number): string {
+  const d = Math.max(0, Date.now() / 1000 - seconds);
+  if (d < 60) return "just now";
+  if (d < 3600) return `${Math.floor(d / 60)} min ago`;
+  if (d < 86400) return `${plural(Math.floor(d / 3600), "hour")} ago`;
+  return `${plural(Math.floor(d / 86400), "day")} ago`;
+}
+
+/** Stable hue (0-359) for a title, used to tint generated art. */
 export function titleHue(title: string): number {
   // FNV-1a: tiny, deterministic, and spreads similar titles apart.
   let h = 0x811c9dc5;
@@ -77,3 +81,13 @@ export function titleHue(title: string): number {
   }
   return (h >>> 0) % 360;
 }
+
+/** "2160p" / "1080p" / "720p" when the file name says so. */
+export function resolutionOf(path: string): string | null {
+  const m = /(2160|1080|720|480)p/i.exec(path);
+  if (m) return `${m[1]}p`;
+  return /\b4k\b/i.test(path) ? "2160p" : null;
+}
+
+/** The last path segment. */
+export const fileName = (path: string) => path.split("/").pop() ?? path;

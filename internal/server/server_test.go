@@ -16,8 +16,11 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/piotutic/phinema/internal/convert"
 	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/library"
+	"github.com/piotutic/phinema/internal/media"
+	"github.com/piotutic/phinema/internal/metadata"
 	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
 	"github.com/piotutic/phinema/internal/testutil"
@@ -30,12 +33,26 @@ type app struct {
 	engine *engine.Engine
 	lib    *library.Library
 	db     *store.Store
-	client *http.Client
+	tmdb   *testutil.FakeTMDB
+	// imageDir holds downloaded metadata images.
+	imageDir string
+	// mediaDir holds converted subtitles and preview frames.
+	mediaDir string
+	// sessionDir holds the folders of conversion sessions.
+	sessionDir string
+	client     *http.Client
 }
 
 // newApp starts a server whose settings see the given environment, and saves
-// media.example.org as an allowed host.
+// media.example.org as an allowed host. Metadata comes from a fake TMDB.
 func newApp(t *testing.T, env ...string) *app {
+	t.Helper()
+	return startApp(t, true, env...)
+}
+
+// startApp is newApp, with ffmpeg and ffprobe when tools is true and they
+// are installed.
+func startApp(t *testing.T, tools bool, env ...string) *app {
 	t.Helper()
 	root := t.TempDir()
 	dbDir, cacheDir := filepath.Join(root, "db"), filepath.Join(root, "cache")
@@ -69,24 +86,49 @@ func newApp(t *testing.T, env ...string) *app {
 	if err := cfg.Load(db, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
-	ffmpeg, _ := exec.LookPath("ffmpeg")
+	tmdb := testutil.NewFakeTMDB(t)
+	meta := metadata.New(metadata.Options{
+		Store: db, Settings: cfg, Dir: filepath.Join(dbDir, "metadata"), Logger: slog.New(slog.DiscardHandler),
+		Provider: metadata.NewTMDB(metadata.TMDBOptions{
+			Key:     func() string { return settings.Get(cfg, settings.TMDBKey) },
+			Version: "test", APIBase: tmdb.APIBase, ImageBase: tmdb.ImageBase, Retry: time.Millisecond,
+		}),
+	})
+	meta.Start()
+	var ffmpeg, ffprobe string
+	if tools {
+		ffmpeg, _ = exec.LookPath("ffmpeg")
+		ffprobe, _ = exec.LookPath("ffprobe")
+	}
+	mediaDir := filepath.Join(dbDir, "media")
 	lib := library.New(library.Options{
-		Store: db, Engine: eng, ThumbDir: dbDir, Settings: cfg, FFmpeg: ffmpeg, Offline: true,
+		Store: db, Engine: eng, Metadata: meta, ThumbDir: dbDir, MediaDir: mediaDir, Settings: cfg,
+		FFmpeg: ffmpeg, FFprobe: ffprobe, Offline: true,
 	})
 	if err := lib.Start(); err != nil {
 		t.Fatal(err)
 	}
+	conv, err := convert.New(convert.Options{
+		Tools: media.NewTools(ffmpeg, ffprobe), Source: lib, Dir: filepath.Join(root, "sessions"), Settings: cfg,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ts := httptest.NewServer(New(Options{
-		Library: lib, Static: fstest.MapFS{}, Version: "test", Settings: cfg,
+		Library: lib, Metadata: meta, Converter: conv, Static: fstest.MapFS{}, Version: "test", Settings: cfg,
 	}))
 	lib.SetLoopback(ts.URL)
 	t.Cleanup(func() {
+		conv.Close()
 		ts.Close()
 		lib.Close()
+		meta.Close()
 		eng.Close()
 		db.Close()
 	})
-	return &app{t: t, url: ts.URL, engine: eng, lib: lib, db: db, client: &http.Client{Timeout: 60 * time.Second}}
+	return &app{t: t, url: ts.URL, engine: eng, lib: lib, db: db, tmdb: tmdb, imageDir: filepath.Join(dbDir, "metadata"),
+		mediaDir: mediaDir, sessionDir: filepath.Join(root, "sessions"), client: &http.Client{Timeout: 60 * time.Second}}
 }
 
 // do sends a request and returns the status and body.
@@ -129,6 +171,7 @@ func (a *app) getJSON(path string, v any) {
 type libraryResponse struct {
 	Items   []map[string]any `json:"items"`
 	Pending []map[string]any `json:"pending"`
+	Titles  []map[string]any `json:"titles"`
 }
 
 func (a *app) library() libraryResponse {
@@ -163,7 +206,7 @@ func TestLibraryFlow(t *testing.T) {
 	a := newApp(t)
 
 	// Empty library has empty arrays, not nulls.
-	if _, _, body := a.do("GET", "/api/library", "", nil); strings.TrimSpace(string(body)) != `{"items":[],"pending":[]}` {
+	if _, _, body := a.do("GET", "/api/library", "", nil); strings.TrimSpace(string(body)) != `{"items":[],"pending":[],"titles":[]}` {
 		t.Fatalf("empty library = %s", body)
 	}
 
@@ -485,7 +528,7 @@ func TestSettingsAPI(t *testing.T) {
 			t.Errorf("group %v", g)
 		}
 	}
-	if strings.Join(ids, ",") != "cache,torrent,server" {
+	if strings.Join(ids, ",") != "playback,cache,metadata,torrent,server" {
 		t.Errorf("groups = %v", ids)
 	}
 

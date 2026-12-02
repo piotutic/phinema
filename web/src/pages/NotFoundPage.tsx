@@ -1,12 +1,18 @@
+import { Icon } from "../components/Icons";
 import { href } from "../router";
 
 export function NotFoundPage() {
   return (
-    <div className="page narrow">
-      <h1 className="page-title">Nothing here</h1>
-      <p className="muted">
-        That address does not match any screen. <a href={href.library}>Back to the library</a>.
-      </p>
+    <div className="state">
+      <Icon name="search" className="state-icon" />
+      <h1>Nothing here</h1>
+      <p>This page does not exist.</p>
+      <div className="actions">
+        <a className="btn primary" href={href.home} data-autofocus>
+          <Icon name="home" />
+          Go home
+        </a>
+      </div>
     </div>
   );
 }

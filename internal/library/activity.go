@@ -1,0 +1,220 @@
+package library
+
+import (
+	"errors"
+	"math"
+	"sort"
+
+	"github.com/piotutic/phinema/internal/engine"
+	"github.com/piotutic/phinema/internal/store"
+)
+
+// maxRanges caps the downloaded ranges reported for one file.
+const maxRanges = 64
+
+// ItemStats is the live download state of an item's file, cheap enough to
+// poll every second while playing.
+type ItemStats struct {
+	// Loaded says the torrent is in the engine; when it is not, nothing is
+	// being transferred and the rest is zero.
+	Loaded                   bool
+	Peers, Seeders           int
+	DownloadRate, UploadRate int64
+	Size                     int64
+	// Completed counts the file's verified pieces, so it can trail the
+	// item's Cached, which also counts pieces still arriving.
+	Completed int64
+	// Ranges are the downloaded parts of the file as [start, end] fractions
+	// of its size, in order, at most maxRanges of them.
+	Ranges [][2]float64
+}
+
+// ItemStats returns the live download state of an item's file.
+func (l *Library) ItemStats(id int64) (ItemStats, error) {
+	it, err := l.store.Item(id)
+	if err != nil {
+		return ItemStats{}, mapErr(err)
+	}
+	out := ItemStats{Size: it.Size, Ranges: [][2]float64{}}
+	st, err := l.engine.TorrentStats(it.InfoHash)
+	if errors.Is(err, engine.ErrNotFound) {
+		return out, nil
+	}
+	if err != nil {
+		return ItemStats{}, err
+	}
+	out.Loaded = true
+	out.Peers, out.Seeders = st.Peers, st.Seeders
+	out.DownloadRate, out.UploadRate = st.DownloadRate, st.UploadRate
+	size, ranges, err := l.engine.FileRanges(it.InfoHash, it.FileIndex)
+	if errors.Is(err, engine.ErrNotReady) {
+		return out, nil
+	}
+	if err != nil {
+		return ItemStats{}, err
+	}
+	out.Completed = rangeBytes(ranges)
+	if size > 0 {
+		for _, r := range capRanges(ranges, maxRanges) {
+			out.Ranges = append(out.Ranges, [2]float64{round4(float64(r.Start) / float64(size)), round4(float64(r.End) / float64(size))})
+		}
+	}
+	return out, nil
+}
+
+// capRanges merges ranges until there are at most n, closing the smallest
+// gaps first, so the picture stays as close to the truth as n allows.
+func capRanges(rs []engine.Range, n int) []engine.Range {
+	if len(rs) <= n || n < 1 {
+		return rs
+	}
+	// gaps[i] is the gap before rs[i+1].
+	gaps := make([]int, len(rs)-1)
+	for i := range gaps {
+		gaps[i] = i
+	}
+	sort.SliceStable(gaps, func(a, b int) bool {
+		return rs[gaps[a]+1].Start-rs[gaps[a]].End < rs[gaps[b]+1].Start-rs[gaps[b]].End
+	})
+	closed := make([]bool, len(rs)-1)
+	for _, g := range gaps[:len(rs)-n] {
+		closed[g] = true
+	}
+	out := []engine.Range{rs[0]}
+	for i := 1; i < len(rs); i++ {
+		if closed[i-1] {
+			out[len(out)-1].End = rs[i].End
+		} else {
+			out = append(out, rs[i])
+		}
+	}
+	return out
+}
+
+func rangeBytes(rs []engine.Range) int64 {
+	var n int64
+	for _, r := range rs {
+		n += r.End - r.Start
+	}
+	return n
+}
+
+// covered reports whether ranges hold every byte from start to end.
+func covered(rs []engine.Range, start, end int64) bool {
+	for _, r := range rs {
+		if r.Start <= start && end <= r.End {
+			return true
+		}
+	}
+	return false
+}
+
+func round4(f float64) float64 {
+	return math.Round(f*1e4) / 1e4
+}
+
+// Transfer states.
+const (
+	TransferMetadata    = "metadata"
+	TransferDownloading = "downloading"
+	TransferSeeding     = "seeding"
+	TransferIdle        = "idle"
+)
+
+// Transfer is a torrent loaded in the engine, for the activity screen.
+type Transfer struct {
+	InfoHash string
+	engine.Stats
+	// State is what the torrent is doing now: fetching its metadata,
+	// downloading, uploading (seeding), or nothing.
+	State     string
+	Streaming bool
+	ItemIDs   []int64
+}
+
+// Activity returns every torrent loaded in the engine, by name.
+func (l *Library) Activity() ([]Transfer, error) {
+	items, err := l.store.Items()
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string][]int64{}
+	for _, it := range items {
+		ids[it.InfoHash] = append(ids[it.InfoHash], it.ID)
+	}
+	out := []Transfer{}
+	for hash, s := range l.engine.Stats() {
+		s.FileCompleted = nil
+		t := Transfer{InfoHash: hash, Stats: s, Streaming: l.engine.Streaming(hash), ItemIDs: ids[hash]}
+		switch {
+		case !s.Ready:
+			t.State = TransferMetadata
+		case s.DownloadRate > 0:
+			t.State = TransferDownloading
+		case s.UploadRate > 0:
+			t.State = TransferSeeding
+		default:
+			t.State = TransferIdle
+		}
+		if t.ItemIDs == nil {
+			t.ItemIDs = []int64{}
+		}
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].InfoHash < out[j].InfoHash
+	})
+	return out, nil
+}
+
+// nextEpisodes maps each episode to the next episode of the same show that
+// is in the library, in season and episode order. Episodes without a season
+// number count as season 0. When the next episode is in several files, the
+// one from the same torrent is preferred, then the oldest item.
+func nextEpisodes(items []store.Item) map[int64]int64 {
+	shows := map[int64][]store.Item{}
+	for _, it := range items {
+		if it.Kind == "episode" && it.Episode != nil && it.TitleID != 0 {
+			shows[it.TitleID] = append(shows[it.TitleID], it)
+		}
+	}
+	key := func(it store.Item) [2]int {
+		s := 0
+		if it.Season != nil {
+			s = *it.Season
+		}
+		return [2]int{s, *it.Episode}
+	}
+	less := func(a, b [2]int) bool { return a[0] < b[0] || a[0] == b[0] && a[1] < b[1] }
+	next := map[int64]int64{}
+	for _, eps := range shows {
+		sort.Slice(eps, func(i, j int) bool {
+			ki, kj := key(eps[i]), key(eps[j])
+			if ki != kj {
+				return less(ki, kj)
+			}
+			return eps[i].ID < eps[j].ID
+		})
+		for i, it := range eps {
+			j := i + 1
+			for j < len(eps) && key(eps[j]) == key(it) {
+				j++
+			}
+			if j == len(eps) {
+				continue
+			}
+			pick := eps[j]
+			for k := j; k < len(eps) && key(eps[k]) == key(eps[j]); k++ {
+				if eps[k].InfoHash == it.InfoHash {
+					pick = eps[k]
+					break
+				}
+			}
+			next[it.ID] = pick.ID
+		}
+	}
+	return next
+}

@@ -1,94 +1,118 @@
-import { useEffect, useState } from "react";
-import { api } from "./api";
-import { AddTorrent } from "./components/AddTorrent";
-import { Header } from "./components/Header";
+import { useEffect, useLayoutEffect } from "react";
+import { AddDialog, DropTarget } from "./components/AddDialog";
+import { Icon } from "./components/Icons";
+import { Rail } from "./components/Rail";
 import { useLibrary } from "./library";
-import { LibraryPage } from "./pages/LibraryPage";
+import { restoreFocus } from "./nav/focus";
+import { installRemote } from "./nav/keys";
+import { ActivityPage } from "./pages/ActivityPage";
+import { BrowsePage } from "./pages/BrowsePage";
+import { HomePage } from "./pages/HomePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlayerPage } from "./pages/PlayerPage";
+import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { href, navigate, useRoute, type Route } from "./router";
+import { TitlePage } from "./pages/TitlePage";
+import { entryKey, useLocation, type Route } from "./router";
+import { useStatus } from "./status";
+import { useToasts } from "./toast";
+import { useAddOpen } from "./ui";
 
 export function App() {
-  const route = useRoute();
-  const [addOpen, setAddOpen] = useState(false);
-  const { library } = useLibrary();
-  const [offline, setOffline] = useState(false);
-  const libraryEmpty =
-    library !== null && library.items.length === 0 && library.pending.length === 0;
-  const inlineAdd = route.name === "library" && libraryEmpty;
+  const { route, hash, depth } = useLocation();
+  const adding = useAddOpen();
+  const fullBleed = route.name === "play";
 
-  useEffect(() => {
+  useEffect(installRemote, []);
+
+  // Each page starts at its top, then focus goes where you left it (Back) or
+  // to the page's first control.
+  useLayoutEffect(() => {
     document.title = titleFor(route);
     window.scrollTo(0, 0);
   }, [route]);
-
-  useEffect(() => {
-    api
-      .status()
-      .then((s) => setOffline(s.offline))
-      .catch(() => {});
-  }, []);
-
-  const onAdded = () => {
-    setAddOpen(false);
-    if (route.name !== "library") navigate(href.library);
-  };
+  useEffect(() => restoreFocus(entryKey(hash, depth)), [hash, depth]);
 
   return (
-    <>
-      {/* A button, not an anchor: "#main" would be read as a route. */}
-      <button
-        type="button"
-        className="skip-link"
-        onClick={() => document.getElementById("main")?.focus()}
-      >
-        Skip to content
-      </button>
-      <Header
-        addOpen={addOpen}
-        onToggleAdd={() => setAddOpen((o) => !o)}
-        showAdd={!inlineAdd}
-      />
-      {addOpen && !inlineAdd && (
-        <section id="add-panel" className="add-panel" aria-label="Add a torrent">
-          <AddTorrent autoFocus onAdded={onAdded} />
-        </section>
-      )}
-      {offline && (
-        <p className="offline-note" role="status">
-          <strong>Offline development mode.</strong> DHT and trackers are switched off, so only a
-          local test seeder can connect. Other torrents will stay at "Fetching metadata".
-        </p>
-      )}
+    <div className={fullBleed ? "shell shell-bare" : "shell"}>
+      {!fullBleed && <Rail route={route} />}
       <main id="main" tabIndex={-1}>
         <Screen route={route} />
       </main>
-    </>
+      {!fullBleed && <Notices />}
+      {adding && <AddDialog />}
+      <DropTarget />
+      <Toasts />
+    </div>
   );
 }
 
 function Screen({ route }: { route: Route }) {
   switch (route.name) {
-    case "library":
-      return <LibraryPage />;
+    case "home":
+      return <HomePage />;
+    case "search":
+      return <SearchPage query={route.q} />;
+    case "browse":
+      return <BrowsePage key={route.kind} kind={route.kind} sort={route.sort} genre={route.genre} />;
+    case "activity":
+      return <ActivityPage />;
+    case "settings":
+      return <SettingsPage />;
+    case "title":
+      return <TitlePage key={route.id} id={route.id} />;
     case "play":
       // Keyed so switching items gives a fresh player and progress state.
       return <PlayerPage key={route.id} id={route.id} />;
-    case "settings":
-      return <SettingsPage />;
     case "notFound":
       return <NotFoundPage />;
   }
 }
 
+/** The server cannot be reached, or runs in offline development mode. */
+function Notices() {
+  const { library, error } = useLibrary();
+  const status = useStatus();
+  return (
+    <div className="notices" aria-live="polite">
+      {error && library && (
+        <p className="notice notice-error" role="status">
+          <Icon name="alert" />
+          Can’t reach Phinema. Retrying…
+        </p>
+      )}
+      {status?.offline && (
+        <p className="notice" title="DHT and trackers are off, so only a local seeder can connect.">
+          <span className="notice-dot" aria-hidden="true" />
+          Offline mode · local peers only
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Toasts() {
+  const toasts = useToasts();
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <p key={t.id} className={t.kind === "error" ? "toast toast-error" : "toast"}>
+          <Icon name={t.kind === "error" ? "alert" : "check"} />
+          {t.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function titleFor(route: Route): string {
-  switch (route.name) {
-    case "settings":
-      return "Settings · Phinema";
-    case "notFound":
-      return "Not found · Phinema";
-    default:
-      return "Phinema";
-  }
+  const names: Partial<Record<Route["name"], string>> = {
+    search: "Search",
+    activity: "Activity",
+    settings: "Settings",
+    notFound: "Not found",
+  };
+  if (route.name === "browse") return `${route.kind === "movie" ? "Movies" : "Shows"} · Phinema`;
+  const name = names[route.name];
+  return name ? `${name} · Phinema` : "Phinema";
 }

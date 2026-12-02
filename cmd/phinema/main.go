@@ -16,8 +16,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/piotutic/phinema/internal/convert"
 	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/library"
+	"github.com/piotutic/phinema/internal/media"
+	"github.com/piotutic/phinema/internal/metadata"
 	"github.com/piotutic/phinema/internal/server"
 	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
@@ -49,7 +52,9 @@ func run(log *slog.Logger) error {
 	cacheDir := filepath.Join(dataDir, "cache")
 	dbDir := filepath.Join(dataDir, "db")
 	thumbDir := filepath.Join(dbDir, "thumbs")
-	for _, dir := range []string{cacheDir, thumbDir} {
+	imageDir := filepath.Join(dbDir, "metadata")
+	mediaDir := filepath.Join(dbDir, "media")
+	for _, dir := range []string{cacheDir, thumbDir, imageDir, mediaDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -83,20 +88,49 @@ func run(log *slog.Logger) error {
 	settings.Watch(cfg, settings.DownloadLimitKBps, func(kbps int) { eng.SetDownloadRate(kbps << 10) })
 
 	ffmpeg, _ := exec.LookPath("ffmpeg")
+	ffprobe, _ := exec.LookPath("ffprobe")
 	if ffmpeg == "" {
 		log.Warn("ffmpeg not found; thumbnails are disabled")
 	}
+	if ffmpeg == "" || ffprobe == "" {
+		log.Warn("ffmpeg or ffprobe not found; media info, subtitles, seek previews and conversion are disabled")
+	}
+
+	meta := metadata.New(metadata.Options{
+		Store:    db,
+		Settings: cfg,
+		Dir:      imageDir,
+		Version:  version,
+		Logger:   log,
+	})
+	meta.Start()
+	defer meta.Close()
 
 	lib := library.New(library.Options{
 		Store:    db,
 		Engine:   eng,
+		Metadata: meta,
 		ThumbDir: thumbDir,
 		Settings: cfg,
 		FFmpeg:   ffmpeg,
+		FFprobe:  ffprobe,
+		MediaDir: mediaDir,
 		Offline:  offline,
 		Logger:   log,
 	})
 	defer lib.Close()
+
+	conv, err := convert.New(convert.Options{
+		Tools:    media.NewTools(ffmpeg, ffprobe),
+		Source:   lib,
+		Dir:      filepath.Join(dataDir, "sessions"),
+		Settings: cfg,
+		Logger:   log,
+	})
+	if err != nil {
+		return err
+	}
+	defer conv.Close() // again on the way out; a second Close does nothing
 
 	static, err := fs.Sub(web.Files, "dist")
 	if err != nil {
@@ -123,11 +157,13 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Handler: server.New(server.Options{
-			Library:  lib,
-			Static:   static,
-			Settings: cfg,
-			Version:  version,
-			Logger:   log,
+			Library:   lib,
+			Metadata:  meta,
+			Converter: conv,
+			Static:    static,
+			Settings:  cfg,
+			Version:   version,
+			Logger:    log,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -147,6 +183,8 @@ func run(log *slog.Logger) error {
 	}
 
 	log.Info("shutting down")
+	// Conversions first: their ffmpeg reads hold stream requests open.
+	conv.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {

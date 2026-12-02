@@ -1,0 +1,249 @@
+/* Settings: calm grouped rows, label and one help line left, control right. */
+
+.settings {
+  max-width: 58rem;
+}
+.settings-group {
+  margin-bottom: 2.2rem;
+}
+.settings-group .section-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 0.6rem 0.2rem;
+}
+.settings-section {
+  border-radius: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 2rem;
+  padding: 1rem 1.25rem;
+  min-height: 4.4rem;
+}
+.setting-row + .setting-row,
+.setting-banner + .setting-row {
+  border-top: 1px solid var(--line);
+}
+.setting-text {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.setting-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 650;
+  font-size: 1rem;
+}
+.setting-help {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.setting-error {
+  color: var(--danger);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.setting-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.setting-value {
+  font-weight: 600;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+.lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.4rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.lock .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.saved {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  color: var(--good);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.saved.on {
+  opacity: 1;
+}
+.saved .icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.text-control {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.text-control .setting-error {
+  flex-basis: 100%;
+  text-align: right;
+}
+.input-plain .input {
+  width: 15rem;
+}
+.input-unit {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.input-unit .input {
+  width: 9.5rem;
+  padding-right: 3.6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.input-unit > span {
+  position: absolute;
+  right: 0.85rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+.text-control .input[type="password"] {
+  width: 15rem;
+}
+.secret {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.secret .setting-value {
+  margin-right: 0.3rem;
+}
+
+.setting-usage .meter {
+  width: 15rem;
+  height: 0.5rem;
+}
+.setting-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.8rem 1.25rem;
+  font-size: 0.88rem;
+  color: var(--soft);
+  border-top: 1px solid var(--line);
+}
+.setting-banner:first-child {
+  border-top: 0;
+}
+.setting-banner.error {
+  color: #ffb4b6;
+}
+.setting-banner.error .icon {
+  color: var(--danger);
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.setting-usage + .setting-row {
+  border-top: 1px solid var(--line);
+}
+
+/* About: quiet facts, not form fields. */
+.about-list {
+  display: grid;
+  gap: 0;
+  border-radius: 1rem;
+  border: 1px solid var(--line);
+}
+.about-list > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.7rem 1.25rem;
+  font-size: 0.9rem;
+}
+.about-list > div + div {
+  border-top: 1px solid var(--line);
+}
+.about-list dt {
+  color: var(--muted);
+}
+.about-list dd {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  min-width: 0;
+  text-align: right;
+}
+.about-value {
+  overflow-wrap: anywhere;
+}
+.about-value.mono {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+.about-env {
+  color: var(--dim);
+  font-size: 0.72rem;
+}
+.attribution {
+  margin-top: 1rem;
+  padding: 0 0.2rem;
+  color: var(--dim);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  max-width: 40rem;
+}
+
+@media (max-width: 700px) {
+  .setting-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.7rem;
+  }
+  .setting-control {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .text-control {
+    justify-content: flex-start;
+  }
+  .text-control .setting-error {
+    text-align: left;
+  }
+  .setting-usage .meter {
+    width: 100%;
+  }
+  .about-list > div {
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .about-list dd {
+    text-align: left;
+    flex-wrap: wrap;
+  }
+}

@@ -1,0 +1,125 @@
+package server
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/piotutic/phinema/internal/convert"
+)
+
+// sessionJSON describes a conversion session. Times are in seconds of the
+// file; the session's own media time 0 is at start.
+type sessionJSON struct {
+	ID          string `json:"id"`
+	ItemID      int64  `json:"itemId"`
+	PlaylistURL string `json:"playlistUrl"`
+	// Start is where the output begins, which for copied video is the
+	// keyframe at or before the requested time.
+	Start float64 `json:"start"`
+	Video string  `json:"video"` // "copy" or "transcode"
+	Audio string  `json:"audio"` // "copy", "transcode" or "none"
+	// Height is the height a transcode is capped to; null keeps the source's.
+	Height *int   `json:"height"`
+	State  string `json:"state"` // "starting", "running", "done" or "failed"
+	Ready  bool   `json:"ready"`
+	// From and To bound what can be played without a new session.
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+	// Slow says why the session cannot keep up: "download" or "conversion".
+	Slow  *string `json:"slow"`
+	Error *string `json:"error"`
+}
+
+func toSessionJSON(in convert.Info) sessionJSON {
+	out := sessionJSON{
+		ID: in.ID, ItemID: in.Item, PlaylistURL: fmt.Sprintf("/api/sessions/%s/index.m3u8", in.ID),
+		Start: in.Start, Video: in.Video, Audio: in.Audio, State: in.State, Ready: in.Ready,
+		From: in.From, To: in.To, Slow: nonEmpty(in.Slow), Error: nonEmpty(in.Error),
+	}
+	if in.Height > 0 {
+		out.Height = &in.Height
+	}
+	return out
+}
+
+// startSession takes {"start": seconds, "audio": stream index or null for
+// the default track, "quality": "original", "1080p", "720p", "480p" or
+// null for the default, "replace": a session to end first}.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
+	id, ok := itemID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Start   float64 `json:"start"`
+		Audio   *int    `json:"audio"`
+		Quality *string `json:"quality"`
+		Replace string  `json:"replace"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	cr := convert.Request{Item: id, Start: req.Start, Audio: -1, Replace: req.Replace}
+	if req.Audio != nil {
+		if *req.Audio < 0 {
+			writeError(w, http.StatusBadRequest, "audio must be a stream index")
+			return
+		}
+		cr.Audio = *req.Audio
+	}
+	if req.Quality != nil {
+		cr.Quality = *req.Quality
+	}
+	in, err := s.conv.Start(r.Context(), cr)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toSessionJSON(in))
+}
+
+func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
+	in, err := s.conv.Status(r.PathValue("sid"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, toSessionJSON(in))
+}
+
+func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
+	if err := s.conv.Stop(r.PathValue("sid")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) getPlaylist(w http.ResponseWriter, r *http.Request) {
+	data, err := s.conv.Playlist(r.Context(), r.PathValue("sid"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/vnd.apple.mpegurl")
+	h.Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+// getSegment serves a session's init segment or a media segment. The name
+// is checked against the session's own file names before it becomes a path.
+func (s *Server) getSegment(w http.ResponseWriter, r *http.Request) {
+	file, err := s.conv.File(r.PathValue("sid"), r.PathValue("name"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "video/mp4")
+	h.Set("X-Content-Type-Options", "nosniff")
+	// A session's files never change, and its id is never reused.
+	h.Set("Cache-Control", "private, max-age=3600, immutable")
+	http.ServeFile(w, r, file)
+}

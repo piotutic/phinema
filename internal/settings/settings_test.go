@@ -190,12 +190,25 @@ func TestValidation(t *testing.T) {
 		{"test.quality", `"medium"`, false},
 		{"test.api_key", `"k-123"`, true},
 		{"test.api_key", `123`, false},
+		{"metadata.language", `"pt-BR"`, true},
+		{"metadata.language", `"de"`, true},
+		{"metadata.language", `"en_US"`, false},
+		{"metadata.language", `"en-us"`, false},
+		{"metadata.language", `""`, false},
+		{"metadata.language", `"en-US; DROP"`, false},
 	}
 	for _, c := range cases {
 		err := update(s, `{"`+c.key+`": `+c.value+`}`)
 		if (err == nil) != c.ok {
 			t.Errorf("%s = %s: error %v, want ok=%v", c.key, c.value, err, c.ok)
 		}
+	}
+	if msg := update(s, `{"metadata.language": "english"}`); msg == nil ||
+		!strings.Contains(msg.Error(), "must be a language tag such as en-US or pt-BR") {
+		t.Errorf("language error = %v", msg)
+	}
+	if Get(s, MetadataLanguage) != "de" {
+		t.Errorf("language %q", Get(s, MetadataLanguage))
 	}
 	if Get(s, CacheLimitGB) != 2.5 || Get(s, Seed) != true || Get(s, testEnum) != "low" {
 		t.Errorf("cache %v, seed %v, quality %v", Get(s, CacheLimitGB), Get(s, Seed), Get(s, testEnum))
@@ -448,11 +461,11 @@ func TestSnapshotShape(t *testing.T) {
 	for _, g := range snap.Groups {
 		ids = append(ids, g.ID)
 	}
-	if strings.Join(ids, ",") != "cache,torrent,server,test" {
+	if strings.Join(ids, ",") != "playback,cache,metadata,torrent,server,test" {
 		t.Errorf("groups = %v", ids)
 	}
 	b, _ := json.Marshal(entry(t, s, "torrent.peer_port"))
-	want := `{"key":"torrent.peer_port","type":"int","label":"Peer port","help":"The port other BitTorrent clients connect to. Forward it on your router for more peers. 0 picks a random port.","min":0,"max":65535,"step":1,"default":42069,"value":42069,"source":"default","env":"PHINEMA_PEER_PORT","locked":false,"restart":true,"pendingRestart":false}`
+	want := `{"key":"torrent.peer_port","type":"int","label":"Peer port","help":"Forward it on your router for more peers. 0 picks a random port.","min":0,"max":65535,"step":1,"default":42069,"value":42069,"source":"default","env":"PHINEMA_PEER_PORT","locked":false,"restart":true,"pendingRestart":false}`
 	if string(b) != want {
 		t.Errorf("peer port entry\n got %s\nwant %s", b, want)
 	}

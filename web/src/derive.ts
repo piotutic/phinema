@@ -1,0 +1,125 @@
+// Views of the library the screens share: what to play next, what is in
+// progress, genre and sort helpers.
+
+import type { Item, Library, Title } from "./api";
+import { isInProgress, isWatched } from "./format";
+import type { SortKey } from "./router";
+
+export function itemsByTitle(lib: Library): Map<number, Item[]> {
+  const map = new Map<number, Item[]>();
+  for (const it of lib.items) {
+    if (it.titleId == null) continue;
+    const list = map.get(it.titleId);
+    if (list) list.push(it);
+    else map.set(it.titleId, [it]);
+  }
+  return map;
+}
+
+const byEpisode = (a: Item, b: Item) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0);
+const lastUpdate = (i: Item) => i.progress?.updatedAt ?? 0;
+
+export function episodeCode(item: Item): string {
+  if (item.season != null && item.episode != null) return `S${item.season}:E${item.episode}`;
+  if (item.episode != null) return `E${item.episode}`;
+  return "";
+}
+
+export type PlayTarget = { item: Item; resume: boolean; label: string };
+
+/** What Play does for a title: resume, the next episode, or the start. */
+export function playTarget(title: Pick<Title, "kind">, items: Item[]): PlayTarget | null {
+  if (items.length === 0) return null;
+  const inProgress = items.filter(isInProgress).sort((a, b) => lastUpdate(b) - lastUpdate(a))[0];
+  if (title.kind === "movie") {
+    if (inProgress) return { item: inProgress, resume: true, label: "Resume" };
+    // Prefer the version with the most already on disk.
+    const best = [...items].sort((a, b) => fraction2(b) - fraction2(a) || a.addedAt - b.addedAt)[0];
+    return best ? { item: best, resume: false, label: "Play" } : null;
+  }
+  const eps = [...items].sort(byEpisode);
+  if (inProgress) return { item: inProgress, resume: true, label: `Resume ${episodeCode(inProgress)}` };
+  const watched = eps.filter(isWatched).sort((a, b) => lastUpdate(b) - lastUpdate(a))[0];
+  const after = watched ? eps.find((e) => byEpisode(e, watched) > 0) : undefined;
+  const item = after ?? eps[0];
+  if (!item) return null;
+  const code = episodeCode(item);
+  return { item, resume: false, label: code ? `Play ${code}` : "Play" };
+}
+
+const fraction2 = (i: Item) => (i.size > 0 ? i.cached / i.size : 0);
+
+export type ResumeEntry = { item: Item; title: Title | undefined };
+
+/** Items in progress, newest first, one per title. */
+export function continueWatching(lib: Library): ResumeEntry[] {
+  const titles = new Map(lib.titles.map((t) => [t.id, t]));
+  const seen = new Set<number>();
+  const out: ResumeEntry[] = [];
+  for (const item of lib.items.filter(isInProgress).sort((a, b) => lastUpdate(b) - lastUpdate(a))) {
+    if (item.titleId != null) {
+      if (seen.has(item.titleId)) continue;
+      seen.add(item.titleId);
+    }
+    out.push({ item, title: item.titleId == null ? undefined : titles.get(item.titleId) });
+  }
+  return out;
+}
+
+/** Genres with how many titles carry them, most common first. */
+export function genreCounts(titles: Title[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const t of titles) for (const g of t.genres) counts.set(g, (counts.get(g) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
+export function sortTitles(titles: Title[], sort: SortKey): Title[] {
+  const list = [...titles];
+  switch (sort) {
+    case "recent":
+      return list.sort((a, b) => b.addedAt - a.addedAt);
+    case "az":
+      return list.sort((a, b) => collator.compare(sortName(a.title), sortName(b.title)));
+    case "year":
+      return list.sort((a, b) => (b.year ?? -1) - (a.year ?? -1) || collator.compare(a.title, b.title));
+    case "rating":
+      return list.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || collator.compare(a.title, b.title));
+  }
+}
+
+/** "The General" sorts under G. */
+const sortName = (s: string) => s.replace(/^(the|a|an)\s+/i, "");
+
+function normalize(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+}
+
+/** How well a title matches a search; 0 is no match. */
+function searchScore(t: Title, query: string): number {
+  const q = normalize(query.trim());
+  if (!q) return 0;
+  const names = [t.title, t.localTitle].map(normalize);
+  let best = 0;
+  for (const name of names) {
+    if (name.startsWith(q)) best = Math.max(best, 100);
+    else if (name.split(/[^a-z0-9]+/).some((w) => w.startsWith(q))) best = Math.max(best, 70);
+    else if (name.includes(q)) best = Math.max(best, 50);
+  }
+  if (best) return best;
+  const terms = q.split(/\s+/);
+  const hay = [...names, String(t.year ?? ""), ...t.genres.map(normalize)].join(" ");
+  return terms.every((term) => hay.includes(term)) ? 20 : 0;
+}
+
+export function searchTitles(titles: Title[], query: string): Title[] {
+  return titles
+    .map((t) => ({ t, s: searchScore(t, query) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || b.t.addedAt - a.t.addedAt)
+    .map((x) => x.t);
+}

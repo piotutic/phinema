@@ -1,72 +1,145 @@
-import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { focusables, focusElement, focusStart, isNavigable } from "../nav/focus";
+import { Icon, type IconName } from "./Icons";
 
-type DialogProps = {
+type ModalProps = {
   title: string;
   children: ReactNode;
-  confirmLabel: string;
-  danger?: boolean;
-  busy?: boolean;
-  error?: string | null;
-  onConfirm: () => void;
   onClose: () => void;
+  /** Footer buttons. */
+  actions?: ReactNode;
+  wide?: boolean;
+  /** Where focus goes on close if the opener is gone (a menu item, say). */
+  returnTo?: () => HTMLElement | null;
 };
 
 /**
- * Modal built on <dialog>: the browser handles the focus trap, Escape and
- * inert background. Its body is a form so Enter confirms.
+ * A modal on <dialog>: the browser makes the page inert; spatial navigation
+ * keeps arrows inside; Escape and the remote's Back close it.
  */
-export function Dialog(props: DialogProps) {
+export function Modal({ title, children, onClose, actions, wide, returnTo }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { onClose } = props;
+  const titleId = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const returnRef = useRef(returnTo);
+  returnRef.current = returnTo;
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     const opener = document.activeElement;
     dialog.showModal();
+    const body = dialog.querySelector(".modal-body") ?? dialog;
+    const start =
+      [...dialog.querySelectorAll<HTMLElement>("[data-autofocus]")].find(isNavigable) ??
+      focusables(body)[0] ??
+      focusables(dialog)[0];
+    if (start) focusElement(start);
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+      closeRef.current();
+    };
+    dialog.addEventListener("cancel", onCancel);
     return () => {
+      dialog.removeEventListener("cancel", onCancel);
       dialog.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      const back = opener instanceof HTMLElement && opener.isConnected ? opener : returnRef.current?.();
+      if (back && isNavigable(back)) focusElement(back);
+      else focusStart();
     };
   }, []);
 
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const onCancel = (e: Event) => {
-      e.preventDefault();
-      onClose();
-    };
-    dialog.addEventListener("cancel", onCancel);
-    return () => dialog.removeEventListener("cancel", onCancel);
-  }, [onClose]);
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!props.busy) props.onConfirm();
-  };
-
   return (
-    <dialog ref={ref} className="dialog" aria-labelledby="dialog-title">
-      <form onSubmit={submit}>
-        <h2 id="dialog-title">{props.title}</h2>
-        {props.children}
-        <p className="form-error" role="alert">
-          {props.error}
-        </p>
-        <div className="dialog-actions">
-          <button type="button" className="button" onClick={onClose}>
+    <dialog
+      ref={ref}
+      className={wide ? "modal modal-wide" : "modal"}
+      aria-labelledby={titleId}
+      onClick={(e) => {
+        // A click on the backdrop (the dialog box itself, outside its panel).
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal-panel">
+        <header className="modal-head">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="modal-body">{children}</div>
+        {actions && <footer className="modal-actions">{actions}</footer>}
+      </div>
+    </dialog>
+  );
+}
+
+type ConfirmProps = {
+  title: string;
+  children: ReactNode;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+  returnTo?: () => HTMLElement | null;
+};
+
+/** A question with Cancel and one action; shows the action's error inline. */
+export function ConfirmDialog({ title, children, confirmLabel, danger, onConfirm, onClose, returnTo }: ConfirmProps) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      returnTo={returnTo}
+      actions={
+        <>
+          <button type="button" className="btn" onClick={onClose} data-autofocus>
             Cancel
           </button>
-          <button
-            type="submit"
-            className={props.danger ? "button danger" : "button primary"}
-            disabled={props.busy}
-          >
-            {props.confirmLabel}
+          <button type="button" className={danger ? "btn danger" : "btn primary"} disabled={busy} onClick={run}>
+            {busy ? "Working…" : confirmLabel}
           </button>
-        </div>
-      </form>
-    </dialog>
+        </>
+      }
+    >
+      {children}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+export type MenuItem = { label: string; icon: IconName; onSelect: () => void; danger?: boolean };
+
+/** A short list of actions, as a sheet that works with a remote. */
+export function MenuDialog({ title, items, onClose }: { title: string; items: MenuItem[]; onClose: () => void }) {
+  return (
+    <Modal title={title} onClose={onClose}>
+      <ul className="menu" role="list" data-nav-group="column">
+        {items.map((it) => (
+          <li key={it.label}>
+            <button type="button" className={it.danger ? "menu-item danger" : "menu-item"} onClick={it.onSelect}>
+              <Icon name={it.icon} />
+              <span>{it.label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Modal>
   );
 }

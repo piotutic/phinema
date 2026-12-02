@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/piotutic/phinema/internal/engine"
+	"github.com/piotutic/phinema/internal/metadata"
 	"github.com/piotutic/phinema/internal/settings"
 	"github.com/piotutic/phinema/internal/store"
 	"github.com/piotutic/phinema/internal/testutil"
@@ -50,7 +51,9 @@ func open(t *testing.T, root string) *stack {
 	if err := cfg.Load(db, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
-	lib := New(Options{Store: db, Engine: eng, ThumbDir: dbDir, Settings: cfg})
+	// No TMDB key is set, so metadata makes no requests.
+	meta := metadata.New(metadata.Options{Store: db, Settings: cfg, Dir: filepath.Join(dbDir, "metadata")})
+	lib := New(Options{Store: db, Engine: eng, Metadata: meta, ThumbDir: dbDir, MediaDir: filepath.Join(dbDir, "media"), Settings: cfg})
 	if err := lib.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +240,7 @@ func TestRestartKeepsLibraryProgressAndCache(t *testing.T) {
 	if err := s.lib.SetProgress(it.ID, 321.5, 600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.lib.UpdateItem(it.ID, store.ItemPatch{Title: ptr("  Bunny  "), Pinned: ptr(true)}); err != nil {
+	if _, err := s.lib.UpdateItem(it.ID, ItemPatch{Title: ptr("  Bunny  "), Pinned: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
 	s.close()
@@ -323,7 +326,7 @@ func TestEviction(t *testing.T) {
 
 	// Room for one of the two. The older one is kept (pinned), and the newer
 	// one was watched moments ago, so nothing may be evicted yet.
-	if _, err := s.lib.UpdateItem(oldItem.ID, store.ItemPatch{Pinned: ptr(true)}); err != nil {
+	if _, err := s.lib.UpdateItem(oldItem.ID, ItemPatch{Pinned: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
 	// Changing the setting runs eviction at once; it must spare both too.
@@ -351,7 +354,7 @@ func TestEviction(t *testing.T) {
 	stream.Close()
 
 	// Unpin the older one: it is now the least recently watched and goes.
-	if _, err := s.lib.UpdateItem(oldItem.ID, store.ItemPatch{Pinned: ptr(false)}); err != nil {
+	if _, err := s.lib.UpdateItem(oldItem.ID, ItemPatch{Pinned: ptr(false)}); err != nil {
 		t.Fatal(err)
 	}
 	ev := s.lib.Evict()
@@ -433,6 +436,66 @@ func TestDeleteItemRemovesTorrentAndData(t *testing.T) {
 	}
 }
 
+func TestDeleteTitleRemovesItsItemsAndTorrents(t *testing.T) {
+	season := testutil.Seed(t, "Pioneer One", map[string][]byte{
+		"Pioneer.One.S01E01.mp4": testutil.RandomBytes(11, 400_000),
+		"Pioneer.One.S01E02.mp4": testutil.RandomBytes(12, 300_000),
+	})
+	special := testutil.Seed(t, "Pioneer.One.S02E01.mp4", map[string][]byte{
+		"Pioneer.One.S02E01.mp4": testutil.RandomBytes(13, 300_000),
+	})
+	movie := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{
+		"Sintel.2010.mp4": testutil.RandomBytes(14, 300_000),
+	})
+	s := open(t, t.TempDir())
+	for _, seed := range []*testutil.Seeded{season, special, movie} {
+		if _, err := s.lib.AddTorrentFile(seed.TorrentFile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := s.items(t)
+	if len(items) != 4 {
+		t.Fatalf("%d items", len(items))
+	}
+	var show, film int64
+	for _, it := range items {
+		if it.Kind == "episode" {
+			show = it.TitleID
+		} else {
+			film = it.TitleID
+		}
+	}
+	if show == 0 || film == 0 || show == film {
+		t.Fatalf("titles: show %d, movie %d", show, film)
+	}
+	s.readAll(t, season, 0)
+
+	if err := s.lib.DeleteTitle(show); err != nil {
+		t.Fatal(err)
+	}
+	left := s.items(t)
+	if len(left) != 1 || left[0].TitleID != film {
+		t.Fatalf("items left: %+v", left)
+	}
+	for _, seed := range []*testutil.Seeded{season, special} {
+		if s.engine.Loaded(seed.Meta.InfoHash) {
+			t.Errorf("torrent %s still loaded", seed.Meta.Name)
+		}
+		if _, err := os.Stat(s.cacheDir(seed.Meta.InfoHash)); !os.IsNotExist(err) {
+			t.Errorf("data of %s still on disk (stat error: %v)", seed.Meta.Name, err)
+		}
+	}
+	if _, err := s.lib.Title(show); err != ErrNotFound {
+		t.Errorf("deleted title: %v, want ErrNotFound", err)
+	}
+	if _, err := s.lib.Title(film); err != nil {
+		t.Errorf("other title: %v", err)
+	}
+	if err := s.lib.DeleteTitle(show); err != ErrNotFound {
+		t.Errorf("deleting a missing title: %v, want ErrNotFound", err)
+	}
+}
+
 func TestValidation(t *testing.T) {
 	seed := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{"Sintel.2010.mp4": testutil.RandomBytes(10, 300_000)})
 	s := open(t, t.TempDir())
@@ -449,7 +512,7 @@ func TestValidation(t *testing.T) {
 	if err := s.lib.SetProgress(9999, 1, 100); err != ErrNotFound {
 		t.Errorf("progress on a missing item: %v", err)
 	}
-	if _, err := s.lib.UpdateItem(id, store.ItemPatch{Title: ptr("   ")}); err == nil {
+	if _, err := s.lib.UpdateItem(id, ItemPatch{Title: ptr("   ")}); err == nil {
 		t.Error("blank title accepted")
 	}
 	if _, err := s.lib.AddMagnet("magnet:?dn=nohash"); err == nil {

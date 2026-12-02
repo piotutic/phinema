@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, errorText, type Item, type Library } from "./api";
+import { api, errorText, type Item, type Library, type Title } from "./api";
 
 // One shared poll of GET /api/library for every screen that shows library
 // data. Polling runs only while something is subscribed and the page is
@@ -15,14 +15,39 @@ let timer: number | undefined;
 let inflight: Promise<void> | null = null;
 
 function emit(next: LibraryState) {
+  if (next.library === state.library && next.error === state.error) return;
   state = next;
   for (const l of listeners) l();
+}
+
+/**
+ * Reuses the previous objects for everything a poll did not change, so
+ * memoised cards skip rendering and an unchanged poll renders nothing.
+ */
+function stabilize(prev: Library | null, next: Library): Library {
+  if (!prev) return next;
+  const keep = <T extends object>(old: T[], fresh: T[], key: (x: T) => string | number): T[] => {
+    const byKey = new Map(old.map((x) => [key(x), x]));
+    let changed = old.length !== fresh.length;
+    const out = fresh.map((x, i) => {
+      const o = byKey.get(key(x));
+      const same = o !== undefined && JSON.stringify(o) === JSON.stringify(x);
+      if (!same || old[i] !== o) changed = true;
+      return same ? o : x;
+    });
+    return changed ? out : old;
+  };
+  const items = keep(prev.items, next.items, (i) => i.id);
+  const pending = keep(prev.pending, next.pending, (p) => p.infoHash);
+  const titles = keep(prev.titles, next.titles, (t) => t.id);
+  if (items === prev.items && pending === prev.pending && titles === prev.titles) return prev;
+  return { items, pending, titles };
 }
 
 export function refreshLibrary(): Promise<void> {
   inflight ??= api
     .library()
-    .then((library) => emit({ library, error: null }))
+    .then((library) => emit({ library: stabilize(state.library, library), error: null }))
     .catch((err: unknown) => emit({ ...state, error: errorText(err) }))
     .finally(() => {
       inflight = null;
@@ -71,6 +96,12 @@ export function useLibraryItem(id: number): Item | undefined {
   return library?.items.find((i) => i.id === id);
 }
 
+/** The title an item belongs to, from the same poll. */
+export function useLibraryTitle(id: number | null | undefined): Title | undefined {
+  const { library } = useLibrary();
+  return id == null ? undefined : library?.titles.find((t) => t.id === id);
+}
+
 /** Apply a server response locally so the UI does not wait for the next poll. */
 export function replaceItem(item: Item) {
   if (!state.library) return;
@@ -89,6 +120,7 @@ export function dropTorrent(infoHash: string) {
   emit({
     ...state,
     library: {
+      ...state.library,
       items: state.library.items.filter((i) => i.infoHash !== infoHash),
       pending: state.library.pending.filter((p) => p.infoHash !== infoHash),
     },

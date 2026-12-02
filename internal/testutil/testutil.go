@@ -58,6 +58,41 @@ func Seed(t *testing.T, name string, files map[string][]byte) *Seeded {
 // SeedPath seeds an existing file or directory in place.
 func SeedPath(t *testing.T, root string) *Seeded {
 	t.Helper()
+	s, have := seed(t, root, nil)
+	if size := s.size(); have != size {
+		t.Fatalf("seeder has %d of %d bytes", have, size)
+	}
+	return s
+}
+
+// SeedPrefix seeds a copy of a single file of which the seeder has only the
+// pieces that lie wholly within the first n bytes; the rest of its copy is
+// zeroed. A downloader can get exactly that much and no more, whenever it
+// asks. It returns the seeder and how many bytes it has.
+func SeedPrefix(t *testing.T, file string, n int64) (*Seeded, int64) {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyPath := filepath.Join(t.TempDir(), filepath.Base(file))
+	if err := os.WriteFile(copyPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	keep := min(n, int64(len(data))) / PieceLength * PieceLength
+	return seed(t, copyPath, func() {
+		clear(data[keep:])
+		if err := os.WriteFile(copyPath, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// seed builds a torrent of root and seeds it; damage, when not nil, runs
+// between building the torrent and checking the data on disk. It returns
+// how many bytes the seeder has.
+func seed(t *testing.T, root string, damage func()) (*Seeded, int64) {
+	t.Helper()
 	info := metainfo.Info{PieceLength: PieceLength}
 	if err := info.BuildFromFilePath(root); err != nil {
 		t.Fatal(err)
@@ -69,6 +104,9 @@ func SeedPath(t *testing.T, root string) *Seeded {
 	var torrentFile bytes.Buffer
 	if err := (&metainfo.MetaInfo{InfoBytes: infoBytes}).Write(&torrentFile); err != nil {
 		t.Fatal(err)
+	}
+	if damage != nil {
+		damage()
 	}
 
 	eng, err := engine.New(engine.Config{DataDir: filepath.Dir(root), Flat: true, Seed: true, Offline: true})
@@ -84,10 +122,15 @@ func SeedPath(t *testing.T, root string) *Seeded {
 	if err := tor.VerifyDataContext(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if s := eng.Stats()[meta.InfoHash]; s.Completed != tor.Length() {
-		t.Fatalf("seeder has %d of %d bytes", s.Completed, tor.Length())
+	return &Seeded{Engine: eng, Meta: meta, TorrentFile: torrentFile.Bytes()}, eng.Stats()[meta.InfoHash].Completed
+}
+
+func (s *Seeded) size() int64 {
+	var n int64
+	for _, f := range s.Meta.Files {
+		n += f.Size
 	}
-	return &Seeded{Engine: eng, Meta: meta, TorrentFile: torrentFile.Bytes()}
+	return n
 }
 
 // Magnet returns a magnet link that names the seeder as a direct peer, so a

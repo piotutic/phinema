@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,6 +74,11 @@ type Def struct {
 	Min, Max, Step *float64
 	// Options lists the choices of an Enum setting.
 	Options []Option
+	// Pattern is a regular expression every value of a String setting must
+	// match in full; Format says what such a value looks like, for messages
+	// ("a language tag such as en-US").
+	Pattern string
+	Format  string
 	// Env is the environment variable that pins the setting.
 	Env string
 	// Restart says a change takes effect only after Phinema restarts.
@@ -81,7 +87,8 @@ type Def struct {
 	// come from the environment.
 	EnvOnly bool
 
-	def any // the default, of the Go type that matches Type
+	def     any // the default, of the Go type that matches Type
+	pattern *regexp.Regexp
 }
 
 // Key is a typed handle to a declared setting. Read it with Get.
@@ -131,6 +138,11 @@ func declare[T Value](d Def, value T) Key[T] {
 	check(&d, d.Type == Enum || d.Options == nil, "only Enum settings have options")
 	check(&d, d.Type != Enum || len(d.Options) > 0, "an Enum setting needs options")
 	check(&d, d.Type != Secret || any(value) == any(""), "a Secret setting has no default")
+	check(&d, d.Pattern == "" || d.Type == String, "only String settings have a pattern")
+	check(&d, (d.Pattern == "") == (d.Format == ""), "a pattern needs a format, and a format a pattern")
+	if d.Pattern != "" {
+		d.pattern = regexp.MustCompile(`^(?:` + d.Pattern + `)$`)
+	}
 	check(&d, !d.EnvOnly || !d.Restart, "an env-only setting cannot change, so it needs no restart flag")
 	known := false
 	for _, g := range groups {
@@ -568,6 +580,10 @@ func (d *Def) validate(v any) string {
 			values[i] = o.Value
 		}
 		return "must be one of " + strings.Join(values, ", ")
+	case String:
+		if d.pattern != nil && !d.pattern.MatchString(v.(string)) {
+			return "must be " + d.Format
+		}
 	}
 	return ""
 }

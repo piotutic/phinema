@@ -16,3 +16,6 @@ services:
       - PHINEMA_ALLOWED_HOSTS=
       # Cache size limit in GB (default 20).
       # - PHINEMA_CACHE_LIMIT_GB=20
+      # TMDB API key or read access token, for posters, descriptions and
+      # cast. Titles in the library are sent to TMDB to look them up.
+      # - PHINEMA_TMDB_KEY=
