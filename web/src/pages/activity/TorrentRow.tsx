@@ -1,8 +1,8 @@
+import { useState, type CSSProperties } from "react";
 import type { Item, TransferState } from "../../api";
-import { Art } from "../../components/Art";
 import { Icon } from "../../components/Icons";
 import { episodeCode } from "../../derive";
-import { formatRate, formatSize, peersText, percent, plural } from "../../format";
+import { formatRate, formatSize, peersText, percent, plural, titleHue } from "../../format";
 import { href } from "../../router";
 import { isActive, type Torrent } from "./torrents";
 
@@ -33,12 +33,29 @@ function bytesText(cached: number, size: number): string {
   return cached >= size ? formatSize(size) : `${percent(cached, size)}% · ${formatSize(cached)} of ${formatSize(size)}`;
 }
 
+/**
+ * The art of components/Art (same classes, no label) built of spans, since
+ * it sits inside a button, where only phrasing content belongs.
+ */
+function Thumb({ urls, name }: { urls: (string | null | undefined)[]; name: string }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const url = urls.find((u): u is string => Boolean(u) && !failed.includes(u ?? ""));
+  const style = { "--h": titleHue(name) } as CSSProperties;
+  if (!url) return <span className="art art-generated" style={style} aria-hidden="true" />;
+  return (
+    <span className="art" style={style}>
+      <img key={url} src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed((f) => [...f, url])} />
+    </span>
+  );
+}
+
 /** One torrent; its files are listed (and rendered) only while it is open. */
 export function TorrentRow({ torrent, open, onToggle }: { torrent: Torrent; open: boolean; onToggle: (infoHash: string) => void }) {
   const { infoHash, name, items, title, size, cached, transfer, peers } = torrent;
   const first = items[0];
   const done = size > 0 && cached >= size;
-  const filesId = `activity-files-${infoHash}`;
+  const id = `activity-${infoHash}`;
+  const filesId = `${id}-files`;
   const state = transfer?.streaming ? "Streaming" : stateLabels[transfer?.state ?? "idle"];
   // A complete torrent that is not loaded has nothing to report: its section says it all.
   const quiet = done && !transfer;
@@ -49,29 +66,24 @@ export function TorrentRow({ torrent, open, onToggle }: { torrent: Torrent; open
         className="activity-row torrent-row"
         aria-expanded={open}
         aria-controls={open ? filesId : undefined}
+        aria-label={name}
+        aria-describedby={quiet ? `${id}-meta` : `${id}-meta ${id}-stats`}
         onClick={() => onToggle(infoHash)}
         data-nav-id={`activity:${infoHash}`}
       >
         <span className="activity-thumb">
-          <Art
-            sources={[
-              { url: first?.thumbUrl, kind: "poster" },
-              { url: title?.backdropUrl, kind: "poster" },
-            ]}
-            name={name}
-            label={false}
-          />
+          <Thumb urls={[first?.thumbUrl, title?.backdropUrl]} name={name} />
         </span>
         <span className="activity-text">
           <b>{name}</b>
           {!done && <Meter value={percent(cached, size)} label={`${name} on disk`} />}
-          <span className="activity-meta">
+          <span className="activity-meta" id={`${id}-meta`}>
             {plural(items.length, "file")} · {bytesText(cached, size)}
             {torrent.pinned && " · Kept"}
           </span>
         </span>
         {!quiet && (
-          <span className="activity-stats">
+          <span className="activity-stats" id={`${id}-stats`}>
             <span className={isActive(transfer) ? undefined : "muted"}>{state}</span>
             {transfer && transfer.downloadRate > 0 && (
               <span aria-label={`Download ${formatRate(transfer.downloadRate)}`}>↓ {formatRate(transfer.downloadRate)}</span>
