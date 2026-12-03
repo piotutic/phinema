@@ -521,3 +521,115 @@ func TestValidation(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// TestHealReparsesStoredItems stores items as an older parser read them, and
+// checks that a start reads them again and regroups them, keeping the
+// user's choices and everything that hangs off item ids.
+func TestHealReparsesStoredItems(t *testing.T) {
+	root := t.TempDir()
+	s := open(t, root)
+	db := s.store
+	addOld := func(hash, name string, items ...store.Item) []int64 {
+		t.Helper()
+		if err := db.AddTorrent(store.Torrent{InfoHash: hash, Name: name, AddedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		for i := range items {
+			items[i].InfoHash, items[i].FileIndex, items[i].Size, items[i].AddedAt = hash, i, 1, 1
+		}
+		if err := db.AddItems(items, metadata.Normalize); err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]int64, len(items))
+		for _, it := range must(db.Items()) {
+			if it.InfoHash == hash {
+				ids[it.FileIndex] = it.ID
+			}
+		}
+		return ids
+	}
+	movie := func(path, title string, year *int) store.Item {
+		return store.Item{Path: path, Title: title, Year: year, Kind: "movie"}
+	}
+	show := addOld("aa", "Pioneer One",
+		movie("s1/Pioneer One - 101 - Arrival.avi", "Pioneer One - 101 - Arrival", nil),
+		movie("s1/Pioneer One - 102 - Quarantine.avi", "Pioneer One - 102 - Quarantine", nil),
+		store.Item{Path: "s2/Pioneer.One.S02E01.avi", Title: "Pioneer One", Kind: "episode", Season: ptr(2), Episode: ptr(1)},
+		movie("s2/Pioneer.One.S02E02E03.avi", "Pioneer One S02E02E03", nil),
+	)
+	saga := addOld("bb", "Saga",
+		movie("Saga/01 Pioneer Saga 1 - Family Comedy 1990.mp4", "01 Pioneer Saga 1 - Family Comedy", ptr(1990)),
+		movie("Saga/02 Pioneer Saga 2 - Family Comedy 1992.mp4", "02 Pioneer Saga 2 - Family Comedy", ptr(1992)),
+	)
+	renamed := addOld("cc", "", movie("Sintel (1).mp4", "Sintel (1)", nil))
+	named := addOld("dd", "", movie("Tears.of.Steel (1).mkv", "Robots in Amsterdam", nil))
+
+	if err := s.lib.SetProgress(show[0], 30, 60); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.lib.UpdateItem(show[0], ItemPatch{Pinned: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	// The user matched the second film by hand and renamed Sintel's title.
+	manual := must(db.Item(saga[1])).TitleID
+	if err := db.SetMetadata(manual, store.Metadata{Title: "Saga Two"}, store.MatchManual, 0, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, "My Sintel", nil); err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+
+	s = open(t, root)
+	db = s.store
+	item := func(id int64) store.Item { return must(db.Item(id)) }
+	showID := item(show[2]).TitleID
+	for i, want := range [][3]int{{1, 1, 0}, {1, 2, 0}, {2, 1, 0}, {2, 2, 3}} {
+		it := item(show[i])
+		if it.TitleID != showID || it.Kind != "episode" || it.Title != "Pioneer One" || *it.Season != want[0] ||
+			*it.Episode != want[1] || deref(it.EpisodeEnd) != want[2] {
+			t.Errorf("show file %d = %+v", i, it)
+		}
+	}
+	if it := item(show[0]); !it.Pinned || it.Progress == nil || it.Progress.Position != 30 {
+		t.Errorf("pin or progress lost: %+v", it)
+	}
+	if it := item(saga[0]); it.Title != "Pioneer Saga 1 - Family Comedy" || *it.Year != 1990 {
+		t.Errorf("saga 1 = %+v", it)
+	}
+	if it := item(saga[1]); it.Title != "02 Pioneer Saga 2 - Family Comedy" || it.TitleID != manual {
+		t.Errorf("a file of a title matched by hand changed: %+v", it)
+	}
+	if it := item(renamed[0]); it.Title != "Sintel (1)" || must(db.Title(it.TitleID)).LocalTitle != "My Sintel" {
+		t.Errorf("a file of a renamed title changed: %+v", it)
+	}
+	if it := item(named[0]); it.Title != "Robots in Amsterdam" {
+		t.Errorf("a file named by the user changed: %+v", it)
+	}
+	titles := must(db.Titles())
+	if len(titles) != 5 {
+		t.Errorf("%d titles, want 5: %+v", len(titles), titles)
+	}
+	for _, tor := range must(db.Torrents()) {
+		if tor.ParsedWith != ParserVersion {
+			t.Errorf("torrent %s parsed with %d", tor.InfoHash, tor.ParsedWith)
+		}
+	}
+
+	// Once read, a torrent is not read again: the user's later choices stay.
+	if _, err := s.lib.UpdateItem(saga[0], ItemPatch{Title: ptr("01 Pioneer Saga 1 - Family Comedy")}); err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+	s = open(t, root)
+	if it := must(s.store.Item(saga[0])); it.Title != "01 Pioneer Saga 1 - Family Comedy" {
+		t.Errorf("read again after a restart: %+v", it)
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}

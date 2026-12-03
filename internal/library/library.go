@@ -179,8 +179,9 @@ func (l *Library) SetLoopback(base string) {
 	l.mu.Unlock()
 }
 
-// Start gives items from before titles existed their titles, reloads known
-// torrents into the engine and starts the eviction loop. Torrents with data
+// Start gives items from before titles existed their titles, reads the file
+// names read by an older parser again (see heal), reloads known torrents
+// into the engine and starts the eviction loop. Torrents with data
 // on disk are loaded so they keep seeding; ones that were evicted stay
 // unloaded until they are played again.
 func (l *Library) Start() error {
@@ -190,6 +191,12 @@ func (l *Library) Start() error {
 	}
 	if n > 0 {
 		l.log.Info("grouped library items into titles", "items", n)
+	}
+	if n, err = l.heal(); err != nil {
+		return fmt.Errorf("read file names again: %w", err)
+	}
+	if n > 0 {
+		l.log.Info("read file names again", "items", n)
 	}
 	l.meta.Wake()
 
@@ -302,6 +309,9 @@ func (l *Library) adopt(meta engine.Meta) error {
 		return err
 	}
 	if err := l.store.AddItems(itemsFor(meta, now(), l.knownShow), metadata.Normalize); err != nil {
+		return err
+	}
+	if err := l.store.SetParsed(meta.InfoHash, ParserVersion); err != nil {
 		return err
 	}
 	l.meta.Wake()

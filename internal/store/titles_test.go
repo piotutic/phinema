@@ -258,6 +258,67 @@ func TestDoubleEpisodeCounts(t *testing.T) {
 	}
 }
 
+// TestReparse moves items to the titles of a new reading of their names and
+// keeps what hangs off their ids.
+func TestReparse(t *testing.T) {
+	s := openStore(t)
+	show := add(t, s, "a", "Pioneer One", nil, "episode", ip(2), ip(1))
+	if err := s.AddTorrent(Torrent{InfoHash: "b", AddedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	err := s.AddItems([]Item{
+		{InfoHash: "b", FileIndex: 0, Path: "Pioneer One - 101.avi", Size: 1, Title: "Pioneer One - 101", Kind: "movie", AddedAt: 1},
+		{InfoHash: "b", FileIndex: 1, Path: "Sintel.mkv", Size: 1, Title: "Sintel", Kind: "movie", AddedAt: 1},
+	}, nameKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var moved Item
+	for _, it := range must(s.Items()) {
+		if it.Path == "Pioneer One - 101.avi" {
+			moved = it
+		}
+	}
+	old := moved.TitleID
+	if err := s.SetPinned(moved.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetProgress(moved.ID, Progress{Position: 5, Duration: 10, UpdatedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+
+	moved.Title, moved.Kind, moved.Season, moved.Episode, moved.EpisodeEnd = "Pioneer One", "episode", ip(1), ip(1), ip(2)
+	gone, err := s.Reparse("b", []Item{moved}, 3, nameKey, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gone) != 1 || gone[0] != old {
+		t.Errorf("gone = %v, want [%d]", gone, old)
+	}
+	got := must(s.Item(moved.ID))
+	if got.TitleID != show || got.Kind != "episode" || *got.Season != 1 || *got.EpisodeEnd != 2 ||
+		!got.Pinned || got.Progress == nil || got.Progress.Position != 5 || got.UserSet {
+		t.Errorf("item = %+v", got)
+	}
+	if tor := must(s.Torrent("b")); tor.ParsedWith != 3 {
+		t.Errorf("parsed with %d, want 3", tor.ParsedWith)
+	}
+	if tor := must(s.Torrent("a")); tor.ParsedWith != 0 {
+		t.Errorf("other torrent parsed with %d", tor.ParsedWith)
+	}
+	if n := len(must(s.Titles())); n != 2 {
+		t.Errorf("%d titles, want 2", n)
+	}
+
+	// Renaming an item marks it as set by the user.
+	if _, err := s.RetitleItem(moved.ID, "Pioneer Two", nameKey, 6); err != nil {
+		t.Fatal(err)
+	}
+	if !must(s.Item(moved.ID)).UserSet {
+		t.Error("renamed item not marked as set by the user")
+	}
+}
+
 func TestRetitleAndDeleteRemoveEmptyTitles(t *testing.T) {
 	s := openStore(t)
 	old := add(t, s, "a", "Big Buck Bunny", ip(2008), "movie", nil, nil)
