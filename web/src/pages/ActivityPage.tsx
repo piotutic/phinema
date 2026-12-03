@@ -159,9 +159,11 @@ type Activity = { transfers: Map<string, Transfer>; active: ReadonlySet<string> 
 
 // When each torrent was last seen active, across visits to the page.
 const lastActive = new Map<string, number>();
-// The last reply, so a return to the page (Back from a file) can list the
-// torrents at once; the first poll replaces it straight away.
+// The last reply and when it came, so a quick return to the page (Back from
+// a file) can list the torrents at once; the first poll replaces it.
 let lastActivity: Activity | null = null;
+let lastActivityAt = 0;
+const REUSE_MS = 15_000;
 
 /**
  * GET /api/activity every two seconds while the page is open and visible:
@@ -169,7 +171,8 @@ let lastActivity: Activity | null = null;
  * until the first reply (or failure).
  */
 function useActivity(): Activity | null {
-  const [activity, setActivity] = useState(lastActivity);
+  // An older reply would show stale rates in the wrong sections: start unsorted.
+  const [activity, setActivity] = useState(() => (Date.now() - lastActivityAt < REUSE_MS ? lastActivity : null));
   useEffect(() => {
     let timer = 0;
     let stopped = false;
@@ -178,13 +181,15 @@ function useActivity(): Activity | null {
         try {
           const { torrents } = await api.activity();
           const active = holdActive(torrents, lastActive, Date.now());
-          lastActivity = { transfers: new Map(torrents.map((t) => [t.infoHash, t])), active };
+          const next = { transfers: new Map(torrents.map((t) => [t.infoHash, t])), active };
+          lastActivity = next;
+          lastActivityAt = Date.now();
+          if (!stopped) setActivity(next);
         } catch {
           // The library poll already says when the server cannot be reached;
           // list the torrents without live state rather than not at all.
-          lastActivity ??= { transfers: new Map(), active: new Set() };
+          if (!stopped) setActivity((prev) => prev ?? { transfers: new Map(), active: new Set() });
         }
-        if (!stopped) setActivity(lastActivity);
       }
       if (!stopped) timer = window.setTimeout(() => void tick(), ACTIVITY_MS);
     };
