@@ -18,7 +18,6 @@ entry App.tsx -> pages/SearchPage.tsx
 entry App.tsx -> pages/SettingsPage.tsx
 entry App.tsx -> pages/TitlePage.tsx
 entry components/Dialog.tsx -> nav/focus.ts
-entry pages/ActivityPage.tsx -> components/Art.tsx
 entry pages/ActivityPage.tsx -> components/Icons.tsx
 entry pages/ActivityPage.tsx -> components/States.tsx
 entry pages/BrowsePage.tsx -> components/Cards.tsx
@@ -32,6 +31,7 @@ entry pages/HomePage.tsx -> nav/focus.ts
 entry pages/HomePage.tsx -> nav/keys.ts
 entry pages/NotFoundPage.tsx -> components/Icons.tsx
 entry pages/PlayerPage.tsx -> components/Icons.tsx
+entry pages/PlayerPage.tsx -> nav/focus.ts
 entry pages/PlayerPage.tsx -> player/Player.tsx
 entry pages/SearchPage.tsx -> components/Cards.tsx
 entry pages/SearchPage.tsx -> components/Icons.tsx
@@ -44,6 +44,7 @@ entry pages/TitlePage.tsx -> components/CopyLink.tsx
 entry pages/TitlePage.tsx -> components/Dialog.tsx
 entry pages/TitlePage.tsx -> components/Icons.tsx
 entry pages/TitlePage.tsx -> components/States.tsx
+entry pages/activity/TorrentRow.tsx -> components/Icons.tsx
 entry pages/settings/SettingRow.tsx -> components/Controls.tsx
 entry pages/settings/SettingRow.tsx -> components/Icons.tsx
 entry pages/settings/SettingRow.tsx -> nav/focus.ts
@@ -68,7 +69,6 @@ entry player/controls.tsx -> components/Icons.tsx
 entry player/episodes.tsx -> components/Art.tsx
 entry player/episodes.tsx -> components/Icons.tsx
 entry player/input.ts -> nav/focus.ts
-entry player/menus.tsx -> components/Icons.tsx
 entry router.ts -> nav/focus.ts
 file components/AddDialog.tsx
 file components/Art.tsx
@@ -90,7 +90,10 @@ file pages/PlayerPage.tsx
 file pages/SearchPage.tsx
 file pages/SettingsPage.tsx
 file pages/TitlePage.tsx
+file pages/activity/TorrentRow.tsx
+file pages/activity/torrents.ts
 file pages/settings/SettingRow.tsx
+file pages/settings/languages.ts
 file pages/title/Episodes.tsx
 file pages/title/Extras.tsx
 file pages/title/FixMatch.tsx
