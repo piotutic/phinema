@@ -208,7 +208,8 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 	for _, t := range titles {
 		out.Titles = append(out.Titles, toTitleJSON(t))
 	}
-	writeJSON(w, http.StatusOK, out)
+	// The UI polls this every few seconds and sends back the ETag.
+	s.writeTaggedJSON(w, r, out)
 }
 
 // addTorrent accepts either JSON {"magnet": "..."} or a raw .torrent file
