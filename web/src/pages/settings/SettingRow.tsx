@@ -107,17 +107,20 @@ export function SettingRow({ setting: s, save }: RowProps) {
             <code>{s.env}</code>
           </span>
         )}
-        {resettable && (
-          <button
-            type="button"
-            className="icon-btn small"
-            aria-label={`Reset ${s.label} to ${displayValue(s, s.default)}`}
-            title={`Reset to ${displayValue(s, s.default)}`}
-            onClick={() => void commit(null)}
-          >
-            <Icon name="reset" />
-          </button>
-        )}
+        {/* Always there, so the control does not move when it fills. */}
+        <span className="setting-reset">
+          {resettable && (
+            <button
+              type="button"
+              className="icon-btn small"
+              aria-label={`Reset ${s.label} to ${displayValue(s, s.default)}`}
+              title={`Reset to ${displayValue(s, s.default)}`}
+              onClick={() => void commit(null)}
+            >
+              <Icon name="reset" />
+            </button>
+          )}
+        </span>
         <span className={saved ? "saved on" : "saved"} aria-live="polite">
           {saved && (
             <>
@@ -184,7 +187,7 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
 
   return (
     <form className="text-control" onSubmit={submit} noValidate>
-      <span className={s.unit ? "input-unit" : "input-plain"}>
+      <span className={numeric ? "input-num" : "input-plain"}>
         <input
           id={id}
           className="input"
