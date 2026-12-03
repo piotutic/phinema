@@ -79,6 +79,9 @@ type Def struct {
 	// ("a language tag such as en-US").
 	Pattern string
 	Format  string
+	// Normalize, when set, rewrites a String value into its canonical form
+	// before it is validated and stored ("pt-br" becomes "pt-BR").
+	Normalize func(string) string
 	// Env is the environment variable that pins the setting.
 	Env string
 	// Restart says a change takes effect only after Phinema restarts.
@@ -139,6 +142,7 @@ func declare[T Value](d Def, value T) Key[T] {
 	check(&d, d.Type != Enum || len(d.Options) > 0, "an Enum setting needs options")
 	check(&d, d.Type != Secret || any(value) == any(""), "a Secret setting has no default")
 	check(&d, d.Pattern == "" || d.Type == String, "only String settings have a pattern")
+	check(&d, d.Normalize == nil || d.Type == String, "only String settings are normalised")
 	check(&d, (d.Pattern == "") == (d.Format == ""), "a pattern needs a format, and a format a pattern")
 	if d.Pattern != "" {
 		d.pattern = regexp.MustCompile(`^(?:` + d.Pattern + `)$`)
@@ -506,7 +510,7 @@ func (d *Def) parse(raw string) (any, string) {
 		}
 		v = f
 	default:
-		v = raw
+		v = d.normalize(raw)
 	}
 	if msg := d.validate(v); msg != "" {
 		return nil, msg
@@ -547,12 +551,19 @@ func (d *Def) decode(raw json.RawMessage) (any, string) {
 		if d.Type == Secret && str == "" {
 			return nil, ""
 		}
-		v = str
+		v = d.normalize(str)
 	}
 	if msg := d.validate(v); msg != "" {
 		return nil, msg
 	}
 	return v, ""
+}
+
+func (d *Def) normalize(s string) string {
+	if d.Normalize == nil {
+		return s
+	}
+	return d.Normalize(s)
 }
 
 // validate checks a value of the right Go type against the declared limits.

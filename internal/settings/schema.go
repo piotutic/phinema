@@ -1,5 +1,10 @@
 package settings
 
+import (
+	"strings"
+	"unicode"
+)
+
 // The declared settings. Adding one here makes it appear in the API and the
 // Settings page; the code that uses it reads it with Get, and live settings
 // apply changes with Watch.
@@ -32,9 +37,35 @@ var SkipSeconds = declare(Def{
 	Env: "PHINEMA_SKIP_SECONDS",
 }, 10)
 
-// languagePattern is a BCP 47 language as media info reports it (en,
-// pt-BR), or empty.
-const languagePattern = `([a-z]{2,3}(-[A-Z]{2})?)?`
+// languageTag is the shape of a BCP 47 language tag (en, pt-BR, zh-Hant-TW).
+const languageTag = `[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*`
+
+// languagePattern is a language tag or empty.
+const languagePattern = `(` + languageTag + `)?`
+
+// normalizeLanguage writes a language tag in its conventional case: the
+// language in lower case, a script in title case and a region in upper case
+// (pt-br becomes pt-BR, zh-hant-tw zh-Hant-TW). Anything that is not shaped
+// like a tag comes back trimmed but otherwise as it was, for validation to
+// refuse.
+func normalizeLanguage(s string) string {
+	s = strings.TrimSpace(s)
+	parts := strings.Split(s, "-")
+	for i, p := range parts {
+		letters := strings.IndexFunc(p, func(r rune) bool { return !unicode.IsLetter(r) }) < 0
+		switch {
+		case i == 0:
+			parts[i] = strings.ToLower(p)
+		case len(p) == 2 && letters:
+			parts[i] = strings.ToUpper(p)
+		case len(p) == 4 && letters:
+			parts[i] = strings.ToUpper(p[:1]) + strings.ToLower(p[1:])
+		default:
+			parts[i] = strings.ToLower(p)
+		}
+	}
+	return strings.Join(parts, "-")
+}
 
 // SubtitleLanguage turns on the subtitles in that language when a video
 // starts; empty leaves them off.
@@ -44,6 +75,7 @@ var SubtitleLanguage = declare(Def{
 	Help:    "Shows subtitles in this language when there are some, for example en or pt-BR. Empty is off.",
 	Env:     "PHINEMA_SUBTITLE_LANGUAGE",
 	Pattern: languagePattern, Format: "a language code such as en or pt-BR, or empty",
+	Normalize: normalizeLanguage,
 }, "")
 
 // AudioLanguage picks the audio track in that language; empty keeps the
@@ -55,6 +87,7 @@ var AudioLanguage = declare(Def{
 	Help:    "Plays the audio track in this language, for example en or ja. Empty keeps the file's default.",
 	Env:     "PHINEMA_AUDIO_LANGUAGE",
 	Pattern: languagePattern, Format: "a language code such as en or ja, or empty",
+	Normalize: normalizeLanguage,
 }, "")
 
 // SubtitleSize is the size of subtitle text, relative to the video.
@@ -129,8 +162,10 @@ var MetadataLanguage = declare(Def{
 	Label: "Metadata language",
 	Help:  "For example en-US or pt-BR.",
 	Env:   "PHINEMA_METADATA_LANGUAGE",
-	// TMDB takes an ISO 639-1 language with an optional ISO 3166-1 country.
-	Pattern: `[a-z]{2}(-[A-Z]{2})?`, Format: "a language tag such as en-US or pt-BR",
+	// TMDB takes an ISO 639-1 language with an optional ISO 3166-1 country;
+	// any tag-shaped value is passed on as it is.
+	Pattern: languageTag, Format: "a language tag such as en-US or pt-BR",
+	Normalize: normalizeLanguage,
 }, "en-US")
 
 // PeerPort is the port other BitTorrent clients connect to. 0 picks a random

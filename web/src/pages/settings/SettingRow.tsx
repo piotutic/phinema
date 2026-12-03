@@ -4,6 +4,7 @@ import { Picker, Segmented, Switch } from "../../components/Controls";
 import { Icon } from "../../components/Icons";
 import { focusables, focusElement } from "../../nav/focus";
 import type { Save } from "../SettingsPage";
+import { suggestionsFor } from "./languages";
 
 /** A value for reading, not editing. */
 export function displayValue(s: Setting, v: SettingValue | undefined): string {
@@ -143,15 +144,20 @@ type ControlProps = {
 /** Text and number settings: edit, then Enter or Save. Escape puts it back. */
 function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps) {
   const saved = s.value === undefined ? "" : String(s.value);
-  const [draft, setDraft] = useState(saved);
+  // null shows the saved value: after a save the field takes the server's
+  // form of it (pt-br is saved as pt-BR).
+  const [edit, setEdit] = useState<string | null>(null);
   const [base, setBase] = useState(saved);
   const [localError, setLocalError] = useState<string | null>(null);
   // A save elsewhere (a reset) moves the value; follow it unless editing.
   if (saved !== base) {
     setBase(saved);
-    if (draft === base) setDraft(saved);
+    if (edit === base) setEdit(null);
   }
+  const draft = edit ?? saved;
   const dirty = draft !== saved;
+  const suggestions = suggestionsFor(s.key);
+  const listId = `${id}-list`;
   const numeric = s.type === "int" || s.type === "number";
 
   const submit = async (e: FormEvent) => {
@@ -164,14 +170,14 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
       value = n;
     }
     setLocalError(null);
-    await commit(value);
+    if (await commit(value)) setEdit(null);
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape" && dirty) {
       // Undo the edit instead of leaving the page.
       e.preventDefault();
-      setDraft(saved);
+      setEdit(null);
       setLocalError(null);
     }
   };
@@ -188,16 +194,26 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
           autoComplete="off"
           value={draft}
           placeholder={s.default === "" ? "None" : undefined}
+          list={suggestions ? listId : undefined}
           aria-invalid={localError ? true : undefined}
           aria-describedby={describedBy}
           onChange={(e) => {
-            setDraft(e.target.value);
+            setEdit(e.target.value);
             setLocalError(null);
           }}
           onKeyDown={onKey}
         />
         {s.unit && <span aria-hidden="true">{s.unit}</span>}
       </span>
+      {suggestions && (
+        <datalist id={listId}>
+          {suggestions.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </datalist>
+      )}
       {dirty && (
         <button type="submit" className="btn small primary" disabled={busy}>
           Save

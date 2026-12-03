@@ -193,7 +193,7 @@ func TestValidation(t *testing.T) {
 		{"metadata.language", `"pt-BR"`, true},
 		{"metadata.language", `"de"`, true},
 		{"metadata.language", `"en_US"`, false},
-		{"metadata.language", `"en-us"`, false},
+		{"metadata.language", `"en-us"`, true},
 		{"metadata.language", `""`, false},
 		{"metadata.language", `"en-US; DROP"`, false},
 	}
@@ -203,15 +203,90 @@ func TestValidation(t *testing.T) {
 			t.Errorf("%s = %s: error %v, want ok=%v", c.key, c.value, err, c.ok)
 		}
 	}
-	if msg := update(s, `{"metadata.language": "english"}`); msg == nil ||
+	if msg := update(s, `{"metadata.language": "en_US"}`); msg == nil ||
 		!strings.Contains(msg.Error(), "must be a language tag such as en-US or pt-BR") {
 		t.Errorf("language error = %v", msg)
 	}
-	if Get(s, MetadataLanguage) != "de" {
+	if Get(s, MetadataLanguage) != "en-US" { // the last valid one, "en-us", normalised
 		t.Errorf("language %q", Get(s, MetadataLanguage))
 	}
 	if Get(s, CacheLimitGB) != 2.5 || Get(s, Seed) != true || Get(s, testEnum) != "low" {
 		t.Errorf("cache %v, seed %v, quality %v", Get(s, CacheLimitGB), Get(s, Seed), Get(s, testEnum))
+	}
+}
+
+func TestLanguageTags(t *testing.T) {
+	cases := []struct {
+		key, value string
+		want       string // the stored value; empty with ok false means refused
+		ok         bool
+	}{
+		{"playback.subtitle_language", "en", "en", true},
+		{"playback.subtitle_language", "pt-br", "pt-BR", true},
+		{"playback.subtitle_language", "PT-BR", "pt-BR", true},
+		{"playback.subtitle_language", "EN", "en", true},
+		{"playback.subtitle_language", "zh-hant-tw", "zh-Hant-TW", true},
+		{"playback.subtitle_language", "es-419", "es-419", true},
+		{"playback.subtitle_language", "", "", true},
+		{"playback.subtitle_language", "e", "", false},
+		{"playback.subtitle_language", "english", "", false},
+		{"playback.subtitle_language", "pt_BR", "", false},
+		{"playback.subtitle_language", "pt-", "", false},
+		{"playback.subtitle_language", " pt-BR ", "pt-BR", true},
+		{"playback.subtitle_language", "pt-abcdefghi", "", false},
+		{"playback.audio_language", "JA", "ja", true},
+		{"playback.audio_language", "deu", "deu", true},
+		{"playback.audio_language", "", "", true},
+		{"playback.audio_language", "ja jp", "", false},
+		{"metadata.language", "de-de", "de-DE", true},
+		{"metadata.language", "fr", "fr", true},
+		{"metadata.language", "", "", false},
+		{"metadata.language", "en-US; DROP", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.key+"="+c.value, func(t *testing.T) {
+			s := load(t, openStore(t))
+			body, _ := json.Marshal(map[string]string{c.key: c.value})
+			err := update(s, string(body))
+			if (err == nil) != c.ok {
+				t.Fatalf("error %v, want ok=%v", err, c.ok)
+			}
+			if !c.ok {
+				if !strings.Contains(err.Error(), "must be a language") {
+					t.Errorf("message %q does not say what is expected", err)
+				}
+				return
+			}
+			if got := entry(t, s, c.key).Value; got != c.want {
+				t.Errorf("value %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestSavedLanguageNormalisedOrIgnored(t *testing.T) {
+	db := openStore(t)
+	save(t, db, "playback.subtitle_language", "pt-br", "playback.audio_language", "not a tag",
+		"metadata.language", "en_US")
+	s := load(t, db)
+	if Get(s, SubtitleLanguage) != "pt-BR" {
+		t.Errorf("subtitles %q, want pt-BR", Get(s, SubtitleLanguage))
+	}
+	if Get(s, AudioLanguage) != "" || Get(s, MetadataLanguage) != "en-US" {
+		t.Errorf("audio %q, metadata %q: want the defaults", Get(s, AudioLanguage), Get(s, MetadataLanguage))
+	}
+}
+
+func TestLanguageEnv(t *testing.T) {
+	s, err := New(envOf("PHINEMA_SUBTITLE_LANGUAGE", "pt-br"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Get(s, SubtitleLanguage) != "pt-BR" {
+		t.Errorf("subtitles %q, want pt-BR", Get(s, SubtitleLanguage))
+	}
+	if _, err := New(envOf("PHINEMA_AUDIO_LANGUAGE", "ja_JP")); err == nil {
+		t.Fatal("invalid language in the environment accepted")
 	}
 }
 
