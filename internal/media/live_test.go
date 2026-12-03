@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -220,6 +221,31 @@ func TestExtractFrom(t *testing.T) {
 	}
 	if strings.Contains(string(got), "Line 5\n") {
 		t.Errorf("the run read from the start: %q", got)
+	}
+}
+
+// TestExtractCutShort checks that a stream that ends before its length,
+// as a loopback stream does when the server shuts down, is an error and
+// not the end of the file.
+func TestExtractCutShort(t *testing.T) {
+	tools := realTools(t)
+	video := cueVideo(t, tools, 20)
+	data, err := os.ReadFile(video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		_, _ = w.Write(data[:len(data)/2])
+	}))
+	defer ts.Close()
+	x, err := tools.Extract(context.Background(), ts.URL, 0, 0, map[int]string{1: filepath.Join(t.TempDir(), "e1.vtt")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-x.Done()
+	if x.Err() == nil {
+		t.Errorf("a stream cut short ended without error at %v s", x.Reached())
 	}
 }
 

@@ -32,8 +32,10 @@ package library
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/piotutic/phinema/internal/media"
@@ -56,12 +58,13 @@ const (
 
 // liveRun is an item's extraction run.
 type liveRun struct {
-	id   string // never reused, so a cursor cannot mix two runs' files
-	x    *media.Extraction
-	outs map[int]string // stream index to the file being written
-	ctx  context.Context
-	stop context.CancelFunc
-	done chan struct{} // closed once the run has ended and been cleaned up
+	id       string // never reused, so a cursor cannot mix two runs' files
+	x        *media.Extraction
+	outs     map[int]string // stream index to the file being written
+	ctx      context.Context
+	stop     context.CancelFunc
+	done     chan struct{} // closed once the run has ended and been cleaned up
+	duration float64       // the video's length in seconds; 0 when unknown
 
 	// Guarded by Library.mu.
 	seen     time.Time // the last ask
@@ -83,13 +86,137 @@ func (r *liveRun) covers(at float64) bool {
 	}
 }
 
-// failed reports a run that ended with an error of its own.
+// failed reports a run that ended with an error of its own, or that ended
+// without error well before the end of the video, which is a stream cut
+// short that ffmpeg did not notice.
 func (r *liveRun) failed() bool {
 	select {
 	case <-r.x.Done():
-		return r.x.Err() != nil && r.ctx.Err() == nil
+		if r.ctx.Err() != nil {
+			return false
+		}
+		return r.x.Err() != nil || !wholeEnough(r.x.Reached(), r.duration)
 	default:
 		return false
+	}
+}
+
+// wholeEnough says whether a run that read to reached seconds has read a
+// video of the given length to its end: within 2 % and within 30 s, give
+// or take 2 s. Reached is where the last packet read starts, which can be a
+// little before the stated length (a last frame, audio that runs longer).
+func wholeEnough(reached, duration float64) bool {
+	return duration <= 0 || reached+2 >= max(duration*0.98, duration-30)
+}
+
+// cutShort says whether an item's whole subtitle files look like the work
+// of an extraction that was cut short, which earlier versions could keep:
+// on a video over 20 minutes, every track's last cue ends more than 10
+// minutes before the end. A track may well stop early (forced subtitles
+// often do), but all of them doing so is the sign. Files that cannot be
+// read, and tracks with no cues, are no evidence either way.
+func cutShort(files []string, duration float64) bool {
+	if duration <= 20*60 {
+		return false
+	}
+	seen := false
+	for _, f := range files {
+		end, ok := lastCueEnd(f)
+		if !ok {
+			continue
+		}
+		if end >= duration-10*60 {
+			return false
+		}
+		seen = true
+	}
+	return seen
+}
+
+// lastCueEnd returns the end time of the last cue in a WebVTT file.
+func lastCueEnd(path string) (float64, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	const tail = 16 << 10
+	if st, err := f.Stat(); err == nil && st.Size() > tail {
+		if _, err := f.Seek(-tail, io.SeekEnd); err != nil {
+			return 0, false
+		}
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return 0, false
+	}
+	at := strings.LastIndex(string(data), "-->")
+	if at < 0 {
+		return 0, false
+	}
+	fields := strings.Fields(string(data[at+3:]))
+	if len(fields) == 0 {
+		return 0, false
+	}
+	return vttTime(fields[0])
+}
+
+// vttTime parses a WebVTT timestamp: [hh:]mm:ss.ttt.
+func vttTime(s string) (float64, bool) {
+	parts := strings.Split(s, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0, false
+	}
+	secs := 0.0
+	for i, p := range parts {
+		n, err := strconv.ParseFloat(p, 64)
+		if err != nil || n < 0 {
+			return 0, false
+		}
+		if i < len(parts)-1 {
+			secs = (secs + n) * 60
+		} else {
+			secs += n
+		}
+	}
+	return secs, true
+}
+
+// dropCutShort deletes an item's whole subtitle files when they look cut
+// short (see cutShort), so that they are extracted again, and says whether
+// it did.
+func (l *Library) dropCutShort(id int64, info media.Info) bool {
+	var files []string
+	for _, s := range textTracks(info) {
+		files = append(files, l.subtitleFile(id, "e"+strconv.Itoa(s.Index)))
+	}
+	if !cutShort(files, info.Duration) {
+		return false
+	}
+	l.log.Warn("extracted subtitles end early; extracting them again", "item", id)
+	for _, f := range files {
+		os.Remove(f)
+	}
+	if err := l.store.SetSubtitlesExtracted(id, 0); err != nil {
+		l.log.Warn("could not record dropped subtitles", "item", id, "error", mapErr(err))
+	}
+	return true
+}
+
+// StopSubtitles stops every extraction run and refuses new ones. The server
+// calls it before it closes its connections: closing a run's stream first
+// would end the run as if the file had ended.
+func (l *Library) StopSubtitles() {
+	l.mu.Lock()
+	l.liveOff = true
+	var runs []*liveRun
+	for _, r := range l.live {
+		runs = append(runs, r)
+	}
+	l.mu.Unlock()
+	for _, r := range runs {
+		r.stop()
+		<-r.done
 	}
 }
 
@@ -109,6 +236,10 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	}
 
 	l.mu.Lock()
+	if l.liveOff {
+		l.mu.Unlock()
+		return SubtitleText{}, fmt.Errorf("%w: the server is shutting down", ErrUnavailable)
+	}
 	r := l.live[it.ID]
 	if r == nil || !r.covers(at) {
 		if r != nil {
@@ -170,7 +301,7 @@ func (l *Library) startLive(it store.Item, info media.Info, url string, from flo
 		}
 		return nil, err
 	}
-	r := &liveRun{id: id, x: x, outs: outs, ctx: ctx, stop: cancel, done: make(chan struct{})}
+	r := &liveRun{id: id, x: x, outs: outs, ctx: ctx, stop: cancel, done: make(chan struct{}), duration: info.Duration}
 	l.live[it.ID] = r
 	l.wg.Add(1)
 	go l.watchLive(it.ID, r)
@@ -190,12 +321,18 @@ func (l *Library) watchLive(item int64, r *liveRun) {
 		select {
 		case <-exited:
 			exited = nil
+			// Only a run from the start that read to the end, and was not
+			// stopped, has everything: anything else must not be kept, or
+			// it would be served as whole for good.
 			switch err := r.x.Err(); {
-			case err == nil && r.x.From == 0:
+			case r.ctx.Err() != nil || l.ctx.Err() != nil:
+			case err != nil:
+				l.log.Warn("subtitle extraction failed", "item", item, "error", err)
+			case !wholeEnough(r.x.Reached(), r.duration):
+				l.log.Warn("subtitle extraction ended early", "item", item, "reached", r.x.Reached(), "duration", r.duration)
+			case r.x.From == 0:
 				l.keepLive(item, r)
 				r.stop()
-			case err != nil && r.ctx.Err() == nil:
-				l.log.Warn("subtitle extraction failed", "item", item, "error", err)
 			}
 		case <-tick.C:
 			l.mu.Lock()

@@ -233,7 +233,7 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string, c Cursor
 			if s.Kind != media.Text {
 				return SubtitleText{}, fmt.Errorf("%w: image-based subtitles (%s) cannot be shown as text", ErrUnsupported, s.Codec)
 			}
-			if _, err := os.Stat(file); err == nil {
+			if _, err := os.Stat(file); err == nil && !l.dropCutShort(id, info.Info) {
 				return SubtitleText{File: file}, nil
 			}
 			it, err := l.store.Item(id)

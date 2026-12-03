@@ -82,7 +82,9 @@ func (t *Tools) Extract(ctx context.Context, url string, from float64, clock int
 		streams = append(streams, s)
 	}
 	sort.Ints(streams)
-	args := []string{"-nostdin", "-nostats", "-loglevel", "error",
+	// -xerror: a stream that ends early (the server shutting down, a read
+	// error) must fail the run, not pass for the end of the file.
+	args := []string{"-nostdin", "-nostats", "-loglevel", "error", "-xerror",
 		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats}
 	at := strconv.FormatFloat(from, 'f', 3, 64)
 	if from > 0 {

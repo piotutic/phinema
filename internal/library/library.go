@@ -103,6 +103,7 @@ type Library struct {
 	probeFailed map[int64]probeFail // recent failed probes, per item
 	noPreview   map[previewKey]int64
 	live        map[int64]*liveRun // embedded subtitle extractions, per item
+	liveOff     bool               // StopSubtitles was called
 }
 
 // Item is a library item with its live download state.

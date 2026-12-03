@@ -23,7 +23,7 @@ import (
 // liveVideo writes a Matroska video of n seconds with a keyframe every
 // second and two subtitle tracks with a line every second: "Line 0",
 // "Line 1"… in stream 1 and "Ligne 0"… in stream 2.
-func liveVideo(t *testing.T, ffmpeg string, n int) string {
+func liveVideo(t *testing.T, ffmpeg string, n, rate int) string {
 	t.Helper()
 	dir := t.TempDir()
 	srt := func(name, word string) string {
@@ -40,8 +40,8 @@ func liveVideo(t *testing.T, ffmpeg string, n int) string {
 	en, fr := srt("en.srt", "Line"), srt("fr.srt", "Ligne")
 	video := filepath.Join(dir, "Big.Buck.Bunny.2008.mkv")
 	out, err := exec.Command(ffmpeg, "-loglevel", "error",
-		"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=duration=%d:size=160x90:rate=5", n), "-i", en, "-i", fr,
-		"-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-g", "5", "-pix_fmt", "yuv420p", "-c:s", "srt",
+		"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=duration=%d:size=160x90:rate=%d", n, rate), "-i", en, "-i", fr,
+		"-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-g", strconv.Itoa(rate), "-pix_fmt", "yuv420p", "-c:s", "srt",
 		"-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=fre", "-y", video).CombinedOutput()
 	if err != nil {
 		t.Skipf("ffmpeg could not make a test video: %v: %s", err, out)
@@ -154,7 +154,7 @@ func (l *Library) liveRunOf(id int64) *liveRun {
 // leaves the whole tracks, which are then served without a run.
 func TestLiveSubtitlesWhole(t *testing.T) {
 	ffmpeg, _ := exec.LookPath("ffmpeg")
-	s, it := liveStack(t, liveVideo(t, ffmpeg, 20), 0, 0)
+	s, it := liveStack(t, liveVideo(t, ffmpeg, 20, 5), 0, 0)
 
 	var wg sync.WaitGroup
 	runs := make([]string, 6)
@@ -214,7 +214,7 @@ func TestLiveSubtitlesWhole(t *testing.T) {
 // deleting the item stops its run.
 func TestLiveSubtitlesFollowThePlayer(t *testing.T) {
 	ffmpeg, _ := exec.LookPath("ffmpeg")
-	video := liveVideo(t, ffmpeg, 300)
+	video := liveVideo(t, ffmpeg, 300, 5)
 	st, err := os.Stat(video)
 	if err != nil {
 		t.Fatal(err)
