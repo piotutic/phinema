@@ -1,31 +1,42 @@
-import { memo, useEffect, useMemo, useState } from "react";
-import { api, errorText, type Item, type Pending, type Title, type Transfer, type TransferState } from "../api";
-import { Art } from "../components/Art";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, errorText, type Pending, type Transfer } from "../api";
 import { Icon } from "../components/Icons";
 import { ErrorState } from "../components/States";
-import { episodeCode } from "../derive";
-import { formatRate, formatSize, peersText, percent, plural, timeAgo } from "../format";
+import { formatSize, peersText, percent, plural, timeAgo } from "../format";
 import { dropTorrent, refreshLibrary, useLibrary } from "../library";
-import { href } from "../router";
 import { useStatus } from "../status";
 import { toast } from "../toast";
 import { openAdd } from "../ui";
+import { Meter, TorrentRow } from "./activity/TorrentRow";
+import { torrentSections, type Section } from "./activity/torrents";
 
-/** What the server is doing: torrents fetching details, files loading, the cache. */
+const sectionList: [Exclude<Section, "empty">, string][] = [
+  ["active", "Active"],
+  ["partial", "Partly on disk"],
+  ["done", "On disk"],
+];
+
+/** What the server is doing: torrents fetching details, transferring, the cache. */
 export function ActivityPage() {
   const { library, error } = useLibrary();
   const status = useStatus();
   const titles = useMemo(() => new Map((library?.titles ?? []).map((t) => [t.id, t])), [library]);
   const transfers = useTransfers();
+  const sections = useMemo(() => torrentSections(library?.items ?? [], titles, transfers), [library, titles, transfers]);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = useCallback((infoHash: string) => {
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(infoHash)) next.add(infoHash);
+      return next;
+    });
+  }, []);
 
   if (!library) return error ? <ErrorState message={error} /> : <div className="page" aria-busy="true" />;
 
-  const loading = library.items
-    .filter((i) => i.cached < i.size)
-    .sort((a, b) => b.peers - a.peers || b.cached / b.size - a.cached / a.size);
-  const cached = library.items.filter((i) => i.size > 0 && i.cached >= i.size).sort((a, b) => b.addedAt - a.addedAt);
   const pending = [...library.pending].sort((a, b) => b.addedAt - a.addedAt);
-  const idle = pending.length === 0 && loading.length === 0;
+  const idle = pending.length === 0 && sections.active.length === 0;
+  const empty = sections.empty.length;
 
   return (
     <div className="page page-narrow">
@@ -57,7 +68,7 @@ export function ActivityPage() {
         </div>
       )}
 
-      {idle && <p className="empty-note">Nothing is downloading. Everything you have is listed below.</p>}
+      {idle && <p className="empty-note">Nothing is downloading or sharing right now.</p>}
 
       {pending.length > 0 && (
         <section className="activity-section" aria-labelledby="act-pending">
@@ -72,46 +83,22 @@ export function ActivityPage() {
         </section>
       )}
 
-      {loading.length > 0 && (
-        <section className="activity-section" aria-labelledby="act-loading">
-          <h2 id="act-loading" className="section-title">
-            Loading
-          </h2>
-          <ul className="activity-list" role="list">
-            {loading.map((i) => (
-              <ItemRow key={i.id} item={i} title={i.titleId == null ? undefined : titles.get(i.titleId)} transfer={transfers.get(i.id)} />
-            ))}
-          </ul>
-        </section>
+      {sectionList.map(([key, heading]) =>
+        sections[key].length > 0 ? (
+          <section key={key} className="activity-section" aria-labelledby={`act-${key}`}>
+            <h2 id={`act-${key}`} className="section-title">
+              {heading} <span className="section-count">{sections[key].length}</span>
+            </h2>
+            <ul className="activity-list" role="list">
+              {sections[key].map((t) => (
+                <TorrentRow key={t.infoHash} torrent={t} open={open.has(t.infoHash)} onToggle={toggle} />
+              ))}
+            </ul>
+          </section>
+        ) : null,
       )}
 
-      {cached.length > 0 && (
-        <section className="activity-section" aria-labelledby="act-cached">
-          <h2 id="act-cached" className="section-title">
-            On disk
-          </h2>
-          <ul className="activity-list" role="list">
-            {cached.map((i) => (
-              <ItemRow key={i.id} item={i} title={i.titleId == null ? undefined : titles.get(i.titleId)} transfer={transfers.get(i.id)} />
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function Meter({ value, label, over }: { value: number; label: string; over?: boolean }) {
-  return (
-    <div
-      className={over ? "meter over" : "meter"}
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={value}
-    >
-      <span style={{ width: `${value}%` }} />
+      {empty > 0 && <p className="activity-note">{plural(empty, "torrent")} with nothing downloaded yet</p>}
     </div>
   );
 }
@@ -150,9 +137,9 @@ function PendingRow({ pending }: { pending: Pending }) {
 
 const ACTIVITY_MS = 2000;
 
-/** GET /api/activity every two seconds while the page is open, by item id. */
-function useTransfers(): Map<number, Transfer> {
-  const [byItem, setByItem] = useState(() => new Map<number, Transfer>());
+/** GET /api/activity every two seconds while the page is open and visible, by info hash. */
+function useTransfers(): Map<string, Transfer> {
+  const [byHash, setByHash] = useState(() => new Map<string, Transfer>());
   useEffect(() => {
     let timer = 0;
     let stopped = false;
@@ -160,7 +147,7 @@ function useTransfers(): Map<number, Transfer> {
       if (!document.hidden) {
         try {
           const { torrents } = await api.activity();
-          if (!stopped) setByItem(new Map(torrents.flatMap((t) => t.itemIds.map((id) => [id, t] as const))));
+          if (!stopped) setByHash(new Map(torrents.map((t) => [t.infoHash, t])));
         } catch {
           // The library poll already says when the server cannot be reached.
         }
@@ -173,66 +160,5 @@ function useTransfers(): Map<number, Transfer> {
       window.clearTimeout(timer);
     };
   }, []);
-  return byItem;
+  return byHash;
 }
-
-const stateLabels: Record<TransferState, string> = {
-  metadata: "Fetching details",
-  downloading: "Downloading",
-  seeding: "Sharing",
-  idle: "Idle",
-};
-
-/** One file, with its torrent's live state when the torrent is loaded. */
-const ItemRow = memo(function ItemRow({ item, title, transfer }: { item: Item; title: Title | undefined; transfer: Transfer | undefined }) {
-  const pct = percent(item.cached, item.size);
-  const done = item.cached >= item.size;
-  const name = title?.title ?? item.title;
-  const code = episodeCode(item);
-  return (
-    <li>
-      <a
-        className="activity-row"
-        href={item.titleId == null ? href.play(item.id) : href.title(item.titleId)}
-        data-nav-id={`activity:${item.id}`}
-      >
-        <span className="activity-thumb">
-          <Art
-            sources={[
-              { url: item.thumbUrl, kind: "poster" },
-              { url: title?.backdropUrl, kind: "poster" },
-            ]}
-            name={name}
-            label={false}
-          />
-        </span>
-        <div className="activity-text">
-          <b>
-            {name}
-            {code && <span className="muted"> · {code}</span>}
-          </b>
-          {!done && <Meter value={pct} label={`${name} loaded`} />}
-          <span className="activity-meta">
-            {done ? formatSize(item.size) : `${pct}% · ${formatSize(item.cached)} of ${formatSize(item.size)}`}
-            {item.pinned && " · Kept"}
-          </span>
-        </div>
-        <span className="activity-stats">
-          {transfer && (
-            <span className={transfer.state === "idle" ? "muted" : undefined}>
-              {transfer.streaming ? "Streaming" : stateLabels[transfer.state]}
-            </span>
-          )}
-          {transfer && transfer.downloadRate > 0 && <span aria-label={`Download ${formatRate(transfer.downloadRate)}`}>↓ {formatRate(transfer.downloadRate)}</span>}
-          {transfer && transfer.uploadRate > 0 && <span aria-label={`Upload ${formatRate(transfer.uploadRate)}`}>↑ {formatRate(transfer.uploadRate)}</span>}
-          {(transfer?.peers ?? item.peers) > 0 && (
-            <span>
-              <i className="dot" aria-hidden="true" />
-              {peersText(transfer?.peers ?? item.peers)}
-            </span>
-          )}
-        </span>
-      </a>
-    </li>
-  );
-});

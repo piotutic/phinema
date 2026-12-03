@@ -1,0 +1,131 @@
+import type { Item, TransferState } from "../../api";
+import { Art } from "../../components/Art";
+import { Icon } from "../../components/Icons";
+import { episodeCode } from "../../derive";
+import { formatRate, formatSize, peersText, percent, plural } from "../../format";
+import { href } from "../../router";
+import type { Torrent } from "./torrents";
+
+/** A span, so it can sit inside a button. */
+export function Meter({ value, label, over }: { value: number; label: string; over?: boolean }) {
+  return (
+    <span
+      className={over ? "meter over" : "meter"}
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={value}
+    >
+      <span style={{ width: `${value}%` }} />
+    </span>
+  );
+}
+
+const stateLabels: Record<TransferState, string> = {
+  metadata: "Fetching details",
+  downloading: "Downloading",
+  seeding: "Sharing",
+  idle: "Idle",
+};
+
+function bytesText(cached: number, size: number): string {
+  return cached >= size ? formatSize(size) : `${percent(cached, size)}% · ${formatSize(cached)} of ${formatSize(size)}`;
+}
+
+/** One torrent; its files are listed (and rendered) only while it is open. */
+export function TorrentRow({ torrent, open, onToggle }: { torrent: Torrent; open: boolean; onToggle: (infoHash: string) => void }) {
+  const { infoHash, name, items, title, size, cached, transfer, peers } = torrent;
+  const first = items[0];
+  const done = size > 0 && cached >= size;
+  const filesId = `activity-files-${infoHash}`;
+  const state = transfer?.streaming ? "Streaming" : stateLabels[transfer?.state ?? "idle"];
+  // A complete torrent that is not loaded has nothing to report: its section says it all.
+  const quiet = done && !transfer;
+  return (
+    <li className="torrent">
+      <button
+        type="button"
+        className="activity-row torrent-row"
+        aria-expanded={open}
+        aria-controls={open ? filesId : undefined}
+        onClick={() => onToggle(infoHash)}
+        data-nav-id={`activity:${infoHash}`}
+      >
+        <span className="activity-thumb">
+          <Art
+            sources={[
+              { url: first?.thumbUrl, kind: "poster" },
+              { url: title?.backdropUrl, kind: "poster" },
+            ]}
+            name={name}
+            label={false}
+          />
+        </span>
+        <span className="activity-text">
+          <b>{name}</b>
+          {!done && <Meter value={percent(cached, size)} label={`${name} on disk`} />}
+          <span className="activity-meta">
+            {plural(items.length, "file")} · {bytesText(cached, size)}
+            {torrent.pinned && " · Kept"}
+          </span>
+        </span>
+        {!quiet && (
+          <span className="activity-stats">
+            <span className={torrent.section === "active" ? undefined : "muted"}>{state}</span>
+            {transfer && transfer.downloadRate > 0 && (
+              <span aria-label={`Download ${formatRate(transfer.downloadRate)}`}>↓ {formatRate(transfer.downloadRate)}</span>
+            )}
+            {transfer && transfer.uploadRate > 0 && (
+              <span aria-label={`Upload ${formatRate(transfer.uploadRate)}`}>↑ {formatRate(transfer.uploadRate)}</span>
+            )}
+            {(transfer || peers > 0) && (
+              <span>
+                <i className={peers > 0 ? "dot" : "dot off"} aria-hidden="true" />
+                {peersText(peers)}
+              </span>
+            )}
+          </span>
+        )}
+        <Icon name="down" className="torrent-chevron" />
+      </button>
+      {open && (
+        <ul id={filesId} className="torrent-files" role="list" aria-label={`Files of ${name}`}>
+          {items.map((i) => (
+            <FileRow key={i.id} item={i} mixed={!title} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** A file of an open torrent, linking where the title or player is. */
+function FileRow({ item, mixed }: { item: Item; mixed: boolean }) {
+  const code = episodeCode(item);
+  const file = item.path.split("/").pop() ?? item.path;
+  // Within one title the episode code (or file name) is what tells files apart.
+  const label = mixed ? (code ? `${item.title} · ${code}` : item.title) : code || file;
+  const done = item.cached >= item.size;
+  return (
+    <li>
+      <a
+        className="file-row"
+        href={item.titleId == null ? href.play(item.id) : href.title(item.titleId)}
+        data-nav-id={`activity:${item.id}`}
+      >
+        <span className="file-text">
+          <b>{label}</b>
+          {label !== file && <span className="file-name">{file}</span>}
+        </span>
+        <span className="file-progress">
+          {!done && <Meter value={percent(item.cached, item.size)} label={`${label} on disk`} />}
+          <span className="activity-meta">
+            {bytesText(item.cached, item.size)}
+            {item.pinned && " · Kept"}
+          </span>
+        </span>
+      </a>
+    </li>
+  );
+}
