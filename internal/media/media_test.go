@@ -11,8 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/piotutic/phinema/internal/engine"
 )
 
 func parseFixture(t *testing.T, name, fileName string) Info {
@@ -158,11 +156,11 @@ func TestLanguage(t *testing.T) {
 	}
 }
 
-func files(paths ...string) []engine.File {
-	var out []engine.File
+func files(paths ...string) []File {
+	var out []File
 	for i, p := range paths {
 		ext := strings.ToLower(filepath.Ext(p))
-		out = append(out, engine.File{Index: i, Path: p, Video: ext == ".mkv" || ext == ".mp4"})
+		out = append(out, File{Index: i, Path: p, Video: ext == ".mkv" || ext == ".mp4"})
 	}
 	return out
 }

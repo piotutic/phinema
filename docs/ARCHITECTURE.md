@@ -72,8 +72,7 @@ an architecture decision: say why in the commit.
 
 | Package | May import |
 |---|---|
-| `settings`, `store`, `engine` | nothing internal |
-| `media` | `engine` (until B1) |
+| `settings`, `store`, `engine`, `media` | nothing internal |
 | `metadata` | `settings`, `store` |
 | `convert` | `media`, `settings` |
 | `library` | `engine`, `media`, `metadata`, `settings`, `store` |
@@ -185,9 +184,6 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B1. media stops importing engine.** `media.Sidecars` takes
-  `[]engine.File`, its only use of `engine`. Give it a media-owned file list,
-  converted in `library.Media`.
 - **B2. One ffmpeg owner.** `library.makeThumb` runs ffmpeg through `os/exec`
   with its own arguments beside `media.Tools.Frame`. And `library.New` and
   `cmd/phinema` each build a `media.Tools`, so the process limits are per

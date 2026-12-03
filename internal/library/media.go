@@ -87,7 +87,11 @@ func (l *Library) Media(ctx context.Context, id int64) (MediaInfo, error) {
 	if err != nil {
 		return MediaInfo{}, err
 	}
-	out := MediaInfo{Info: info, Direct: media.DirectPlay(info), Sidecars: media.Sidecars(it.Path, files)}
+	list := make([]media.File, len(files))
+	for i, f := range files {
+		list[i] = media.File{Index: f.Index, Path: f.Path, Video: f.Video}
+	}
+	out := MediaInfo{Info: info, Direct: media.DirectPlay(info), Sidecars: media.Sidecars(it.Path, list)}
 	if len(textTracks(info)) > 0 {
 		out.Extraction = l.extractionState(it, m, info.Duration)
 	}
