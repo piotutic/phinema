@@ -615,6 +615,9 @@ html:has(.player) body {
 .player-empty .player-top .round-btn {
   background: rgba(255, 255, 255, 0.12);
 }
+.player-empty .player-top .round-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
 .player-empty .player-top .round-btn:focus-visible {
   background: var(--focus);
 }

@@ -16,6 +16,7 @@ export function PlayerPage({ id }: { id: number }) {
   const [attempt, setAttempt] = useState(0);
   const home = useRef<HTMLAnchorElement>(null);
   const retry = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,11 +40,17 @@ export function PlayerPage({ id }: { id: number }) {
     if (error && el) focusElement(el);
   }, [error]);
 
+  // The retry button goes away while it loads again; Back holds focus meanwhile.
+  const tryAgain = () => {
+    if (back.current) focusElement(back.current);
+    setAttempt((n) => n + 1);
+  };
+
   if (item) return <Player item={item} />;
   return (
     <div className="player player-empty">
       <header className="player-top">
-        <button type="button" className="round-btn" aria-label="Back" onClick={goBack} data-autofocus={!error || undefined}>
+        <button ref={back} type="button" className="round-btn" aria-label="Back" onClick={goBack} data-autofocus={!error || undefined}>
           <Icon name="back" />
         </button>
       </header>
@@ -65,7 +72,7 @@ export function PlayerPage({ id }: { id: number }) {
           <h2>Can’t open this file</h2>
           <p>{error.text}</p>
           <div className="actions">
-            <button ref={retry} type="button" className="btn primary" onClick={() => setAttempt((n) => n + 1)} data-autofocus>
+            <button ref={retry} type="button" className="btn primary" onClick={tryAgain} data-autofocus>
               <Icon name="refresh" />
               Try again
             </button>
