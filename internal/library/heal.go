@@ -2,6 +2,7 @@ package library
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/piotutic/phinema/internal/metadata"
@@ -49,7 +50,7 @@ func (l *Library) heal() (int, error) {
 	// Without a copy of the library as it was, nothing is changed: the old
 	// readings still work, and the next start tries again.
 	if due > 0 {
-		file, err := ensureBackup(l.store)
+		file, err := ensureBackup(l.store, "pre-reparse-"+strconv.Itoa(ParserVersion))
 		if err != nil {
 			l.log.Warn("file names not read again: the database could not be backed up first", "error", err)
 			l.setNotice(backupNotice)

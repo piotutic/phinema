@@ -588,7 +588,7 @@ func TestHealReparsesStoredItems(t *testing.T) {
 	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, "My Sintel", nil); err != nil {
 		t.Fatal(err)
 	}
-	backup := filepath.Join(root, "db", "phinema.db.pre-v3.bak")
+	backup := filepath.Join(root, "db", "phinema.db.pre-reparse-1.bak")
 	if _, err := os.Stat(backup); !os.IsNotExist(err) {
 		t.Fatalf("backup of an empty library: %v", err)
 	}
@@ -674,7 +674,7 @@ func TestHealWaitsForABackup(t *testing.T) {
 	}
 	s.close()
 
-	ensureBackup = func(*store.Store) (string, error) { return "", errors.New("disk full") }
+	ensureBackup = func(*store.Store, string) (string, error) { return "", errors.New("disk full") }
 	t.Cleanup(func() { ensureBackup = (*store.Store).EnsureBackup })
 	s = open(t, root)
 	if it := must(s.store.Items())[0]; it.Kind != "movie" {

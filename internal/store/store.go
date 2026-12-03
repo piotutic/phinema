@@ -125,12 +125,12 @@ CREATE TABLE media (
 ALTER TABLE torrents ADD COLUMN parsed_with INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE items ADD COLUMN user_set INTEGER NOT NULL DEFAULT 0;`,
 	// 6: facts about the database itself, such as where its backup is.
-	`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+	`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
 }
 
 // migrate applies the steps a database has not had yet, each in its own
-// transaction. A database with items is first copied next to path as it is
-// (see writeBackup), so the release it came from can still open the copy.
+// transaction. A database with items is first copied next to path as it is,
+// so the release it came from can still open the copy (see writeBackup).
 func migrate(db *sql.DB, path string) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
@@ -146,7 +146,7 @@ func migrate(db *sql.DB, path string) error {
 			return err
 		}
 		if items {
-			if backup, err = writeBackup(db, path, version); err != nil {
+			if backup, err = writeBackup(db, path, fmt.Sprintf("pre-v%d", version)); err != nil {
 				return fmt.Errorf("back up before upgrading: %w", err)
 			}
 		}
@@ -156,7 +156,7 @@ func migrate(db *sql.DB, path string) error {
 		if err != nil {
 			return err
 		}
-		if err := applyStep(tx, i); err != nil {
+		if _, err := tx.Exec(migrations[i]); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("step %d: %w", i+1, err)
 		}
@@ -170,27 +170,7 @@ func migrate(db *sql.DB, path string) error {
 	}
 	if backup != "" {
 		// Recorded once the meta table exists, so that only it is trusted.
-		return recordBackup(db, backup, min(version, releasedSteps))
-	}
-	return nil
-}
-
-// applyStep runs migration step i. A step after the last release runs one
-// statement at a time and skips a column that is already there: a backup
-// stamped with the last release's version (see writeBackup) has them, and
-// must open here again once restored.
-func applyStep(tx *sql.Tx, i int) error {
-	if i < releasedSteps {
-		_, err := tx.Exec(migrations[i])
-		return err
-	}
-	for _, stmt := range strings.Split(migrations[i], ";") {
-		if strings.TrimSpace(stmt) == "" {
-			continue
-		}
-		if _, err := tx.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
-			return err
-		}
+		return recordBackup(db, path, backup)
 	}
 	return nil
 }
