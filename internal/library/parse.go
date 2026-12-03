@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/piotutic/phinema/internal/metadata"
 )
 
 // Parsed is what a file name tells us about a video.
@@ -14,6 +16,18 @@ type Parsed struct {
 	Kind    string // "movie" or "episode"
 	Season  *int
 	Episode *int
+
+	// compact is a season and episode written as one number between dashes
+	// ("Show - 101 - Pilot"), which a name alone does not settle: see
+	// ParseFiles.
+	compact *compactTag
+}
+
+// compactTag is what a file would be if its compact number is an episode.
+type compactTag struct {
+	title           string
+	year            *int
+	season, episode int
 }
 
 var (
@@ -26,7 +40,57 @@ var (
 	// A season tag without an episode, as found in folder names.
 	seasonTagRe = regexp.MustCompile(`(?i)\b(s\d{1,2}|season ?\d{1,2})\b`)
 	spaceRe     = regexp.MustCompile(`\s+`)
+	// A season and episode as one number, SEE or SSEE, set off by dashes:
+	// "Show - 101 - Pilot" or "Show - 1201".
+	compactRe = regexp.MustCompile(`^(.*?\S)\s+-\s+(\d{3,4})(?:\s+-\s.*)?\s*$`)
 )
+
+// ParseFiles parses the video files of one torrent together. A compact
+// episode number ("Show - 101 - Pilot") is only read as season 1, episode 1
+// when there is evidence for it, because a number between dashes may as well
+// be part of a film's name:
+//
+//   - another file of the torrent has a compact number of the same show and
+//     season, for a different episode;
+//   - another file of the torrent is a tagged episode (S02E01) of that show; or
+//   - knownShow says the library already has a show of that name.
+//
+// A number that looks like a year (19xx, 20xx) is never an episode, and
+// neither is episode 0 or season 0. knownShow may be nil.
+func ParseFiles(paths []string, torrentName string, knownShow func(name string) bool) []Parsed {
+	out := make([]Parsed, len(paths))
+	type seasonKey struct {
+		show   string
+		season int
+	}
+	episodes := map[seasonKey]map[int]bool{}
+	shows := map[string]bool{} // shows with tagged episodes in the torrent
+	for i, p := range paths {
+		out[i] = ParseName(p, torrentName)
+		if out[i].Kind == "episode" {
+			shows[metadata.Normalize(out[i].Title)] = true
+		}
+		if c := out[i].compact; c != nil {
+			k := seasonKey{metadata.Normalize(c.title), c.season}
+			if episodes[k] == nil {
+				episodes[k] = map[int]bool{}
+			}
+			episodes[k][c.episode] = true
+		}
+	}
+	for i := range out {
+		c := out[i].compact
+		if c == nil {
+			continue
+		}
+		key := metadata.Normalize(c.title)
+		if len(episodes[seasonKey{key, c.season}]) > 1 || shows[key] || (knownShow != nil && knownShow(c.title)) {
+			season, episode := c.season, c.episode
+			out[i] = Parsed{Title: c.title, Year: c.year, Kind: "episode", Season: &season, Episode: &episode}
+		}
+	}
+	return out
+}
 
 // ParseName guesses title, year and episode numbers from a file path. When
 // the file name carries no title (for example "S01E02.mkv"), the name of the
@@ -69,6 +133,8 @@ func parse(name string) Parsed {
 		p.Kind = "episode"
 		p.Season, p.Episode = atoi(season), atoi(episode)
 		cut = m[0]
+	} else {
+		p.compact = parseCompact(name)
 	}
 	// The last year in the name is the release year; an earlier one may be
 	// part of the title. A year at the very start is always title.
@@ -88,6 +154,26 @@ func parse(name string) Parsed {
 	}
 	p.Title = clean(name[:cut])
 	return p
+}
+
+// parseCompact reads a compact episode number, if the name has one that
+// could be an episode.
+func parseCompact(name string) *compactTag {
+	m := compactRe.FindStringSubmatch(name)
+	if m == nil || yearRe.MatchString(m[2]) {
+		return nil
+	}
+	split := len(m[2]) - 2
+	season, _ := strconv.Atoi(m[2][:split])
+	episode, _ := strconv.Atoi(m[2][split:])
+	if season == 0 || episode == 0 {
+		return nil
+	}
+	show := parse(m[1])
+	if show.Title == "" {
+		return nil
+	}
+	return &compactTag{title: show.Title, year: show.Year, season: season, episode: episode}
 }
 
 func clean(s string) string {

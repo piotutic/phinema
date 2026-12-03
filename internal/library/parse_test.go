@@ -38,6 +38,75 @@ func TestParseName(t *testing.T) {
 	}
 }
 
+func TestParseFiles(t *testing.T) {
+	type want struct {
+		title           string
+		kind            string
+		season, episode int // 0 = none
+	}
+	ep := func(title string, s, e int) want { return want{title, "episode", s, e} }
+	mv := func(title string) want { return want{title, "movie", 0, 0} }
+	cases := []struct {
+		name    string
+		paths   []string
+		torrent string
+		known   string // a show already in the library
+		want    []want
+	}{
+		{"compact numbers with siblings",
+			[]string{"s1/Pioneer One - 101 - Arrival.avi", "s1/Pioneer One - 102 - Quarantine.avi", "s4/Pioneer One - 422 - Day Off.mpg", "s4/Pioneer One - 423 - Night Off.mpg"},
+			"Pioneer One", "",
+			[]want{ep("Pioneer One", 1, 1), ep("Pioneer One", 1, 2), ep("Pioneer One", 4, 22), ep("Pioneer One", 4, 23)}},
+		{"compact numbers next to tagged episodes",
+			[]string{"s1/Pioneer One - 101 - Arrival.avi", "s1/Pioneer One - 102 - Quarantine.avi", "s2/Pioneer.One.S02E01.avi"},
+			"Pioneer One", "",
+			[]want{ep("Pioneer One", 1, 1), ep("Pioneer One", 1, 2), ep("Pioneer One", 2, 1)}},
+		{"one compact number next to tagged episodes",
+			[]string{"Pioneer One - 101 - Arrival.avi", "Pioneer.One.S02E01.avi"}, "", "",
+			[]want{ep("Pioneer One", 1, 1), ep("Pioneer One", 2, 1)}},
+		{"four-digit numbers",
+			[]string{"Pioneer One - 1201 - Return.mkv", "Pioneer One - 1202 - Signal.mkv"},
+			"Pioneer One", "",
+			[]want{ep("Pioneer One", 12, 1), ep("Pioneer One", 12, 2)}},
+		{"no episode name",
+			[]string{"Pioneer One - 301.mkv", "Pioneer One - 302.mkv"},
+			"Pioneer One", "",
+			[]want{ep("Pioneer One", 3, 1), ep("Pioneer One", 3, 2)}},
+		{"single file without siblings",
+			[]string{"Pioneer One - 101 - Arrival.avi"}, "", "",
+			[]want{mv("Pioneer One - 101 - Arrival")}},
+		{"single file of a known show",
+			[]string{"Pioneer One - 101 - Arrival.avi"}, "", "Pioneer One",
+			[]want{ep("Pioneer One", 1, 1)}},
+		{"resolutions are not episodes",
+			[]string{"Elephants Dream - 720 - Preview.mkv", "Elephants Dream - 1080 - Preview.mkv"}, "", "",
+			[]want{mv("Elephants Dream - 720 - Preview"), mv("Elephants Dream - 1080 - Preview")}},
+		{"years are not episodes",
+			[]string{"Sintel - 2010 - Teaser.mkv", "Sintel - 2011 - Trailer.mkv"}, "", "",
+			[]want{mv("Sintel"), mv("Sintel")}},
+		{"a number in a film title",
+			[]string{"Tears of Steel - 404 - Directors Cut.mkv", "Big Buck Bunny.mkv"}, "", "",
+			[]want{mv("Tears of Steel - 404 - Directors Cut"), mv("Big Buck Bunny")}},
+		{"numbers of different seasons are no evidence",
+			[]string{"Station - 101.mkv", "Station - 205.mkv"}, "", "",
+			[]want{mv("Station - 101"), mv("Station - 205")}},
+		{"episode zero is not an episode",
+			[]string{"Pioneer One - 100.mkv", "Pioneer One - 101.mkv"}, "", "",
+			[]want{mv("Pioneer One - 100"), mv("Pioneer One - 101")}},
+	}
+	for _, c := range cases {
+		known := func(name string) bool { return name == c.known }
+		got := ParseFiles(c.paths, c.torrent, known)
+		for i, w := range c.want {
+			g := got[i]
+			if g.Title != w.title || g.Kind != w.kind || deref(g.Season) != w.season || deref(g.Episode) != w.episode {
+				t.Errorf("%s: %q = {%q %s S%dE%d}, want %+v", c.name, c.paths[i],
+					g.Title, g.Kind, deref(g.Season), deref(g.Episode), w)
+			}
+		}
+	}
+}
+
 func deref(p *int) int {
 	if p == nil {
 		return 0

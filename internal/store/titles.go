@@ -201,6 +201,13 @@ func ensureTitle(q querier, kind, key, name string, year *int, now int64) (int64
 	return id, err
 }
 
+// HasTitle reports whether a title of a kind with the name key exists.
+func (s *Store) HasTitle(kind, key string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM titles WHERE kind = ? AND name_key = ?)`, kind, key).Scan(&ok)
+	return ok, err
+}
+
 // pruneTitles deletes the titles that have no items and returns their ids.
 func pruneTitles(q querier) ([]int64, error) {
 	rows, err := q.Query(`

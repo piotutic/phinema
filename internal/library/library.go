@@ -301,23 +301,30 @@ func (l *Library) adopt(meta engine.Meta) error {
 	if err := l.store.SetTorrentMeta(meta.InfoHash, meta.Name, meta.TorrentFile); err != nil {
 		return err
 	}
-	if err := l.store.AddItems(itemsFor(meta, now()), metadata.Normalize); err != nil {
+	if err := l.store.AddItems(itemsFor(meta, now(), l.knownShow), metadata.Normalize); err != nil {
 		return err
 	}
 	l.meta.Wake()
 	return nil
 }
 
+// knownShow reports whether the library has a show of the given name.
+func (l *Library) knownShow(name string) bool {
+	ok, err := l.store.HasTitle(store.Show, metadata.Normalize(name))
+	return err == nil && ok
+}
+
 // itemsFor picks the files of a torrent that belong in the library: videos,
-// minus small "sample" clips that sit next to a full-length file.
-func itemsFor(meta engine.Meta, addedAt int64) []store.Item {
+// minus small "sample" clips that sit next to a full-length file. The files
+// are parsed together (see ParseFiles).
+func itemsFor(meta engine.Meta, addedAt int64, knownShow func(string) bool) []store.Item {
 	var largest int64
 	for _, f := range meta.Files {
 		if f.Video && f.Size > largest {
 			largest = f.Size
 		}
 	}
-	var items []store.Item
+	var files []engine.File
 	for _, f := range meta.Files {
 		if !f.Video {
 			continue
@@ -325,7 +332,16 @@ func itemsFor(meta engine.Meta, addedAt int64) []store.Item {
 		if strings.Contains(strings.ToLower(f.Path), "sample") && f.Size < largest/4 {
 			continue
 		}
-		p := ParseName(f.Path, meta.Name)
+		files = append(files, f)
+	}
+	paths := make([]string, len(files))
+	for i, f := range files {
+		paths[i] = f.Path
+	}
+	parsed := ParseFiles(paths, meta.Name, knownShow)
+	items := make([]store.Item, 0, len(files))
+	for i, f := range files {
+		p := parsed[i]
 		items = append(items, store.Item{
 			InfoHash: meta.InfoHash, FileIndex: f.Index, Path: f.Path, Size: f.Size,
 			Title: p.Title, Year: p.Year, Kind: p.Kind, Season: p.Season, Episode: p.Episode,
