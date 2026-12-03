@@ -375,9 +375,10 @@ func (s *Store) SetParsed(infoHash string, version int) error {
 // Reparse stores what a new reading of a torrent's file names found: each
 // changed item gets its new name, year, kind and episode, and moves to the
 // title for them (see ensureTitle), keeping its id, progress and pin. Titles
-// left without items are deleted and their ids returned. The torrent is
-// marked as read by the given parser version.
-func (s *Store) Reparse(infoHash string, changed []Item, version int, nameKey func(string) string, now int64) (gone []int64, err error) {
+// left without items are deleted and their ids returned. Each renumbered
+// item only gets its new season and episodes, and stays in its title. The
+// torrent is marked as read by the given parser version.
+func (s *Store) Reparse(infoHash string, changed, renumbered []Item, version int, nameKey func(string) string, now int64) (gone []int64, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -392,6 +393,13 @@ func (s *Store) Reparse(infoHash string, changed []Item, version int, nameKey fu
 			UPDATE items SET title = ?, year = ?, kind = ?, season = ?, episode = ?, episode_end = ?, title_id = ?
 			WHERE id = ? AND infohash = ?`,
 			it.Title, it.Year, it.Kind, it.Season, it.Episode, it.EpisodeEnd, titleID, it.ID, infoHash)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, it := range renumbered {
+		_, err := tx.Exec(`UPDATE items SET season = ?, episode = ?, episode_end = ? WHERE id = ? AND infohash = ?`,
+			it.Season, it.Episode, it.EpisodeEnd, it.ID, infoHash)
 		if err != nil {
 			return nil, err
 		}

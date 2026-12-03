@@ -288,7 +288,7 @@ func TestReparse(t *testing.T) {
 	}
 
 	moved.Title, moved.Kind, moved.Season, moved.Episode, moved.EpisodeEnd = "Pioneer One", "episode", ip(1), ip(1), ip(2)
-	gone, err := s.Reparse("b", []Item{moved}, 3, nameKey, 5)
+	gone, err := s.Reparse("b", []Item{moved}, nil, 3, nameKey, 5)
 	if err != nil {
 		t.Fatal(err)
 	}

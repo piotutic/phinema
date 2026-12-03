@@ -17,7 +17,7 @@ const ParserVersion = 1
 // and moves the items whose reading changed to the titles they now belong
 // to. Titles left without items are deleted. Items keep their ids, so their
 // progress, pins, thumbnails and media stay theirs. What the user decided is
-// kept (see userSet). It returns how many items changed.
+// kept (see userSet and renumbered). It returns how many items changed.
 func (l *Library) heal() (int, error) {
 	torrents, err := l.store.Torrents()
 	if err != nil {
@@ -52,32 +52,39 @@ func (l *Library) heal() (int, error) {
 			paths[i] = it.Path
 		}
 		parsed := ParseFiles(paths, t.Name, l.knownShow)
-		var update []store.Item
+		var update, renumber []store.Item
 		for i, it := range its {
 			p := parsed[i]
-			if userSet(it, byID[it.TitleID], t.Name) || sameReading(it, p) {
+			if sameReading(it, p) {
 				continue
 			}
-			it.Title, it.Year, it.Kind = p.Title, p.Year, p.Kind
-			it.Season, it.Episode, it.EpisodeEnd = p.Season, p.Episode, p.EpisodeEnd
-			update = append(update, it)
+			if !userSet(it, byID[it.TitleID], t.Name) {
+				it.Title, it.Year, it.Kind = p.Title, p.Year, p.Kind
+				it.Season, it.Episode, it.EpisodeEnd = p.Season, p.Episode, p.EpisodeEnd
+				update = append(update, it)
+				continue
+			}
+			if n, ok := renumbered(it, p); ok {
+				renumber = append(renumber, n)
+			}
 		}
-		gone, err := l.store.Reparse(t.InfoHash, update, ParserVersion, metadata.Normalize, now())
+		gone, err := l.store.Reparse(t.InfoHash, update, renumber, ParserVersion, metadata.Normalize, now())
 		if err != nil {
 			return changed, err
 		}
 		l.meta.Forget(gone...)
-		changed += len(update)
+		changed += len(update) + len(renumber)
 	}
 	return changed, nil
 }
 
 // userSet reports whether the user decided what an item is, so that a new
-// reading of its file name must leave it alone: they named it or chose its
-// episode, matched its title by hand, or renamed its title. An item named
-// before that was recorded is recognised by a name that is not in its path.
+// reading of its file name must not move it to another title: they named it
+// or chose its episode, matched its title by hand or unmatched it, or renamed
+// its title. An item named before that was recorded is recognised by a name
+// that is not in its path.
 func userSet(it store.Item, t store.Title, torrentName string) bool {
-	if it.UserSet || t.Match == store.MatchManual {
+	if it.UserSet || t.Match == store.MatchManual || t.Match == store.MatchOff {
 		return true
 	}
 	name := metadata.Normalize(it.Title)
@@ -87,9 +94,31 @@ func userSet(it store.Item, t store.Title, torrentName string) bool {
 	return !strings.Contains(metadata.Normalize(it.Path+" "+torrentName), name)
 }
 
+// renumbered returns an item the user decided with the episode numbers of a
+// new reading, when that reading is of the same kind and name, so the item
+// stays in its title. An episode the user placed keeps its season and
+// episode, and only takes the last episode of a reading that agrees on them.
+func renumbered(it store.Item, p Parsed) (store.Item, bool) {
+	if it.Kind != p.Kind || metadata.Normalize(it.Title) != metadata.Normalize(p.Title) {
+		return it, false
+	}
+	n := it
+	if it.UserSet {
+		if !eqInt(it.Season, p.Season) || !eqInt(it.Episode, p.Episode) {
+			return it, false
+		}
+		n.EpisodeEnd = p.EpisodeEnd
+	} else {
+		n.Season, n.Episode, n.EpisodeEnd = p.Season, p.Episode, p.EpisodeEnd
+	}
+	same := eqInt(n.Season, it.Season) && eqInt(n.Episode, it.Episode) && eqInt(n.EpisodeEnd, it.EpisodeEnd)
+	return n, !same
+}
+
+func eqInt(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
 // sameReading reports whether an item already holds what was parsed.
 func sameReading(it store.Item, p Parsed) bool {
-	eq := func(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
-	return it.Title == p.Title && it.Kind == p.Kind && eq(it.Year, p.Year) &&
-		eq(it.Season, p.Season) && eq(it.Episode, p.Episode) && eq(it.EpisodeEnd, p.EpisodeEnd)
+	return it.Title == p.Title && it.Kind == p.Kind && eqInt(it.Year, p.Year) &&
+		eqInt(it.Season, p.Season) && eqInt(it.Episode, p.Episode) && eqInt(it.EpisodeEnd, p.EpisodeEnd)
 }

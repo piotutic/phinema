@@ -635,6 +635,66 @@ func TestHealReparsesStoredItems(t *testing.T) {
 	}
 }
 
+// TestHealKeepsTitlesTheUserDecided checks that files of titles matched by
+// hand still get a new reading's episode numbers, without moving, and that
+// files of titles the user unmatched and episodes the user placed stay put.
+func TestHealKeepsTitlesTheUserDecided(t *testing.T) {
+	root := t.TempDir()
+	s := open(t, root)
+	db := s.store
+	for _, h := range []string{"ee", "ff"} {
+		if err := db.AddTorrent(store.Torrent{InfoHash: h, Name: "pack", AddedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// As the old parser read them: one episode, not a double one.
+	err := db.AddItems([]store.Item{
+		{InfoHash: "ee", FileIndex: 0, Path: "Pioneer.Two.S01E01-02.mkv", Size: 1, Title: "Pioneer Two", Kind: "episode", Season: ptr(1), Episode: ptr(1), AddedAt: 1},
+		{InfoHash: "ee", FileIndex: 1, Path: "Pioneer.Two.S01E03-04.mkv", Size: 1, Title: "Pioneer Two", Kind: "episode", Season: ptr(1), Episode: ptr(3), AddedAt: 1},
+		{InfoHash: "ff", FileIndex: 0, Path: "Pack/01 Elephants Dream.mkv", Size: 1, Title: "01 Elephants Dream", Kind: "movie", AddedAt: 1},
+		{InfoHash: "ff", FileIndex: 1, Path: "Pack/02 Elephants Dream Extras.mkv", Size: 1, Title: "02 Elephants Dream Extras", Kind: "movie", AddedAt: 1},
+	}, metadata.Normalize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int64{}
+	for _, it := range must(db.Items()) {
+		ids[it.Path] = it.ID
+	}
+	double, placed := ids["Pioneer.Two.S01E01-02.mkv"], ids["Pioneer.Two.S01E03-04.mkv"]
+	unmatched, extras := ids["Pack/01 Elephants Dream.mkv"], ids["Pack/02 Elephants Dream Extras.mkv"]
+	show := must(db.Item(double)).TitleID
+	if err := db.SetMetadata(show, store.Metadata{Title: "Pioneer Two"}, store.MatchManual, 0, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SetEpisode(placed, show, 1, 7, 2); err != nil {
+		t.Fatal(err)
+	}
+	off := must(db.Item(unmatched)).TitleID
+	if err := db.ClearMetadata(off, store.MatchOff, false, 2); err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+
+	s = open(t, root)
+	db = s.store
+	if it := must(db.Item(double)); it.TitleID != show || *it.Episode != 1 || deref(it.EpisodeEnd) != 2 {
+		t.Errorf("double episode of a title matched by hand = %+v", it)
+	}
+	if it := must(db.Item(placed)); it.TitleID != show || *it.Episode != 7 || it.EpisodeEnd != nil {
+		t.Errorf("an episode the user placed changed: %+v", it)
+	}
+	if it := must(db.Item(unmatched)); it.TitleID != off || it.Title != "01 Elephants Dream" {
+		t.Errorf("a file of an unmatched title changed: %+v", it)
+	}
+	if it := must(db.Item(extras)); it.Title != "Elephants Dream Extras" {
+		t.Errorf("extras = %+v", it)
+	}
+	if ti := must(db.Title(show)); ti.Match != store.MatchManual || ti.AvailableCount != 3 {
+		t.Errorf("show = %+v", ti)
+	}
+}
+
 func must[T any](v T, err error) T {
 	if err != nil {
 		panic(err)
