@@ -47,9 +47,10 @@ const (
 	ExtractFailed  = "failed"
 )
 
-// Extraction is the state of the job that extracts an item's embedded text
-// subtitles. Progress (0 to 1) is how much of the file is downloaded, since
-// the job has to read all of it; it is set while running.
+// Extraction is the state of the extraction of an item's embedded text
+// subtitles (see live.go): ready once they have all been extracted, running
+// while a player is being given them as they are read. Progress (0 to 1) is
+// how far into the file the running extraction has read.
 type Extraction struct {
 	State    string
 	Progress float64
@@ -59,14 +60,6 @@ type Extraction struct {
 type probeFail struct {
 	at  time.Time
 	err error
-}
-
-// extraction is a running or failed extraction job.
-type extraction struct {
-	running bool
-	err     string
-	cancel  context.CancelFunc
-	done    chan struct{}
 }
 
 // Media returns an item's media info, probing its file the first time. A
@@ -95,7 +88,7 @@ func (l *Library) Media(ctx context.Context, id int64) (MediaInfo, error) {
 	}
 	out := MediaInfo{Info: info, Direct: media.DirectPlay(info), Sidecars: media.Sidecars(it.Path, files)}
 	if len(textTracks(info)) > 0 {
-		out.Extraction = l.extractionState(it, m)
+		out.Extraction = l.extractionState(it, m, info.Duration)
 	}
 	return out, nil
 }
@@ -192,19 +185,43 @@ func textTracks(info media.Info) []media.Subtitle {
 // and a file index for subtitle files in the torrent.
 var trackRe = regexp.MustCompile(`^([es])(\d{1,6})$`)
 
-// Subtitle returns the WebVTT file of one of an item's subtitle tracks (see
-// SubtitleTrack). A subtitle file in the torrent is fetched and converted
-// on first use; an embedded one is only there once ExtractSubtitles has
-// finished.
-func (l *Library) Subtitle(ctx context.Context, id int64, track string) (string, error) {
+// Cursor is what a player says when it asks for an embedded track whose
+// extraction is not complete: At is its playback position in seconds, Run
+// and From the run and Next of its last answer ("" and 0 the first time).
+type Cursor struct {
+	At   float64
+	Run  string
+	From int64
+}
+
+// SubtitleText is a subtitle track, whole or as far as it is extracted.
+type SubtitleText struct {
+	// File is the whole track as WebVTT, when there is one.
+	File string
+	// Otherwise Cues are the cues extracted since the cursor (since the
+	// start of Run, when the cursor names another run), Next is the
+	// cursor's next From, and Reached is how far into the file, in
+	// seconds, the run has read.
+	Cues    []byte
+	Run     string
+	Next    int64
+	Reached float64
+}
+
+// Subtitle returns one of an item's subtitle tracks (see SubtitleTrack). A
+// subtitle file in the torrent is fetched and converted on first use. An
+// embedded one is whole once it has been extracted from start to end;
+// until then it is extracted while it is asked for, from near c.At, and
+// each answer has the cues extracted since the last (see live.go).
+func (l *Library) Subtitle(ctx context.Context, id int64, track string, c Cursor) (SubtitleText, error) {
 	m := trackRe.FindStringSubmatch(track)
 	if m == nil {
-		return "", ErrNotFound
+		return SubtitleText{}, ErrNotFound
 	}
 	n, _ := strconv.Atoi(m[2])
 	info, err := l.Media(ctx, id)
 	if err != nil {
-		return "", err
+		return SubtitleText{}, err
 	}
 	file := l.subtitleFile(id, track)
 
@@ -214,14 +231,18 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string) (string,
 				continue
 			}
 			if s.Kind != media.Text {
-				return "", fmt.Errorf("%w: image-based subtitles (%s) cannot be shown as text", ErrUnsupported, s.Codec)
+				return SubtitleText{}, fmt.Errorf("%w: image-based subtitles (%s) cannot be shown as text", ErrUnsupported, s.Codec)
 			}
-			if _, err := os.Stat(file); err != nil {
-				return "", fmt.Errorf("%w: embedded subtitles have not been extracted yet", ErrPending)
+			if _, err := os.Stat(file); err == nil {
+				return SubtitleText{File: file}, nil
 			}
-			return file, nil
+			it, err := l.store.Item(id)
+			if err != nil {
+				return SubtitleText{}, mapErr(err)
+			}
+			return l.liveCues(it, info.Info, s.Index, c)
 		}
-		return "", ErrNotFound
+		return SubtitleText{}, ErrNotFound
 	}
 
 	for _, s := range info.Sidecars {
@@ -229,21 +250,21 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string) (string,
 			continue
 		}
 		if _, err := os.Stat(file); err == nil {
-			return file, nil
+			return SubtitleText{File: file}, nil
 		}
 		it, err := l.store.Item(id)
 		if err != nil {
-			return "", mapErr(err)
+			return SubtitleText{}, mapErr(err)
 		}
 		err = l.probes.do(ctx, &l.wg, "sidecar:"+strconv.FormatInt(id, 10)+":"+track, func() error {
 			return l.convertSidecar(it, s, file)
 		})
 		if err != nil {
-			return "", err
+			return SubtitleText{}, err
 		}
-		return file, nil
+		return SubtitleText{File: file}, nil
 	}
-	return "", ErrNotFound
+	return SubtitleText{}, ErrNotFound
 }
 
 // convertSidecar fetches a subtitle file through the torrent and converts
@@ -287,111 +308,6 @@ func (l *Library) convertSidecar(it store.Item, s media.Sidecar, out string) err
 	return nil
 }
 
-// ExtractSubtitles starts extracting an item's embedded text subtitles in the
-// background, unless that is done or under way, and returns the state.
-//
-// The job reads the whole file through the loopback stream, so the whole
-// file is downloaded. While it runs its open stream protects the torrent
-// from eviction, so the cache may grow past its limit by up to this file;
-// afterwards the usual rules apply. The extracted files are kept when the
-// torrent's data is evicted, since they are small and costly to make again,
-// and are deleted with the item. A viewer watching at the same time shares
-// the torrent's bandwidth with the job: the client fetches the pieces under
-// both readers, so playback far from the job's position may buffer more
-// until it is done. Only one job runs at a time; others wait their turn.
-func (l *Library) ExtractSubtitles(ctx context.Context, id int64) (Extraction, error) {
-	info, err := l.Media(ctx, id)
-	if err != nil {
-		return Extraction{}, err
-	}
-	tracks := textTracks(info.Info)
-	if len(tracks) == 0 {
-		return Extraction{}, fmt.Errorf("%w: the video has no embedded text subtitles", ErrInvalid)
-	}
-	if info.Extraction.State == ExtractReady || info.Extraction.State == ExtractRunning {
-		return *info.Extraction, nil
-	}
-	it, err := l.store.Item(id)
-	if err != nil {
-		return Extraction{}, mapErr(err)
-	}
-	url, err := l.streamURL(it, false)
-	if err != nil {
-		return Extraction{}, err
-	}
-	outs := map[int]string{}
-	for _, s := range tracks {
-		outs[s.Index] = l.subtitleFile(id, "e"+strconv.Itoa(s.Index))
-	}
-	if err := os.MkdirAll(l.itemDir(id), 0o755); err != nil {
-		return Extraction{}, err
-	}
-
-	l.mu.Lock()
-	if j := l.jobs[id]; j != nil && j.running {
-		l.mu.Unlock()
-		return Extraction{State: ExtractRunning}, nil
-	}
-	jobCtx, cancel := context.WithCancel(l.ctx)
-	job := &extraction{running: true, cancel: cancel, done: make(chan struct{})}
-	l.jobs[id] = job
-	l.mu.Unlock()
-
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
-		defer close(job.done)
-		defer cancel()
-		err := l.tools.ExtractSubtitles(jobCtx, url, outs)
-		if err == nil {
-			err = l.store.SetSubtitlesExtracted(id, now())
-		}
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		switch {
-		case err == nil:
-			delete(l.jobs, id)
-			l.log.Info("subtitles extracted", "item", id, "tracks", len(outs))
-		case jobCtx.Err() != nil:
-			delete(l.jobs, id) // deleted or shutting down
-		default:
-			l.log.Warn("subtitle extraction failed", "item", id, "error", err)
-			job.running = false
-			job.err = "the subtitles could not be extracted"
-			if errors.Is(err, media.ErrUnavailable) {
-				job.err = "subtitles need ffmpeg, which is not installed"
-			}
-		}
-	}()
-	return *l.extractionState(it, store.Media{}), nil
-}
-
-// extractionState reports an item's extraction job; m is its stored media
-// row.
-func (l *Library) extractionState(it store.Item, m store.Media) *Extraction {
-	if m.SubtitlesAt != 0 {
-		return &Extraction{State: ExtractReady, Progress: 1}
-	}
-	l.mu.Lock()
-	j := l.jobs[it.ID]
-	var state Extraction
-	switch {
-	case j == nil:
-		state.State = ExtractNone
-	case j.running:
-		state.State = ExtractRunning
-	default:
-		state.State, state.Error = ExtractFailed, j.err
-	}
-	l.mu.Unlock()
-	if state.State == ExtractRunning {
-		if size, ranges, err := l.engine.FileRanges(it.InfoHash, it.FileIndex); err == nil && size > 0 {
-			state.Progress = round4(float64(rangeBytes(ranges)) / float64(size))
-		}
-	}
-	return &state
-}
-
 // itemDir is the folder of an item's converted subtitles and previews. Its
 // name is the item's id: nothing from a torrent goes into these paths.
 func (l *Library) itemDir(id int64) string {
@@ -408,7 +324,7 @@ func (l *Library) subtitleFile(id int64, track string) string {
 // subtitles and previews; the item is gone.
 func (l *Library) forgetMedia(id int64) {
 	l.mu.Lock()
-	j := l.jobs[id]
+	r := l.live[id]
 	delete(l.probeFailed, id)
 	for k := range l.noPreview {
 		if k.item == id {
@@ -416,13 +332,10 @@ func (l *Library) forgetMedia(id int64) {
 		}
 	}
 	l.mu.Unlock()
-	if j != nil && j.running {
-		j.cancel()
-		<-j.done
+	if r != nil {
+		r.stop()
+		<-r.done
 	}
-	l.mu.Lock()
-	delete(l.jobs, id)
-	l.mu.Unlock()
 	if err := os.RemoveAll(l.itemDir(id)); err != nil {
 		l.log.Warn("could not delete media files", "item", id, "error", err)
 	}

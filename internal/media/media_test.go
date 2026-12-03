@@ -235,7 +235,7 @@ func TestWithoutTools(t *testing.T) {
 	if err := tools.Frame(ctx, "http://127.0.0.1:1/x", 1, 320, out); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("frame: %v", err)
 	}
-	if err := tools.ExtractSubtitles(ctx, "http://127.0.0.1:1/x", map[int]string{2: out}); !errors.Is(err, ErrUnavailable) {
+	if _, err := tools.Extract(ctx, "http://127.0.0.1:1/x", 0, 0, map[int]string{2: out}); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("extract: %v", err)
 	}
 }
@@ -288,8 +288,12 @@ func TestToolsEndToEnd(t *testing.T) {
 	}
 
 	vtt := filepath.Join(dir, "e2.vtt")
-	if err := tools.ExtractSubtitles(ctx, ts.URL+"/stream", map[int]string{2: vtt}); err != nil {
+	x, err := tools.Extract(ctx, ts.URL+"/stream", 0, 0, map[int]string{2: vtt})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if <-x.Done(); x.Err() != nil {
+		t.Fatal(x.Err())
 	}
 	if got, _ := os.ReadFile(vtt); !strings.HasPrefix(string(got), "WEBVTT") || !strings.Contains(string(got), "Café au lait") {
 		t.Errorf("extracted: %q", got)

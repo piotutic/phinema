@@ -102,7 +102,7 @@ type Library struct {
 	previews    flight              // preview frames being made
 	probeFailed map[int64]probeFail // recent failed probes, per item
 	noPreview   map[previewKey]int64
-	jobs        map[int64]*extraction // embedded subtitle extractions
+	live        map[int64]*liveRun // embedded subtitle extractions, per item
 }
 
 // Item is a library item with its live download state.
@@ -165,7 +165,7 @@ func New(opts Options) *Library {
 
 		probeFailed: map[int64]probeFail{},
 		noPreview:   map[previewKey]int64{},
-		jobs:        map[int64]*extraction{},
+		live:        map[int64]*liveRun{},
 	}
 	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.Evict() })
 	return l

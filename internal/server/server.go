@@ -85,7 +85,6 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/items/{id}/thumb", s.getThumb)
 	mux.HandleFunc("GET /api/items/{id}/media", s.getMedia)
 	mux.HandleFunc("GET /api/items/{id}/subtitles/{track}", s.getSubtitle)
-	mux.HandleFunc("POST /api/items/{id}/subtitles/extract", s.extractSubtitles)
 	mux.HandleFunc("GET /api/items/{id}/stats", s.getItemStats)
 	mux.HandleFunc("GET /api/items/{id}/preview", s.getPreview)
 	mux.HandleFunc("POST /api/items/{id}/sessions", s.startSession)

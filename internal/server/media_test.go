@@ -172,7 +172,7 @@ func TestPlayerAPI(t *testing.T) {
 	if want := "e3:en e4:es " + sidecarDE + ":de " + sidecarEN + ":en"; strings.Join(gotIDs, " ") != want {
 		t.Fatalf("subtitles %v, want %s", gotIDs, want)
 	}
-	if s := m.Subtitles[byID["e4"]]; !s.Forced || s.Source != "embedded" || s.Kind != "text" || !s.Supported || s.Ready {
+	if s := m.Subtitles[byID["e4"]]; !s.Forced || s.Source != "embedded" || s.Kind != "text" || !s.Supported || !s.Ready {
 		t.Errorf("embedded forced track: %+v", s)
 	}
 	if s := m.Subtitles[byID[sidecarEN]]; s.Source != "file" || !s.Ready || *s.Path != "Show.S01E01.en.srt" {
@@ -192,39 +192,54 @@ func TestPlayerAPI(t *testing.T) {
 		t.Errorf("sidecar body: %q", body)
 	}
 
-	// Embedded tracks wait for extraction; unknown ones are not found.
+	// Unknown tracks and bad cursors are refused.
 	for path, want := range map[string]int{
-		itemPath + "/subtitles/e3": http.StatusConflict,
 		itemPath + "/subtitles/e1": http.StatusNotFound, // an audio stream
 		itemPath + "/subtitles/s" + strconv.Itoa(seed.FileIndex(t, "S01E01.mkv")): http.StatusNotFound, // the video file
-		itemPath + "/subtitles/x3":     http.StatusNotFound,
-		itemPath + "/subtitles/e3.vtt": http.StatusNotFound,
-		"/api/items/9999/subtitles/e3": http.StatusNotFound,
+		itemPath + "/subtitles/x3":        http.StatusNotFound,
+		itemPath + "/subtitles/e3.vtt":    http.StatusNotFound,
+		"/api/items/9999/subtitles/e3":    http.StatusNotFound,
+		itemPath + "/subtitles/e3?at=-1":  http.StatusBadRequest,
+		itemPath + "/subtitles/e3?at=NaN": http.StatusBadRequest,
+		itemPath + "/subtitles/e3?from=x": http.StatusBadRequest,
 	} {
 		if status, header, body := a.do("GET", path, "", nil); status != want || !strings.HasPrefix(header.Get("Content-Type"), "application/json") {
 			t.Errorf("GET %s: status %d (%s), want %d", path, status, body, want)
 		}
 	}
 
-	status, _, body = a.do("POST", itemPath+"/subtitles/extract", "", nil)
-	if status != http.StatusAccepted && status != http.StatusOK {
-		t.Fatalf("extract: status %d: %s", status, body)
-	}
-	eventually(t, "subtitles to be extracted", func() bool {
-		a.getJSON(itemPath+"/media", &m)
-		return m.Extraction.State == "ready"
+	// An embedded track is extracted as it is asked for: each answer has
+	// the cues since the cursor, until the whole track is there.
+	var parts strings.Builder
+	cursor := "?at=0"
+	eventually(t, "the whole embedded track", func() bool {
+		status, header, body := a.do("GET", itemPath+"/subtitles/e3"+cursor, "", nil)
+		if status != http.StatusOK || header.Get("Content-Type") != "text/vtt; charset=utf-8" ||
+			header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("e3: status %d, headers %v, body %q", status, header, body)
+		}
+		if header.Get("X-Subtitles") == "complete" {
+			return strings.HasPrefix(string(body), "WEBVTT") && strings.Contains(string(body), "Hello from inside")
+		}
+		if header.Get("X-Subtitles") != "partial" || header.Get("Cache-Control") != "no-store" || header.Get("X-Subtitles-Run") == "" {
+			t.Fatalf("partial answer: headers %v", header)
+		}
+		parts.Write(body)
+		cursor = fmt.Sprintf("?at=1&run=%s&from=%s", header.Get("X-Subtitles-Run"), header.Get("X-Subtitles-Next"))
+		return false
 	})
-	if !m.Subtitles[byID["e3"]].Ready || m.Extraction.Progress != 1 {
+	if p := parts.String(); strings.Count(p, "Hello from inside") > 1 {
+		t.Errorf("cues handed out twice: %q", p)
+	}
+	a.getJSON(itemPath+"/media", &m)
+	if !m.Subtitles[byID["e3"]].Ready || m.Extraction.State != "ready" || m.Extraction.Progress != 1 {
 		t.Errorf("after extraction: %+v %+v", m.Subtitles[byID["e3"]], m.Extraction)
 	}
 	for id, text := range map[string]string{"e3": "Hello from inside", "e4": "Hola desde dentro"} {
 		status, header, body := a.do("GET", itemPath+"/subtitles/"+id, "", nil)
-		if status != http.StatusOK || header.Get("Content-Type") != "text/vtt; charset=utf-8" || !strings.Contains(string(body), text) {
+		if status != http.StatusOK || header.Get("X-Subtitles") != "complete" || !strings.Contains(string(body), text) {
 			t.Errorf("%s: status %d, body %q", id, status, body)
 		}
-	}
-	if status, _, _ := a.do("POST", itemPath+"/subtitles/extract", "", nil); status != http.StatusOK {
-		t.Errorf("extract again: status %d, want 200", status)
 	}
 
 	// Extraction read the whole file, so it is all downloaded.
@@ -369,7 +384,7 @@ func TestPlayerAPIWithoutFFmpeg(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"GET", itemPath + "/media"},
 		{"GET", itemPath + "/subtitles/s1"},
-		{"POST", itemPath + "/subtitles/extract"},
+		{"GET", itemPath + "/subtitles/e2?at=0"},
 		{"GET", itemPath + "/preview?t=1"},
 	} {
 		status, header, body := a.do(c.method, c.path, "", nil)
