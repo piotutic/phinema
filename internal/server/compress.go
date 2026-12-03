@@ -87,6 +87,10 @@ func (w *gzipResponse) Write(p []byte) (int, error) {
 }
 
 func (w *gzipResponse) Flush() {
+	// Flushing commits the headers, so decide on compression first.
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
 	if w.zw != nil {
 		_ = w.zw.Flush()
 	}

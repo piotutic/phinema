@@ -160,6 +160,29 @@ func TestCompressETag(t *testing.T) {
 	}
 }
 
+// TestCompressFlushFirst: a flush before any write commits compressed
+// headers, so the body that follows matches them.
+func TestCompressFlushFirst(t *testing.T) {
+	h := compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flush: %v", err)
+		}
+		_, _ = io.WriteString(w, `{"a":1}`)
+	}))
+	req := httptest.NewRequest("GET", "/api/library", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	// Result holds the headers as they were when the status was sent.
+	if enc := rec.Result().Header.Get("Content-Encoding"); enc != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", enc)
+	}
+	if string(gunzip(t, rec.Body.Bytes())) != `{"a":1}` {
+		t.Error("body does not round-trip")
+	}
+}
+
 // TestCompressFlush: a flush sends what was written so far, compressed.
 func TestCompressFlush(t *testing.T) {
 	h := compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
