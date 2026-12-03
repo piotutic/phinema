@@ -123,6 +123,11 @@ export function useLocation() {
   return useSyncExternalStore(subscribe, () => current);
 }
 
+/** The current route, for code outside React. */
+export function currentRoute(): Route {
+  return current.route;
+}
+
 export function navigate(to: string, opts: { replace?: boolean } = {}): void {
   if (to === current.hash) return;
   if (opts.replace) {

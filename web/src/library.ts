@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, errorText, type Item, type Library, type Title } from "./api";
+import { currentRoute } from "./router";
 
 // One shared poll of GET /api/library for every screen that shows library
 // data. Polling runs only while something is subscribed and the page is
@@ -8,16 +9,30 @@ import { api, errorText, type Item, type Library, type Title } from "./api";
 export type LibraryState = { library: Library | null; error: string | null };
 
 const POLL_MS = 2000;
+/** While the player is open, which saves its own progress, polls are rarer. */
+const PLAYER_POLL_MS = 15000;
 
 let state: LibraryState = { library: null, error: null };
 const listeners = new Set<() => void>();
 let timer: number | undefined;
 let inflight: Promise<void> | null = null;
+/** The ETag of the last library received; the next poll sends it back. */
+let etag: string | null = null;
+let lastPoll = 0;
 
 function emit(next: LibraryState) {
   if (next.library === state.library && next.error === state.error) return;
   state = next;
   for (const l of listeners) l();
+}
+
+/**
+ * Applies a local patch. The snapshot then no longer matches the ETag, so
+ * the next poll fetches the whole library instead of keeping the patch.
+ */
+function patch(library: Library) {
+  etag = null;
+  emit({ ...state, library });
 }
 
 /**
@@ -45,9 +60,17 @@ function stabilize(prev: Library | null, next: Library): Library {
 }
 
 export function refreshLibrary(): Promise<void> {
+  if (!inflight) lastPoll = Date.now();
   inflight ??= api
-    .library()
-    .then((library) => emit({ library: stabilize(state.library, library), error: null }))
+    .libraryIfChanged(etag)
+    .then((res) => {
+      if (!res) {
+        emit({ ...state, error: null });
+        return;
+      }
+      etag = res.etag;
+      emit({ library: stabilize(state.library, res.library), error: null });
+    })
     .catch((err: unknown) => emit({ ...state, error: errorText(err) }))
     .finally(() => {
       inflight = null;
@@ -55,19 +78,23 @@ export function refreshLibrary(): Promise<void> {
   return inflight;
 }
 
-function schedule() {
+function schedule(delay = POLL_MS) {
   window.clearTimeout(timer);
   if (listeners.size === 0 || document.hidden) return;
   timer = window.setTimeout(() => {
-    void refreshLibrary().then(schedule);
-  }, POLL_MS);
+    // The route is checked on every tick, so leaving the player brings the
+    // normal pace back within POLL_MS.
+    const wait = currentRoute().name === "play" ? lastPoll + PLAYER_POLL_MS - Date.now() : 0;
+    if (wait > 0) schedule(Math.min(wait, POLL_MS));
+    else void refreshLibrary().then(() => schedule());
+  }, delay);
 }
 
 function onVisibility() {
   if (document.hidden) {
     window.clearTimeout(timer);
   } else {
-    void refreshLibrary().then(schedule);
+    void refreshLibrary().then(() => schedule());
   }
 }
 
@@ -75,7 +102,7 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
     document.addEventListener("visibilitychange", onVisibility);
-    void refreshLibrary().then(schedule);
+    void refreshLibrary().then(() => schedule());
   }
   return () => {
     listeners.delete(listener);
@@ -106,23 +133,20 @@ export function useLibraryTitle(id: number | null | undefined): Title | undefine
 export function replaceItem(item: Item) {
   if (!state.library) return;
   const items = state.library.items.map((i) => (i.id === item.id ? item : i));
-  emit({ ...state, library: { ...state.library, items } });
+  patch({ ...state.library, items });
 }
 
 export function dropItem(id: number) {
   if (!state.library) return;
   const items = state.library.items.filter((i) => i.id !== id);
-  emit({ ...state, library: { ...state.library, items } });
+  patch({ ...state.library, items });
 }
 
 export function dropTorrent(infoHash: string) {
   if (!state.library) return;
-  emit({
-    ...state,
-    library: {
-      ...state.library,
-      items: state.library.items.filter((i) => i.infoHash !== infoHash),
-      pending: state.library.pending.filter((p) => p.infoHash !== infoHash),
-    },
+  patch({
+    ...state.library,
+    items: state.library.items.filter((i) => i.infoHash !== infoHash),
+    pending: state.library.pending.filter((p) => p.infoHash !== infoHash),
   });
 }
