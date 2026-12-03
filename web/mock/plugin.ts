@@ -136,6 +136,15 @@ export function mockApi(): Plugin {
       const body = await readJSON(req);
       if (typeof body.pinned === "boolean") it.pinned = body.pinned;
       if (typeof body.title === "string" && body.title.trim()) it.localTitle = body.title.trim();
+      const of = body.episodeOf as { titleId: number; season: number; episode: number } | undefined;
+      if (of && typeof of === "object") {
+        const show = state.titles.find((t) => t.id === of.titleId && t.kind === "show");
+        if (!show) return notFound(res);
+        if (!(of.season >= 0 && of.season <= 999) || !(of.episode >= 1 && of.episode <= 9999)) return send(res, 400, { error: "season must be from 0 to 999 and episode from 1 to 9999" });
+        const left = it.titleId;
+        Object.assign(it, { kind: "episode", titleId: show.id, season: of.season, episode: of.episode, localTitle: show.localTitle });
+        if (!state.items.some((i) => i.titleId === left)) state.titles = state.titles.filter((t) => t.id !== left);
+      }
       send(res, 200, state.item(it));
     }],
     ["DELETE", /^\/api\/items\/(\d+)$/, (_q, res, m) => {
@@ -300,6 +309,7 @@ export function mockApi(): Plugin {
         metadataEnabled: state.metadataOn,
         metadataPending: lib.titles.filter((t) => t.match === "pending").length,
         metadataError: "",
+        libraryNotice: "",
       });
     }],
     ["GET", /^\/api\/settings$/, (_q, res) => send(res, 200, settings.snapshot())],

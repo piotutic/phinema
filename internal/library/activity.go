@@ -173,7 +173,8 @@ func (l *Library) Activity() ([]Transfer, error) {
 // nextEpisodes maps each episode to the next episode of the same show that
 // is in the library, in season and episode order. Episodes without a season
 // number count as season 0. When the next episode is in several files, the
-// one from the same torrent is preferred, then the oldest item.
+// one from the same torrent is preferred, then the oldest item. A file of
+// several episodes leads to the episode after its last one.
 func nextEpisodes(items []store.Item) map[int64]int64 {
 	shows := map[int64][]store.Item{}
 	for _, it := range items {
@@ -199,8 +200,13 @@ func nextEpisodes(items []store.Item) map[int64]int64 {
 			return eps[i].ID < eps[j].ID
 		})
 		for i, it := range eps {
+			// A file of several episodes is followed by the one after its last.
+			last := key(it)
+			if it.EpisodeEnd != nil {
+				last[1] = max(last[1], *it.EpisodeEnd)
+			}
 			j := i + 1
-			for j < len(eps) && key(eps[j]) == key(it) {
+			for j < len(eps) && !less(last, key(eps[j])) {
 				j++
 			}
 			if j == len(eps) {

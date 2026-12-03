@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/piotutic/phinema/internal/store"
 	"github.com/piotutic/phinema/internal/testutil"
 )
 
@@ -303,6 +305,132 @@ func TestDeleteTitle(t *testing.T) {
 	for _, path := range []string{showPath, "/api/titles/9999", "/api/titles/abc"} {
 		if status, _, _ := a.do("DELETE", path, "", nil); status != http.StatusNotFound {
 			t.Errorf("DELETE %s: %d", path, status)
+		}
+	}
+}
+
+// TestTitleGenres checks that titles are listed with film genres only.
+func TestTitleGenres(t *testing.T) {
+	got := toTitleJSON(store.Title{Kind: store.Show, Genres: []string{"Sci-Fi & Fantasy", "Action & Adventure", "Action"}}).Genres
+	if want := []string{"Science Fiction", "Fantasy", "Action", "Adventure"}; !slices.Equal(got, want) {
+		t.Errorf("genres = %q, want %q", got, want)
+	}
+	if got := toTitleJSON(store.Title{}).Genres; got == nil || len(got) != 0 {
+		t.Errorf("no genres = %#v, want []", got)
+	}
+}
+
+// TestItemEpisodeOf makes a file read as a film an episode of a show.
+func TestItemEpisodeOf(t *testing.T) {
+	seed := testutil.Seed(t, "pack", map[string][]byte{
+		"Pioneer.One.S01E01.mp4":         testutil.RandomBytes(1, 300_000),
+		"Pioneer One Quarantine Cut.mp4": testutil.RandomBytes(2, 300_000),
+		"Sintel.2010.mp4":                testutil.RandomBytes(3, 300_000),
+	})
+	a := newApp(t)
+	if status, _, body := a.do("POST", "/api/torrents", "application/x-bittorrent", seed.TorrentFile); status != http.StatusCreated {
+		t.Fatalf("add: %d %s", status, body)
+	}
+	lib := a.library()
+	show, sintel := titleOf(t, lib, "Pioneer One"), titleOf(t, lib, "Sintel")
+	var stray int
+	for _, it := range lib.Items {
+		if strings.HasSuffix(it["path"].(string), "Quarantine Cut.mp4") {
+			stray = id(it["id"])
+		}
+	}
+	patch := func(item int, body string) (int, map[string]any) {
+		t.Helper()
+		status, _, raw := a.do("PATCH", fmt.Sprintf("/api/items/%d", item), "application/json", []byte(body))
+		var out map[string]any
+		json.Unmarshal(raw, &out)
+		return status, out
+	}
+
+	body := fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 2}}`, id(show["id"]))
+	status, it := patch(stray, body)
+	if status != http.StatusOK || it["kind"] != "episode" || it["season"] != 1.0 || it["episode"] != 2.0 ||
+		it["titleId"] != show["id"] || it["title"] != "Pioneer One" {
+		t.Fatalf("PATCH: %d %v", status, it)
+	}
+	lib = a.library()
+	if len(lib.Titles) != 2 {
+		t.Errorf("the film's title is left: %v", lib.Titles)
+	}
+	if s := titleOf(t, lib, "Pioneer One"); s["availableEpisodeCount"] != 2.0 {
+		t.Errorf("show = %v", s)
+	}
+
+	for _, c := range []struct {
+		item   int
+		body   string
+		status int
+	}{
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 1}}`, id(sintel["id"])), http.StatusBadRequest},
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 0}}`, id(show["id"])), http.StatusBadRequest},
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": -1, "episode": 1}}`, id(show["id"])), http.StatusBadRequest},
+		{stray, `{"episodeOf": {"titleId": 9999, "season": 1, "episode": 1}}`, http.StatusNotFound},
+		{9999, body, http.StatusNotFound},
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1000, "episode": 1}}`, id(show["id"])), http.StatusBadRequest},
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 10000}}`, id(show["id"])), http.StatusBadRequest},
+	} {
+		if status, out := patch(c.item, c.body); status != c.status {
+			t.Errorf("PATCH %d %s: %d %v, want %d", c.item, c.body, status, out, c.status)
+		}
+	}
+	if _, out := patch(stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1000, "episode": 1}}`, id(show["id"]))); out["error"] != "season must be from 0 to 999 and episode from 1 to 9999" {
+		t.Errorf("limit error = %v", out)
+	}
+
+	// A misnumbered episode is fixed within its own show.
+	body = fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 5}}`, id(show["id"]))
+	if status, it := patch(stray, body); status != http.StatusOK || it["episode"] != 5.0 || it["titleId"] != show["id"] {
+		t.Errorf("renumbering in place: %d %v", status, it)
+	}
+}
+
+// TestDoubleEpisode checks that a file of two episodes says so and is listed
+// under both.
+func TestDoubleEpisode(t *testing.T) {
+	seed := testutil.Seed(t, "Pioneer One", map[string][]byte{
+		"Pioneer.One.S01E01E02.mp4": testutil.RandomBytes(1, 300_000),
+		"Pioneer.One.S01E03.mp4":    testutil.RandomBytes(2, 300_000),
+	})
+	a := newApp(t)
+	if status, _, body := a.do("POST", "/api/torrents", "application/x-bittorrent", seed.TorrentFile); status != http.StatusCreated {
+		t.Fatalf("add: %d %s", status, body)
+	}
+	lib := a.library()
+	items := map[string]map[string]any{}
+	for _, it := range lib.Items {
+		items[strings.TrimPrefix(it["path"].(string), "Pioneer One/")] = it
+	}
+	double, single := items["Pioneer.One.S01E01E02.mp4"], items["Pioneer.One.S01E03.mp4"]
+	if double["kind"] != "episode" || double["episode"] != 1.0 || double["episodeEnd"] != 2.0 {
+		t.Errorf("double = %v", double)
+	}
+	if _, has := single["episodeEnd"]; has {
+		t.Errorf("single episode has an end: %v", single)
+	}
+	show := titleOf(t, lib, "Pioneer One")
+	if show["availableEpisodeCount"] != 3.0 || show["episodeCount"] != 3.0 {
+		t.Errorf("show = %v", show)
+	}
+	var detail struct {
+		Seasons []struct {
+			Episodes []struct {
+				Episode int
+				ItemIDs []int
+			}
+		}
+	}
+	a.getJSON(fmt.Sprintf("/api/titles/%d", id(show["id"])), &detail)
+	if len(detail.Seasons) != 1 || len(detail.Seasons[0].Episodes) != 3 {
+		t.Fatalf("detail = %+v", detail)
+	}
+	for _, e := range detail.Seasons[0].Episodes[:2] {
+		if len(e.ItemIDs) != 1 || e.ItemIDs[0] != id(double["id"]) {
+			t.Errorf("episode %d lists %v, want the double episode", e.Episode, e.ItemIDs)
 		}
 	}
 }

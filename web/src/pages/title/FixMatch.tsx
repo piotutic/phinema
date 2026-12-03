@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
-import { api, errorText, type MatchCandidate, type TitleDetail } from "../../api";
+import { api, errorText, type MatchCandidate, type Title, type TitleDetail } from "../../api";
 import { Art } from "../../components/Art";
-import { Segmented } from "../../components/Controls";
+import { Picker, Segmented } from "../../components/Controls";
 import { Modal } from "../../components/Dialog";
 import { Icon } from "../../components/Icons";
-import { refreshLibrary } from "../../library";
+import { refreshLibrary, useLibrary } from "../../library";
+import { href, navigate } from "../../router";
 import { useStatus } from "../../status";
 import { toast } from "../../toast";
+
+type Mode = "find" | "edit" | "episode";
 
 type Props = {
   detail: TitleDetail;
@@ -15,13 +18,13 @@ type Props = {
   returnTo: () => HTMLElement | null;
 };
 
-/** Pick the right TMDB entry, undo a match, or correct the parsed name. */
+/** Pick the right TMDB entry, undo a match, correct the parsed name, or make a file an episode of a show. */
 export function FixMatchDialog({ detail, onChange, onClose, returnTo }: Props) {
   const status = useStatus();
   const enabled = status?.metadataEnabled ?? true;
-  const [picked, setMode] = useState<"find" | "edit">("find");
-  // Without a TMDB key there is nothing to search: only the name can change.
-  const mode = enabled ? picked : "edit";
+  const [picked, setMode] = useState<Mode>("find");
+  // Without a TMDB key there is nothing to search.
+  const mode = enabled || picked !== "find" ? picked : "edit";
   const matched = detail.match === "matched" || detail.match === "manual";
 
   const run = async (task: () => Promise<TitleDetail>, done: string) => {
@@ -35,9 +38,30 @@ export function FixMatchDialog({ detail, onChange, onClose, returnTo }: Props) {
     }
   };
 
+  // The file joins the show, so the show's page is where it now is. The
+  // title is gone when that was its only file.
+  const moveToShow = async (itemId: number, show: Title, season: number, episode: number) => {
+    try {
+      await api.updateItem(itemId, { episodeOf: { titleId: show.id, season, episode } });
+      void refreshLibrary();
+      if (show.id === detail.id) {
+        // Renumbered in place: this page shows it.
+        onChange(await api.title(detail.id));
+        toast(`Moved to S${season}:E${episode}`);
+        onClose();
+        return;
+      }
+      toast(`Added to ${show.title}`);
+      onClose();
+      navigate(href.title(show.id), { replace: detail.items.length <= 1 });
+    } catch (err) {
+      toast(errorText(err), "error");
+    }
+  };
+
   return (
     <Modal
-      title={enabled ? "Fix match" : "Edit name"}
+      title={enabled ? "Fix match" : "Fix title"}
       wide
       onClose={onClose}
       returnTo={returnTo}
@@ -62,21 +86,22 @@ export function FixMatchDialog({ detail, onChange, onClose, returnTo }: Props) {
         )
       }
     >
-      {enabled && (
-        <Segmented
-          label="Fix by"
-          value={mode}
-          onChange={(v) => setMode(v as "find" | "edit")}
-          options={[
-            { value: "find", label: "Find the match" },
-            { value: "edit", label: "Edit name" },
-          ]}
-        />
-      )}
+      <Segmented
+        label="Fix by"
+        value={mode}
+        onChange={(v) => setMode(v as Mode)}
+        options={[
+          ...(enabled ? [{ value: "find", label: "Find the match" }] : []),
+          { value: "edit", label: "Edit name" },
+          { value: "episode", label: "Episode of a show" },
+        ]}
+      />
       {mode === "find" ? (
         <FindMatch detail={detail} onPick={(c) => void run(() => api.applyMatch(detail.id, c.providerId), `Matched to ${c.title}`)} />
-      ) : (
+      ) : mode === "edit" ? (
         <EditName detail={detail} onSave={(title, year) => run(() => api.updateTitle(detail.id, { title, year }), "Saved")} />
+      ) : (
+        <EpisodeOf detail={detail} onSave={moveToShow} />
       )}
     </Modal>
   );
@@ -229,6 +254,109 @@ function EditName({ detail, onSave }: { detail: TitleDetail; onSave: (title: str
       <button type="submit" className="btn primary">
         <Icon name="check" />
         Save
+      </button>
+    </form>
+  );
+}
+
+const fileName = (path: string) => path.split("/").pop() ?? path;
+
+// The highest season and episode the server accepts.
+const maxSeason = 999;
+const maxEpisode = 9999;
+
+function EpisodeOf({
+  detail,
+  onSave,
+}: {
+  detail: TitleDetail;
+  onSave: (itemId: number, show: Title, season: number, episode: number) => Promise<void>;
+}) {
+  const { library } = useLibrary();
+  // The show itself is listed too, to fix a misnumbered episode in place.
+  const shows = (library?.titles ?? []).filter((t) => t.kind === "show").sort((a, b) => a.title.localeCompare(b.title));
+  // A show whose name starts the parsed one is the likely home of the file.
+  const name = detail.localTitle.toLowerCase();
+  const guess =
+    shows.find((s) => s.id === detail.id) ??
+    shows.find((s) => name.startsWith(s.localTitle.toLowerCase()) || name.startsWith(s.title.toLowerCase())) ??
+    shows[0];
+  const first = detail.items[0];
+  const [itemId, setItemId] = useState(first ? String(first.id) : "");
+  const [showId, setShowId] = useState<string | null>(null);
+  const [season, setSeason] = useState(first?.season != null ? String(first.season) : "1");
+  const [episode, setEpisode] = useState(first?.episode != null ? String(first.episode) : "");
+  const [error, setError] = useState<string | null>(null);
+  const show = shows.find((s) => String(s.id) === (showId ?? String(guess?.id)));
+
+  if (!show || !first) return <p className="dialog-note">There is no show in the library to add this file to.</p>;
+
+  // Another file that already is this episode is listed next to it; say so.
+  const s = Number(season);
+  const ep = Number(episode);
+  const taken =
+    season.trim() !== "" &&
+    episode.trim() !== "" &&
+    (library?.items ?? []).some(
+      (i) => i.titleId === show.id && String(i.id) !== itemId && i.season === s && i.episode != null && i.episode <= ep && ep <= (i.episodeEnd ?? i.episode),
+    );
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!season.trim() || !Number.isInteger(s) || s < 0 || s > maxSeason) return setError(`Enter a season from 0 (specials) to ${maxSeason}.`);
+    if (!episode.trim() || !Number.isInteger(ep) || ep < 1 || ep > maxEpisode) return setError(`Enter an episode from 1 to ${maxEpisode}.`);
+    void onSave(Number(itemId), show, s, ep);
+  };
+  // A file that already is an episode starts from its numbers.
+  const pickFile = (id: string) => {
+    const it = detail.items.find((i) => String(i.id) === id);
+    setItemId(id);
+    if (it?.season != null) setSeason(String(it.season));
+    if (it?.episode != null) setEpisode(String(it.episode));
+  };
+  const digits = (set: (v: string) => void, max: number) => (e: { target: HTMLInputElement }) =>
+    set(e.target.value.replace(/\D/g, "").slice(0, String(max).length));
+
+  return (
+    <form className="episode-of" onSubmit={submit} noValidate>
+      <p className="dialog-note">Add a file to a show in the library as one of its episodes.</p>
+      {detail.items.length > 1 && (
+        <div className="field">
+          <span className="field-label">File</span>
+          <Picker label="File" value={itemId} onChange={pickFile} options={detail.items.map((it) => ({ value: String(it.id), label: fileName(it.path) }))} />
+        </div>
+      )}
+      <div className="field">
+        <span className="field-label">Show</span>
+        <Picker
+          label="Show"
+          value={String(show.id)}
+          onChange={setShowId}
+          options={shows.map((s) => ({ value: String(s.id), label: s.year ? `${s.title} (${s.year})` : s.title }))}
+        />
+      </div>
+      {/* One above the other, so Down goes show, season, episode, save. */}
+      <label className="field episode-of-number">
+        <span className="field-label">Season</span>
+        <input className="input" inputMode="numeric" value={season} onChange={digits(setSeason, maxSeason)} />
+      </label>
+      <label className="field episode-of-number">
+        <span className="field-label">Episode</span>
+        <input className="input" inputMode="numeric" value={episode} onChange={digits(setEpisode, maxEpisode)} />
+      </label>
+      {taken && (
+        <p className="dialog-note" role="status">
+          Another file already is this episode. Both will be listed under it.
+        </p>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="submit" className="btn primary">
+        <Icon name="check" />
+        Add to show
       </button>
     </form>
   );

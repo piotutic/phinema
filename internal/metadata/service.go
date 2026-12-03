@@ -291,14 +291,7 @@ func (s *Service) update(t store.Title, lang string) error {
 		return err
 	}
 
-	cands, err := s.provider.Search(ctx, t.Kind, t.LocalTitle, t.LocalYear, lang)
-	best, ok := Best(t.LocalTitle, t.LocalYear, cands)
-	if err == nil && !ok && t.LocalYear != nil {
-		// The year may be off, or not the one TMDB files the title under;
-		// the score still weighs it.
-		cands, err = s.provider.Search(ctx, t.Kind, t.LocalTitle, nil, lang)
-		best, ok = Best(t.LocalTitle, t.LocalYear, cands)
-	}
+	best, query, ok, err := s.search(ctx, t, lang)
 	switch {
 	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrDisabled), ctx.Err() != nil:
 		return err
@@ -312,9 +305,43 @@ func (s *Service) update(t store.Title, lang string) error {
 		return s.noMatch(t, store.MatchFailed, err)
 	}
 	if err == nil {
-		s.log.Info("title matched", "title", t.ID, "name", t.LocalTitle, "tmdb", best.ID)
+		s.log.Info("title matched", "title", t.ID, "name", t.LocalTitle, "query", query, "tmdb", best.ID)
 	}
 	return err
+}
+
+// search looks for the best entry for a title. When its name finds nothing,
+// the name without its last " - " segment is tried, since files often carry
+// a description there ("Name - Family Comedy"). It returns the name that
+// matched.
+func (s *Service) search(ctx context.Context, t store.Title, lang string) (Candidate, string, bool, error) {
+	queries := []string{t.LocalTitle}
+	if i := strings.LastIndex(t.LocalTitle, " - "); i > 0 {
+		if short := strings.TrimSpace(t.LocalTitle[:i]); short != "" {
+			queries = append(queries, short)
+		}
+	}
+	for _, q := range queries {
+		cands, err := s.provider.Search(ctx, t.Kind, q, t.LocalYear, lang)
+		if err != nil {
+			return Candidate{}, q, false, err
+		}
+		if best, ok := Best(q, t.LocalYear, cands); ok {
+			return best, q, true, nil
+		}
+		if t.LocalYear != nil {
+			// The year may be off, or not the one TMDB files the title
+			// under; the score still weighs it.
+			cands, err = s.provider.Search(ctx, t.Kind, q, nil, lang)
+			if err != nil {
+				return Candidate{}, q, false, err
+			}
+			if best, ok := Best(q, t.LocalYear, cands); ok {
+				return best, q, true, nil
+			}
+		}
+	}
+	return Candidate{}, "", false, nil
 }
 
 // noMatch records a lookup that found nothing or failed, unless the title
@@ -485,6 +512,19 @@ func (s *Service) tidy(titleID int64) {
 func (s *Service) Forget(titleIDs ...int64) {
 	for _, id := range titleIDs {
 		os.RemoveAll(s.titleDir(id))
+	}
+}
+
+// ForgetOthers removes the images of every title not in keep: those of
+// titles deleted by a run that stopped before it could remove them.
+func (s *Service) ForgetOthers(keep map[int64]bool) {
+	entries, _ := os.ReadDir(s.dir)
+	for _, e := range entries {
+		id, err := strconv.ParseInt(e.Name(), 10, 64)
+		if err != nil || !e.IsDir() || keep[id] {
+			continue
+		}
+		os.RemoveAll(filepath.Join(s.dir, e.Name()))
 	}
 }
 

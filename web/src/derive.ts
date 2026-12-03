@@ -19,10 +19,11 @@ export function itemsByTitle(lib: Library): Map<number, Item[]> {
 const byEpisode = (a: Item, b: Item) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0);
 const lastUpdate = (i: Item) => i.progress?.updatedAt ?? 0;
 
+/** S1:E2, or S1:E1–2 for a file of several episodes. */
 export function episodeCode(item: Item): string {
-  if (item.season != null && item.episode != null) return `S${item.season}:E${item.episode}`;
-  if (item.episode != null) return `E${item.episode}`;
-  return "";
+  if (item.episode == null) return "";
+  const range = item.episodeEnd != null && item.episodeEnd > item.episode ? `${item.episode}–${item.episodeEnd}` : String(item.episode);
+  return item.season != null ? `S${item.season}:E${range}` : `E${range}`;
 }
 
 export type PlayTarget = { item: Item; resume: boolean; label: string };
@@ -40,7 +41,9 @@ export function playTarget(title: Pick<Title, "kind">, items: Item[]): PlayTarge
   const eps = [...items].sort(byEpisode);
   if (inProgress) return { item: inProgress, resume: true, label: `Resume ${episodeCode(inProgress)}` };
   const watched = eps.filter(isWatched).sort((a, b) => lastUpdate(b) - lastUpdate(a))[0];
-  const after = watched ? eps.find((e) => byEpisode(e, watched) > 0) : undefined;
+  // After a file of several episodes comes the one after its last.
+  const last = watched && { ...watched, episode: Math.max(watched.episode ?? 0, watched.episodeEnd ?? 0) };
+  const after = last ? eps.find((e) => byEpisode(e, last) > 0) : undefined;
   const item = after ?? eps[0];
   if (!item) return null;
   const code = episodeCode(item);

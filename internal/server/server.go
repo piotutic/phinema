@@ -146,6 +146,8 @@ type itemJSON struct {
 	TitleID   *int64        `json:"titleId"`
 	// NextID is the next episode of the same show in the library.
 	NextID *int64 `json:"nextId"`
+	// EpisodeEnd is the last episode of a file holding several.
+	EpisodeEnd *int `json:"episodeEnd,omitempty"`
 }
 
 type pendingJSON struct {
@@ -176,6 +178,7 @@ func toItemJSON(it library.Item) itemJSON {
 	if it.Next != 0 {
 		out.NextID = &it.Next
 	}
+	out.EpisodeEnd = it.EpisodeEnd
 	return out
 }
 
@@ -279,11 +282,21 @@ func (s *Server) patchItem(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Title  *string `json:"title"`
 		Pinned *bool   `json:"pinned"`
+		// EpisodeOf is {"titleId": 12, "season": 1, "episode": 2}.
+		EpisodeOf *struct {
+			TitleID int64 `json:"titleId"`
+			Season  int   `json:"season"`
+			Episode int   `json:"episode"`
+		} `json:"episodeOf"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	it, err := s.lib.UpdateItem(id, library.ItemPatch{Title: req.Title, Pinned: req.Pinned})
+	patch := library.ItemPatch{Title: req.Title, Pinned: req.Pinned}
+	if e := req.EpisodeOf; e != nil {
+		patch.EpisodeOf = &library.EpisodeOf{TitleID: e.TitleID, Season: e.Season, Episode: e.Episode}
+	}
+	it, err := s.lib.UpdateItem(id, patch)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -348,7 +361,7 @@ func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"cacheUsed": st.CacheUsed, "cacheLimit": st.CacheLimit,
 		"ffmpeg": st.FFmpeg, "media": st.Media, "conversion": s.conv.Available(),
-		"offline": st.Offline, "version": s.version,
+		"offline": st.Offline, "version": s.version, "libraryNotice": st.Notice,
 		"metadataEnabled": meta.Enabled, "metadataPending": meta.Waiting, "metadataError": meta.Error,
 	})
 }

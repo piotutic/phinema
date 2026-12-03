@@ -12,6 +12,8 @@ export type Item = {
   kind: "movie" | "episode";
   season: number | null;
   episode: number | null;
+  /** The last episode of a file holding several, such as S01E01E02. */
+  episodeEnd?: number;
   path: string;
   size: number;
   cached: number;
@@ -126,6 +128,8 @@ export type Status = {
   metadataPending: number;
   /** Why lookups stopped (such as a refused key), or "". */
   metadataError: string;
+  /** A problem with the library the owner should know of, or "". */
+  libraryNotice?: string;
 };
 
 /** Whether a browser can play something as it is: "maybe" depends on the browser. */
@@ -292,7 +296,12 @@ export type SettingsGroup = { id: string; label: string; settings: Setting[] };
 export type Settings = { groups: SettingsGroup[] };
 /** New values by key; null resets a key to its default. */
 export type SettingsPatch = Record<string, SettingValue | null>;
-export type ItemPatch = { title?: string; pinned?: boolean };
+export type ItemPatch = {
+  title?: string;
+  pinned?: boolean;
+  /** Makes the file an episode of a show in the library. */
+  episodeOf?: { titleId: number; season: number; episode: number };
+};
 
 type RequestOptions = { method?: string; body?: BodyInit; contentType?: string; keepalive?: boolean; signal?: AbortSignal };
 
