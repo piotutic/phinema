@@ -158,6 +158,9 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
   const [edit, setEdit] = useState<string | null>(null);
   const [base, setBase] = useState(saved);
   const [localError, setLocalError] = useState<string | null>(null);
+  // Typed in since it was focused, saved or reverted: only then do Up and
+  // Down go to the suggestions instead of the next row (see nav/keys).
+  const [typing, setTyping] = useState(false);
   // A save elsewhere (a reset) moves the value; follow it unless editing.
   if (saved !== base) {
     setBase(saved);
@@ -179,13 +182,16 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
       value = n;
     }
     setLocalError(null);
+    setTyping(false);
     const submitted = draft;
     // Show the saved form of the value, unless typing went on meanwhile.
     if (await commit(value)) setEdit((current) => (current === submitted ? null : current));
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape" && dirty) {
+    if (e.key !== "Escape") return;
+    setTyping(false);
+    if (dirty) {
       // Undo the edit instead of leaving the page.
       e.preventDefault();
       setEdit(null);
@@ -209,11 +215,14 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
           aria-labelledby={`${id}-label`}
           aria-invalid={localError ? true : undefined}
           aria-describedby={describedBy}
+          data-editing={typing || undefined}
           onChange={(e) => {
             setEdit(e.target.value);
+            setTyping(true);
             setLocalError(null);
           }}
           onKeyDown={onKey}
+          onBlur={() => setTyping(false)}
         />
         {s.unit && <span aria-hidden="true">{s.unit}</span>}
       </span>
