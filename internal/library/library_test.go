@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -586,7 +588,7 @@ func TestHealReparsesStoredItems(t *testing.T) {
 	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, "My Sintel", nil); err != nil {
 		t.Fatal(err)
 	}
-	backup := filepath.Join(root, "db", "phinema.db.pre-heal-v1.bak")
+	backup := filepath.Join(root, "db", "phinema.db.pre-v3.bak")
 	if _, err := os.Stat(backup); !os.IsNotExist(err) {
 		t.Fatalf("backup of an empty library: %v", err)
 	}
@@ -652,6 +654,46 @@ func TestHealReparsesStoredItems(t *testing.T) {
 	s = open(t, root)
 	if it := must(s.store.Item(saga[0])); it.Title != "01 Pioneer Saga 1 - Family Comedy" {
 		t.Errorf("read again after a restart: %+v", it)
+	}
+}
+
+// TestHealWaitsForABackup checks that without a backup nothing is read
+// again, that the status says so, and that the next start catches up.
+func TestHealWaitsForABackup(t *testing.T) {
+	root := t.TempDir()
+	s := open(t, root)
+	if err := s.store.AddTorrent(store.Torrent{InfoHash: "aa", Name: "Pioneer One", AddedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	err := s.store.AddItems([]store.Item{
+		{InfoHash: "aa", FileIndex: 0, Path: "Pioneer One - 101 - Arrival.avi", Size: 1, Title: "Pioneer One - 101 - Arrival", Kind: "movie", AddedAt: 1},
+		{InfoHash: "aa", FileIndex: 1, Path: "Pioneer One - 102 - Signal.avi", Size: 1, Title: "Pioneer One - 102 - Signal", Kind: "movie", AddedAt: 1},
+	}, metadata.Normalize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+
+	ensureBackup = func(*store.Store) (string, error) { return "", errors.New("disk full") }
+	t.Cleanup(func() { ensureBackup = (*store.Store).EnsureBackup })
+	s = open(t, root)
+	if it := must(s.store.Items())[0]; it.Kind != "movie" {
+		t.Errorf("read again without a backup: %+v", it)
+	}
+	if n := s.lib.Status().Notice; !strings.Contains(n, "disk full") {
+		t.Errorf("notice = %q", n)
+	}
+	s.close()
+
+	ensureBackup = (*store.Store).EnsureBackup
+	s = open(t, root)
+	for _, it := range must(s.store.Items()) {
+		if it.Kind != "episode" {
+			t.Errorf("not read again once backed up: %+v", it)
+		}
+	}
+	if n := s.lib.Status().Notice; n != "" {
+		t.Errorf("notice after catching up = %q", n)
 	}
 }
 

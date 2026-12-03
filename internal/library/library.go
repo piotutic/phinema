@@ -96,6 +96,7 @@ type Library struct {
 	mu       sync.Mutex
 	loopback string         // base URL ffmpeg reads streams from
 	thumbing map[int64]bool // thumbnails being made
+	notice   string         // see Status.Notice
 	evictMu  sync.Mutex
 
 	probes      flight              // probes and sidecar conversions in progress
@@ -139,6 +140,8 @@ type Status struct {
 	// needs ffprobe as well as ffmpeg.
 	Media   bool
 	Offline bool
+	// Notice is a problem with the library the owner should know of, or "".
+	Notice string
 }
 
 // New builds a Library. Call Start to restore torrents and begin background work.
@@ -169,6 +172,12 @@ func New(opts Options) *Library {
 	}
 	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.Evict() })
 	return l
+}
+
+func (l *Library) setNotice(s string) {
+	l.mu.Lock()
+	l.notice = s
+	l.mu.Unlock()
 }
 
 // SetLoopback tells the library the base URL of this server's own stream
@@ -744,7 +753,10 @@ func (l *Library) Status() Status {
 	for _, s := range l.engine.Stats() {
 		used += s.Completed
 	}
-	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.ffmpeg != "", Media: l.tools.Available(), Offline: l.offline}
+	l.mu.Lock()
+	notice := l.notice
+	l.mu.Unlock()
+	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.ffmpeg != "", Media: l.tools.Available(), Offline: l.offline, Notice: notice}
 }
 
 // Evict brings the cache back under its limit by deleting the data of the

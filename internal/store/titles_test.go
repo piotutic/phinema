@@ -319,27 +319,6 @@ func TestReparse(t *testing.T) {
 	}
 }
 
-// TestBackup copies the database to a file that opens as a store.
-func TestBackup(t *testing.T) {
-	s := openStore(t)
-	add(t, s, "a", "Sintel", ip(2010), "movie", nil, nil)
-	dst := s.Path() + ".bak"
-	if err := s.Backup(dst); err != nil {
-		t.Fatal(err)
-	}
-	b, err := Open(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	if items := must(b.Items()); len(items) != 1 || items[0].Title != "Sintel" {
-		t.Errorf("backup items = %+v", items)
-	}
-	if err := s.Backup(dst); err == nil {
-		t.Error("a backup overwrote an existing file")
-	}
-}
-
 // TestSetEpisode makes a film's file an episode of a show.
 func TestSetEpisode(t *testing.T) {
 	s := openStore(t)

@@ -2,7 +2,6 @@ package library
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -50,8 +49,14 @@ func (l *Library) heal() (int, error) {
 	}
 	// Without a copy of the library as it was, nothing is changed: the old
 	// readings still work, and the next start tries again.
-	if due > 0 && !l.backup() {
-		return 0, nil
+	if due > 0 {
+		file, err := ensureBackup(l.store)
+		if err != nil {
+			l.log.Warn("file names not read again: the database could not be backed up first", "error", err)
+			l.setNotice(fmt.Sprintf("Some files are shown as an older Phinema read them: the database could not be backed up before reading them again (%v).", err))
+			return 0, nil
+		}
+		l.log.Info("reading file names again; the database was backed up first", "backup", file)
 	}
 
 	changed := 0
@@ -98,23 +103,17 @@ func (l *Library) heal() (int, error) {
 		}
 		l.meta.ForgetOthers(keep)
 	}
+	// The backup guarded this reading; the next one makes its own.
+	if due > 0 {
+		if err := l.store.ForgetBackup(); err != nil {
+			return changed, err
+		}
+	}
 	return changed, nil
 }
 
-// backup copies the database next to itself before the first reading with
-// this parser version changes it, once. It reports whether a copy exists.
-func (l *Library) backup() bool {
-	dst := fmt.Sprintf("%s.pre-heal-v%d.bak", l.store.Path(), ParserVersion)
-	if _, err := os.Stat(dst); err == nil {
-		return true
-	}
-	if err := l.store.Backup(dst); err != nil {
-		l.log.Warn("file names not read again: the database could not be backed up first", "path", dst, "error", err)
-		return false
-	}
-	l.log.Info("database backed up before reading file names again", "path", dst)
-	return true
-}
+// ensureBackup is the backup heal needs first; tests make it fail.
+var ensureBackup = (*store.Store).EnsureBackup
 
 // userSet reports whether the user decided what an item is, so that a new
 // reading of its file name must not move it to another title: they named it
