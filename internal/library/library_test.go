@@ -166,7 +166,9 @@ func TestMagnetBecomesItemsOnceMetadataArrives(t *testing.T) {
 	seed := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{"Sintel.2010.mp4": movie})
 	s := open(t, t.TempDir())
 
-	added, err := s.lib.AddMagnet(seed.Magnet())
+	// The magnet names no peer, so metadata cannot arrive before the seeder
+	// is connected below: the torrent is pending until then.
+	added, err := s.lib.AddMagnet("magnet:?xt=urn:btih:" + seed.Meta.InfoHash + "&dn=Sintel.2010.mp4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +177,12 @@ func TestMagnetBecomesItemsOnceMetadataArrives(t *testing.T) {
 	}
 	if _, pending, _ := s.lib.Snapshot(); len(pending) != 1 || pending[0].InfoHash != seed.Meta.InfoHash {
 		t.Fatalf("pending = %+v", pending)
+	}
+	if items := s.items(t); len(items) != 0 {
+		t.Fatalf("items before metadata: %+v", items)
+	}
+	if !seed.Connect(s.engine) {
+		t.Fatal("magnet not loaded in the engine")
 	}
 
 	var items []Item
