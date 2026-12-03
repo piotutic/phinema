@@ -1,18 +1,17 @@
-// What the player asks the server besides the stream: media info (polled
-// while subtitles are being prepared), live download stats (polled every
-// second) and the show's episodes. Every poll stops when the player closes.
+// What the player asks the server besides the stream and subtitles (see
+// Subtitles.tsx): media info, live download stats (polled every second) and
+// the show's episodes. Every poll stops when the player closes.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ItemStats, type MediaInfo, type TitleDetail } from "../api";
 
 const STATS_MS = 1000;
-const EXTRACT_POLL_MS = 2000;
 
 /**
  * Media info, or null while it loads and when it cannot be had (no ffmpeg,
  * an unreadable file): the player then simply does without it.
  */
-export function useMediaInfo(id: number): { media: MediaInfo | null; settled: boolean; prepareSubtitles: () => Promise<void> } {
+export function useMediaInfo(id: number): { media: MediaInfo | null; settled: boolean } {
   const [media, setMedia] = useState<MediaInfo | null>(null);
   const [settled, setSettled] = useState(false);
   const alive = useRef(true);
@@ -39,22 +38,7 @@ export function useMediaInfo(id: number): { media: MediaInfo | null; settled: bo
     };
   }, [load]);
 
-  // Follow a running extraction until it settles.
-  const running = media?.subtitleExtraction?.state === "running";
-  useEffect(() => {
-    if (!running) return;
-    const t = window.setInterval(() => void load(), EXTRACT_POLL_MS);
-    return () => window.clearInterval(t);
-  }, [running, load]);
-
-  const prepareSubtitles = useCallback(async () => {
-    const extraction = await api.extractSubtitles(id);
-    if (!alive.current) return;
-    setMedia((m) => (m ? { ...m, subtitleExtraction: extraction } : m));
-    if (extraction.state === "ready") await load();
-  }, [id, load]);
-
-  return { media, settled, prepareSubtitles };
+  return { media, settled };
 }
 
 /** Peers, speeds and downloaded ranges, every second while the tab is visible. */

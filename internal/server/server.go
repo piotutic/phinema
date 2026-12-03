@@ -85,7 +85,6 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/items/{id}/thumb", s.getThumb)
 	mux.HandleFunc("GET /api/items/{id}/media", s.getMedia)
 	mux.HandleFunc("GET /api/items/{id}/subtitles/{track}", s.getSubtitle)
-	mux.HandleFunc("POST /api/items/{id}/subtitles/extract", s.extractSubtitles)
 	mux.HandleFunc("GET /api/items/{id}/stats", s.getItemStats)
 	mux.HandleFunc("GET /api/items/{id}/preview", s.getPreview)
 	mux.HandleFunc("POST /api/items/{id}/sessions", s.startSession)
@@ -419,6 +418,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	var content io.ReadSeeker = f
 	if sid := r.URL.Query().Get("session"); sid != "" {
 		if content, err = s.conv.Pace(r.Context(), sid, f); err != nil {
+			s.fail(w, err)
+			return
+		}
+	} else if run := r.URL.Query().Get("subtitles"); run != "" {
+		if content, err = s.lib.PaceSubtitles(r.Context(), run, f, f.Size); err != nil {
 			s.fail(w, err)
 			return
 		}

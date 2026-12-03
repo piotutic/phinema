@@ -183,6 +183,9 @@ func run(log *slog.Logger) error {
 	}
 
 	log.Info("shutting down")
+	// Subtitle extraction before the streams close under it: a run whose
+	// stream ended would look finished.
+	lib.StopSubtitles()
 	// Conversions first: their ffmpeg reads hold stream requests open.
 	conv.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

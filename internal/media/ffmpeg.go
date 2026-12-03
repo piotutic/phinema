@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +20,7 @@ var ErrUnavailable = errors.New("ffmpeg and ffprobe are not installed")
 var ErrBusy = errors.New("too many requests for preview frames")
 
 // Time limits per run. Probing and extraction read through the torrent, so
-// they wait for peers; extraction reads the whole file.
+// they wait for peers; extraction may read the whole file.
 const (
 	probeTimeout   = 2 * time.Minute
 	convertTimeout = 30 * time.Second
@@ -56,8 +55,14 @@ func NewTools(ffmpeg, ffprobe string) *Tools {
 		probe:   make(chan struct{}, 2),
 		convert: make(chan struct{}, 2),
 		frame:   make(chan struct{}, 2),
-		// Each extraction downloads a whole file; one at a time.
-		extract: make(chan struct{}, 1),
+		// Subtitle extraction has a bound of its own rather than sharing
+		// the conversion setting: a run only demuxes, which costs little
+		// processor time, and spends most of its life waiting for its
+		// players (it is paced to them), so taking a conversion slot would
+		// keep a conversion from starting for nothing. The bound is on
+		// open streams and processes: a run per player region, a few
+		// players at a time; more runs wait their turn, and say so.
+		extract: make(chan struct{}, 4),
 	}
 }
 
@@ -98,29 +103,6 @@ func (t *Tools) ConvertSubtitle(ctx context.Context, src, format, charenc, out s
 	}
 	args = append(args, "-i", src, "-map", "0:s:0", "-c:s", "webvtt", "-f", "webvtt", "-y", out+".tmp")
 	return t.write(ctx, t.convert, convertTimeout, args, map[string]string{out: out + ".tmp"})
-}
-
-// ExtractSubtitles reads the video at a loopback URL from start to end and
-// writes each of the given text subtitle streams, by stream index, to its
-// WebVTT file. All are written, or none.
-func (t *Tools) ExtractSubtitles(ctx context.Context, url string, outs map[int]string) error {
-	if len(outs) == 0 {
-		return errors.New("no subtitle streams to extract")
-	}
-	streams := make([]int, 0, len(outs))
-	for s := range outs {
-		streams = append(streams, s)
-	}
-	sort.Ints(streams)
-	args := []string{"-nostdin", "-loglevel", "error",
-		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats, "-i", url}
-	tmps := map[string]string{}
-	for _, s := range streams {
-		tmp := outs[s] + ".tmp"
-		args = append(args, "-map", "0:"+strconv.Itoa(s), "-c:s", "webvtt", "-f", "webvtt", "-y", tmp)
-		tmps[outs[s]] = tmp
-	}
-	return t.write(ctx, t.extract, extractTimeout, args, tmps)
 }
 
 // Frame writes one JPEG frame, width pixels wide, from at seconds into the
