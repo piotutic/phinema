@@ -55,6 +55,10 @@ func (x *Extraction) Reached() float64 {
 	return x.reached
 }
 
+// Started says whether ffmpeg has started: a run waits for a free slot
+// first.
+func (x *Extraction) Started() bool { return x.pid() != 0 }
+
 func (x *Extraction) pid() int {
 	x.mu.Lock()
 	defer x.mu.Unlock()

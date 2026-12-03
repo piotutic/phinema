@@ -210,7 +210,19 @@ type SubtitleText struct {
 	Run     string
 	Next    int64
 	Reached float64
+	// State is LiveQueued, LiveRunning or LiveDone.
+	State string
 }
+
+// States of the run behind a SubtitleText that is not whole.
+const (
+	// LiveQueued: as many runs as allowed are under way; this one waits.
+	LiveQueued  = "queued"
+	LiveRunning = "running"
+	// LiveDone: the run read to the end of the file; nothing more comes
+	// unless the player moves before where it started.
+	LiveDone = "done"
+)
 
 // Subtitle returns one of an item's subtitle tracks (see SubtitleTrack). A
 // subtitle file in the torrent is fetched and converted on first use. An

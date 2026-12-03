@@ -55,10 +55,14 @@ func NewTools(ffmpeg, ffprobe string) *Tools {
 		probe:   make(chan struct{}, 2),
 		convert: make(chan struct{}, 2),
 		frame:   make(chan struct{}, 2),
-		// Subtitle extraction only demuxes, which costs little processor
-		// time, but each run reads a file through the torrent; one per
-		// player, a few players at a time.
-		extract: make(chan struct{}, 3),
+		// Subtitle extraction has a bound of its own rather than sharing
+		// the conversion setting: a run only demuxes, which costs little
+		// processor time, and spends most of its life waiting for its
+		// players (it is paced to them), so taking a conversion slot would
+		// keep a conversion from starting for nothing. The bound is on
+		// open streams and processes: a run per player region, a few
+		// players at a time; more runs wait their turn, and say so.
+		extract: make(chan struct{}, 4),
 	}
 }
 

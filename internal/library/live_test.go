@@ -79,7 +79,14 @@ func liveStack(t *testing.T, video string, holdFrom, holdTo int64) (*stack, Item
 			return
 		}
 		defer f.Close()
-		http.ServeContent(w, r, "", time.Time{}, &heldReader{Stream: f, from: holdFrom, to: holdTo, done: r.Context().Done()})
+		var content io.ReadSeeker = &heldReader{Stream: f, from: holdFrom, to: holdTo, done: r.Context().Done()}
+		if run := r.URL.Query().Get("subtitles"); run != "" {
+			if content, err = s.lib.PaceSubtitles(r.Context(), run, content); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		}
+		http.ServeContent(w, r, "", time.Time{}, content)
 	}))
 	// Closed before the library (cleanups run last first), so held reads end.
 	t.Cleanup(ts.Close)
@@ -108,10 +115,20 @@ func (h *heldReader) Read(p []byte) (int, error) {
 	if h.pos < h.from && h.pos+int64(len(p)) > h.from {
 		p = p[:h.from-h.pos]
 	}
+	if streamRate > 0 {
+		p = p[:min(len(p), 4096)]
+	}
 	n, err := h.Stream.Read(p)
 	h.pos += int64(n)
+	if streamRate > 0 {
+		time.Sleep(time.Duration(n) * time.Second / time.Duration(streamRate))
+	}
 	return n, err
 }
+
+// streamRate, when set, limits each loopback stream to that many bytes a
+// second, like a torrent that is not all on disk yet.
+var streamRate int
 
 func (h *heldReader) Seek(off int64, whence int) (int64, error) {
 	pos, err := h.Stream.Seek(off, whence)

@@ -221,7 +221,8 @@ func TestPlayerAPI(t *testing.T) {
 		if header.Get("X-Subtitles") == "complete" {
 			return strings.HasPrefix(string(body), "WEBVTT") && strings.Contains(string(body), "Hello from inside")
 		}
-		if header.Get("X-Subtitles") != "partial" || header.Get("Cache-Control") != "no-store" || header.Get("X-Subtitles-Run") == "" {
+		if header.Get("X-Subtitles") != "partial" || header.Get("Cache-Control") != "no-store" || header.Get("X-Subtitles-Run") == "" ||
+			header.Get("X-Subtitles-State") == "" {
 			t.Fatalf("partial answer: headers %v", header)
 		}
 		parts.Write(body)

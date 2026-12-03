@@ -28,9 +28,12 @@ package library
 // torrent's data is evicted.
 //
 // A run reads through the stream as the player does, so it shares the
-// pieces the player fetches, and the torrent's bandwidth. It is not paced:
-// while a player keeps asking, it reads on as fast as the torrent allows,
-// and its open stream protects the torrent from eviction.
+// pieces the player fetches. It is paced to its players, as conversions are
+// (see PaceSubtitles): its reads wait while it has read more than
+// liveWindow past the furthest of them, so it never downloads much more
+// than playback will, and a player that jumps past it gets a new run
+// rather than one reading the gap. Its open stream protects the torrent
+// from eviction.
 
 import (
 	"context"
@@ -50,14 +53,21 @@ import (
 // few seconds while they show its tracks. A variable for tests.
 var liveIdle = 30 * time.Second
 
+// liveWindow is how many seconds of video past the furthest of its players
+// a run may read before its reads wait: enough that cues are always there
+// before they are due, even after a short skip forward, and little enough
+// that a paused or slow player does not have the rest of the file
+// downloaded for it. A variable for tests.
+var liveWindow = 180.0
+
 const (
 	// liveBefore is how many seconds before the asked position a run
 	// starts, for the cue showing there.
 	liveBefore = 10.0
 	// liveAhead is how far past where a run has read a player may be before
-	// a new run starts there. Closer than this, the run catches up sooner
-	// than a new one would be under way.
-	liveAhead = 90.0
+	// a new run starts there: a run that has fallen this far behind is
+	// reading what the player skipped.
+	liveAhead = 30.0
 	// liveRuns is how many runs an item may have at once, for players far
 	// apart in the same video.
 	liveRuns = 3
@@ -77,9 +87,25 @@ type liveRun struct {
 	duration float64       // the video's length in seconds; 0 when unknown
 
 	// Guarded by Library.mu.
-	seen     time.Time            // the last ask
-	players  map[string]time.Time // each player's last ask
-	complete bool                 // its files have become the item's subtitle files
+	seen     time.Time          // the last ask
+	players  map[string]liveAsk // each player's last ask
+	complete bool               // its files have become the item's subtitle files
+}
+
+// liveAsk is a player's last ask of a run.
+type liveAsk struct {
+	at   float64
+	seen time.Time
+}
+
+// ahead says whether the run has read more than liveWindow past the
+// furthest position its players asked from; l.mu is held.
+func (r *liveRun) ahead() bool {
+	furthest := r.x.From
+	for _, a := range r.players {
+		furthest = max(furthest, a.at)
+	}
+	return r.x.Reached() > furthest+liveWindow
 }
 
 // covers says whether the run answers a player at position at.
@@ -100,8 +126,8 @@ func (r *liveRun) covers(at float64) bool {
 // sharedWith says whether a player other than player asked for the run in
 // the last liveShared; l.mu is held.
 func (r *liveRun) sharedWith(player string, now time.Time) bool {
-	for p, t := range r.players {
-		if p != player && now.Sub(t) < liveShared {
+	for p, a := range r.players {
+		if p != player && now.Sub(a.seen) < liveShared {
 			return true
 		}
 	}
@@ -269,7 +295,7 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	}
 	now := time.Now()
 	r.seen = now
-	r.players[c.Player] = now
+	r.players[c.Player] = liveAsk{at: at, seen: now}
 	complete := r.complete
 	l.mu.Unlock()
 
@@ -280,10 +306,15 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 		return SubtitleText{}, fmt.Errorf("%w: the subtitles could not be extracted", ErrUnavailable)
 	}
 	finished := false
+	state := LiveRunning
 	select {
 	case <-r.x.Done():
-		finished = r.x.Err() == nil
+		// Not failed, so it read to the end.
+		finished, state = true, LiveDone
 	default:
+		if !r.x.Started() {
+			state = LiveQueued
+		}
 	}
 	from := c.From
 	if c.Run != r.id {
@@ -295,7 +326,56 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	if err != nil {
 		return SubtitleText{}, err
 	}
-	return SubtitleText{Cues: cues, Run: r.id, Next: next, Reached: r.x.Reached()}, nil
+	return SubtitleText{Cues: cues, Run: r.id, Next: next, Reached: r.x.Reached(), State: state}, nil
+}
+
+// PaceSubtitles wraps the stream a run reads (the run named by the
+// stream URL's subtitles= parameter) so that its reads wait while the run
+// is too far ahead of its players. ctx is the reading request's.
+func (l *Library) PaceSubtitles(ctx context.Context, run string, r io.ReadSeeker) (io.ReadSeeker, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, runs := range l.live {
+		for _, lr := range runs {
+			if lr.id == run {
+				return &pacedRun{ReadSeeker: r, l: l, r: lr, ctx: ctx}, nil
+			}
+		}
+	}
+	return nil, ErrNotFound
+}
+
+// livePace is how often a held read looks again.
+const livePace = 250 * time.Millisecond
+
+// pacedRun is a run's input: reads wait while the run is ahead.
+type pacedRun struct {
+	io.ReadSeeker
+	l   *Library
+	r   *liveRun
+	ctx context.Context
+}
+
+func (p *pacedRun) Read(b []byte) (int, error) {
+	for {
+		p.l.mu.Lock()
+		ahead := p.r.ahead()
+		p.l.mu.Unlock()
+		if !ahead {
+			break
+		}
+		t := time.NewTimer(livePace)
+		select {
+		case <-p.ctx.Done():
+			t.Stop()
+			return 0, p.ctx.Err()
+		case <-p.r.ctx.Done():
+			t.Stop()
+			return 0, p.r.ctx.Err()
+		case <-t.C:
+		}
+	}
+	return p.ReadSeeker.Read(b)
 }
 
 // liveRunFor returns the run that answers an ask from position at, starting
@@ -372,7 +452,7 @@ func (l *Library) startLive(it store.Item, info media.Info, url string, from flo
 		clock = info.Video.Index
 	}
 	ctx, cancel := context.WithCancel(l.ctx)
-	x, err := l.tools.Extract(ctx, url, from, clock, outs)
+	x, err := l.tools.Extract(ctx, url+"?subtitles="+id, from, clock, outs)
 	if err != nil {
 		cancel()
 		if err == media.ErrUnavailable {
@@ -382,7 +462,7 @@ func (l *Library) startLive(it store.Item, info media.Info, url string, from flo
 	}
 	r := &liveRun{
 		id: id, x: x, outs: outs, ctx: ctx, stop: cancel, done: make(chan struct{}), duration: info.Duration,
-		seen: time.Now(), players: map[string]time.Time{},
+		seen: time.Now(), players: map[string]liveAsk{},
 	}
 	l.live[it.ID] = append(l.live[it.ID], r)
 	l.wg.Add(1)

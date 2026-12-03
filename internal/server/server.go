@@ -407,6 +407,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
+	} else if run := r.URL.Query().Get("subtitles"); run != "" {
+		if content, err = s.lib.PaceSubtitles(r.Context(), run, f); err != nil {
+			s.fail(w, err)
+			return
+		}
 	}
 
 	if ct := contentType(f.Name); ct != "" {

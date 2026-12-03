@@ -189,7 +189,9 @@ func (s *Server) getMedia(w http.ResponseWriter, r *http.Request) {
 // X-Subtitles-Run and X-Subtitles-Next headers; each answer has the cues
 // extracted since the last. Such an answer says "X-Subtitles: partial", and
 // X-Subtitles-Reached says how far into the file, in seconds, extraction
-// has read. A whole track says "X-Subtitles: complete".
+// has read, and X-Subtitles-State whether it is "queued" (waiting for other
+// extractions), "running" or "done" (it read to the end: nothing more comes
+// unless the player moves back). A whole track says "X-Subtitles: complete".
 func (s *Server) getSubtitle(w http.ResponseWriter, r *http.Request) {
 	id, ok := itemID(w, r)
 	if !ok {
@@ -233,6 +235,7 @@ func (s *Server) getSubtitle(w http.ResponseWriter, r *http.Request) {
 		h.Set("X-Subtitles-Run", text.Run)
 		h.Set("X-Subtitles-Next", strconv.FormatInt(text.Next, 10))
 		h.Set("X-Subtitles-Reached", strconv.FormatFloat(text.Reached, 'f', 1, 64))
+		h.Set("X-Subtitles-State", text.State)
 		_, _ = w.Write(text.Cues)
 		return
 	}
