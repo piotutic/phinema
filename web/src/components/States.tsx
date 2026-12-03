@@ -1,5 +1,5 @@
 import { refreshLibrary } from "../library";
-import { href } from "../router";
+import { href } from "../shared/nav/router";
 import { openAdd } from "../ui";
 import { Icon } from "./Icons";
 import { plural } from "../format";

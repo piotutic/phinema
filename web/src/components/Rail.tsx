@@ -1,4 +1,4 @@
-import { href, type Route } from "../router";
+import { href, type Route } from "../shared/nav/router";
 import { openAdd, useAddOpen } from "../ui";
 import { Icon, type IconName } from "./Icons";
 

@@ -1,5 +1,5 @@
 import { Icon } from "../components/Icons";
-import { href } from "../router";
+import { href } from "../shared/nav/router";
 
 export function NotFoundPage() {
   return (

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent,
 import type { Setting, SettingValue } from "../../api";
 import { Picker, Segmented, Switch } from "../../components/Controls";
 import { Icon } from "../../components/Icons";
-import { focusables, focusElement } from "../../nav/focus";
+import { focusables, focusElement } from "../../shared/nav/focus";
 import type { Save } from "../SettingsPage";
 import { suggestionsFor } from "../../features/settings";
 
@@ -159,7 +159,7 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
   const [base, setBase] = useState(saved);
   const [localError, setLocalError] = useState<string | null>(null);
   // Typed in since it was focused, saved or reverted: only then do Up and
-  // Down go to the suggestions instead of the next row (see nav/keys).
+  // Down go to the suggestions instead of the next row (see shared/nav/keys).
   const [typing, setTyping] = useState(false);
   // A save elsewhere (a reset) moves the value; follow it unless editing.
   if (saved !== base) {

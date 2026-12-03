@@ -6,7 +6,7 @@ import { ErrorState, GridSkeleton } from "../components/States";
 import { genreCounts, itemsByTitle, sortTitles } from "../derive";
 import { plural } from "../format";
 import { useLibrary } from "../library";
-import { entryKey, href, navigate, useLocation, type BrowseKind, type SortKey } from "../router";
+import { entryKey, href, navigate, useLocation, type BrowseKind, type SortKey } from "../shared/nav/router";
 
 const sortOptions: { value: SortKey; label: string }[] = [
   { value: "recent", label: "Recently added" },

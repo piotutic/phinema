@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Icon } from "../components/Icons";
-import { focusables, focusElement, isNavigable } from "../nav/focus";
+import { focusables, focusElement, isNavigable } from "../shared/nav/focus";
 
 type Props = {
   /** Names the toggle button (data-panel-toggle) that opened it. */

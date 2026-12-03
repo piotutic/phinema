@@ -3,7 +3,7 @@ import { api, type Item, type Title } from "../../api";
 import { ConfirmDialog } from "../../components/Dialog";
 import { fileName, formatSize, plural } from "../../format";
 import { dropItem, refreshLibrary } from "../../library";
-import { href, navigate } from "../../router";
+import { href, navigate } from "../../shared/nav/router";
 import { toast } from "../../toast";
 
 type Props = {

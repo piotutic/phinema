@@ -8,7 +8,7 @@ import { ErrorState } from "../components/States";
 import { episodeCode, playTarget } from "../derive";
 import { formatRuntime, plural, resolutionOf } from "../format";
 import { refreshLibrary, replaceItem, useLibrary } from "../library";
-import { href } from "../router";
+import { href } from "../shared/nav/router";
 import { useStatus } from "../status";
 import { toast } from "../toast";
 import { Episodes } from "./title/Episodes";

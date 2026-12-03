@@ -174,9 +174,10 @@ errors with `s.fail`, write JSON. Add the call to `web/src/api.ts` (later
 `shared/api/<domain>.ts`) and a fake to `web/mock/plugin.ts`.
 
 **Add a page.** Add the route to `Route`, `parseHash` and `href` in
-`router.ts`; create `features/<name>/index.ts` exporting the page; render it
-in `Screen` and `titleFor` in `App.tsx`, and link it from `Rail.tsx`. Before
-W1-W3 land, each legacy import of the new feature needs a baseline line.
+`shared/nav/router.ts`; create `features/<name>/index.ts` exporting the
+page; render it in `Screen` and `titleFor` in `App.tsx`, and link it from
+`Rail.tsx`. Before W2-W3 land, each legacy import of the new feature needs a
+baseline line.
 
 ## Backlog: where things are today and what moves
 
@@ -236,8 +237,8 @@ the table, budgets and baseline in the same commit.
 
 ### Web
 
-Today: 11 files at the top of `web/src`, plus `pages/`, `components/`,
-`nav/`, `player/` (22 files, no entry point) and `styles/` (all CSS).
+Today: 10 files at the top of `web/src`, plus `pages/`, `components/`,
+`player/` (22 files, no entry point) and `styles/` (all CSS).
 `api.ts` has 40 exports. Concepts with copies: qualities (`player/direct.ts`,
 `media`, the settings schema), subtitle sizes (`player/prefs.ts`, the
 schema), codec names (`player/labels.ts`, `media.codecName`), and the schema
@@ -247,7 +248,6 @@ Moves, in order. `shared/` may not import legacy code, so each step only
 moves code whose imports have moved already; in this order no step needs a
 new baseline line. Each runs `pnpm check --prune`.
 
-- **W1. shared/nav.** `nav/*` and `router.ts`.
 - **W2. shared/api, shared/lib.** `api.ts` splits into `shared/api/client.ts`
   (`request`, `ApiError`, `errorText`), `library.ts` (items, titles,
   torrents, matching, progress), `playback.ts` (media info, subtitles,

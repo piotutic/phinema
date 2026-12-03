@@ -3,7 +3,7 @@
 
 import type { Item, Library, Title } from "./api";
 import { isInProgress, isWatched } from "./format";
-import type { SortKey } from "./router";
+import type { SortKey } from "./shared/nav/router";
 
 export function itemsByTitle(lib: Library): Map<number, Item[]> {
   const map = new Map<number, Item[]>();

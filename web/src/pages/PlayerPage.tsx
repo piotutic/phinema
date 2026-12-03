@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, type Item } from "../api";
 import { Icon } from "../components/Icons";
-import { focusElement } from "../nav/focus";
+import { focusElement } from "../shared/nav/focus";
 import { Player } from "../player/Player";
-import { goBack, href } from "../router";
+import { goBack, href } from "../shared/nav/router";
 
 type LoadError = { text: string; gone: boolean };
 

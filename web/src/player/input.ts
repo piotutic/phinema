@@ -15,7 +15,7 @@
 // controls, then leaves; that order lives in the Player's Back handler.
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { topDialog } from "../nav/focus";
+import { topDialog } from "../shared/nav/focus";
 
 const HIDE_AFTER_MS = 3200;
 

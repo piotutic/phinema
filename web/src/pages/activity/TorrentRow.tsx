@@ -3,7 +3,7 @@ import type { Item, TransferState } from "../../api";
 import { Icon } from "../../components/Icons";
 import { episodeCode } from "../../derive";
 import { fileName, formatRate, formatSize, peersText, percent, plural, titleHue } from "../../format";
-import { href } from "../../router";
+import { href } from "../../shared/nav/router";
 import { isActive, type Torrent } from "./torrents";
 
 /** A span, so it can sit inside a button. */

@@ -6,7 +6,7 @@ import { Modal } from "../../components/Dialog";
 import { Icon } from "../../components/Icons";
 import { fileName } from "../../format";
 import { refreshLibrary, useLibrary } from "../../library";
-import { href, navigate } from "../../router";
+import { href, navigate } from "../../shared/nav/router";
 import { useStatus } from "../../status";
 import { toast } from "../../toast";
 

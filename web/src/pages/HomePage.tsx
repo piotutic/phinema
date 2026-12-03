@@ -7,9 +7,9 @@ import { Icon } from "../components/Icons";
 import { continueWatching, episodeCode, genreCounts, itemsByTitle, playTarget, sortTitles, type ResumeEntry } from "../derive";
 import { formatRemaining, formatRuntime, plural, resolutionOf } from "../format";
 import { useLibrary } from "../library";
-import { focusElement, scrollBehavior } from "../nav/focus";
-import { useBackHandler } from "../nav/keys";
-import { href } from "../router";
+import { focusElement, scrollBehavior } from "../shared/nav/focus";
+import { useBackHandler } from "../shared/nav/keys";
+import { href } from "../shared/nav/router";
 import { useStatus } from "../status";
 
 const ROW_CAP = 12;

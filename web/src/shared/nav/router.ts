@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { rememberFocus } from "./nav/focus";
+import { rememberFocus } from "./focus";
 
 // Hash routes. Each history entry carries its depth inside the app, so Back
 // knows whether there is an in-app page to return to or it should go Home.

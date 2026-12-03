@@ -1,7 +1,7 @@
 // The remote: arrows move focus, Enter activates (native), Back goes back.
 
 import { useEffect, useRef } from "react";
-import { goBack } from "../router";
+import { goBack } from "./router";
 import { topDialog } from "./focus";
 import { move, type Direction } from "./spatial";
 

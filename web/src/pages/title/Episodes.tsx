@@ -4,7 +4,7 @@ import { Art } from "../../components/Art";
 import { Progress } from "../../components/Cards";
 import { Icon } from "../../components/Icons";
 import { formatRemaining, formatRuntime, fraction, isInProgress, isWatched } from "../../format";
-import { href } from "../../router";
+import { href } from "../../shared/nav/router";
 
 type Props = {
   titleName: string;

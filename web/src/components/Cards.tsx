@@ -2,7 +2,7 @@ import { memo } from "react";
 import type { Item, Title } from "../api";
 import { episodeCode } from "../derive";
 import { formatRemaining, fraction, isInProgress } from "../format";
-import { href } from "../router";
+import { href } from "../shared/nav/router";
 import { Art } from "./Art";
 import { Icon } from "./Icons";
 

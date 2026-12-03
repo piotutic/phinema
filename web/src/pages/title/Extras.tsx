@@ -3,7 +3,7 @@ import { Art } from "../../components/Art";
 import { Progress } from "../../components/Cards";
 import { Icon } from "../../components/Icons";
 import { fileName, formatRemaining, formatSize, fraction, isInProgress, isWatched, percent, plural, resolutionOf } from "../../format";
-import { href } from "../../router";
+import { href } from "../../shared/nav/router";
 
 /** A movie's files when there is more than one: pick which to play. */
 export function Versions({ items }: { items: Item[] }) {

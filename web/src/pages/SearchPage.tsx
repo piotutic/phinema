@@ -5,8 +5,8 @@ import { ErrorState, GridSkeleton } from "../components/States";
 import { itemsByTitle, searchIndex, searchLibrary, sortTitles, type SearchResults } from "../derive";
 import { plural } from "../format";
 import { useLibrary } from "../library";
-import { focusElement } from "../nav/focus";
-import { href, navigate } from "../router";
+import { focusElement } from "../shared/nav/focus";
+import { href, navigate } from "../shared/nav/router";
 
 /**
  * Filters the library as you type: titles, years and genres, then file names
