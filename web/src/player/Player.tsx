@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type WheelEvent } from "react";
 import { previewUrl, type Item, type Quality } from "../api";
 import { CopyLink } from "../components/CopyLink";
 import { Icon } from "../components/Icons";
@@ -315,6 +315,7 @@ export function Player({ item }: { item: Item }) {
   const streamUrl = new URL(item.streamUrl, window.location.href).href;
   const ahead = bufferedAhead(v.buffered, v.time);
   const selectedTrack = subs.tracks.find((t) => t.id === subs.selected);
+  const subtitleLabel = selectedTrack ? languageName(selectedTrack.language) || "On" : "Off";
   const isShow = Boolean(detail?.seasons?.length);
   const pipAvailable = videoRef.current ? canPip(videoRef.current as WebkitVideo) : false;
   const fsAvailable = videoRef.current ? canFullscreen(videoRef.current as WebkitVideo) : true;
@@ -323,6 +324,11 @@ export function Player({ item }: { item: Item }) {
   // video afterwards; keyboard and remote focus them as usual.
   const keepFocus = (e: MouseEvent) => {
     if (e.target instanceof Element && e.target.closest("button, [role='slider']")) e.preventDefault();
+  };
+  // Where the menus scroll sideways (phones), a mouse wheel scrolls them too.
+  const wheelTools = (e: WheelEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
   };
 
   return (
@@ -424,27 +430,30 @@ export function Player({ item }: { item: Item }) {
               </>
             )}
             <span className="player-row-gap" />
-            {isShow && <MenuButton icon="list" label="Episodes" panel="episodes" expanded={panel === "episodes"} onClick={() => togglePanel("episodes")} />}
-            {subs.tracks.length > 0 && !failure && (
-              <MenuButton icon="captions" label="Subtitles" panel="subtitles" expanded={panel === "subtitles"} onClick={() => togglePanel("subtitles")}>
-                {selectedTrack ? languageName(selectedTrack.language) || "On" : "Off"}
-              </MenuButton>
-            )}
-            {media && media.audio.length > 1 && !failure && (
-              <MenuButton icon="audio" label="Audio" panel="audio" expanded={panel === "audio"} onClick={() => togglePanel("audio")} />
-            )}
-            {conversionOn && choices.length > 1 && !failure && (
-              <MenuButton label={`Quality, ${choices.find((o) => o.value === quality)?.label ?? "Original"}`} panel="quality" expanded={panel === "quality"} onClick={() => togglePanel("quality")}>
-                {quality === "original" ? "Original" : quality}
-              </MenuButton>
-            )}
-            {!failure && (
-              <MenuButton label={`Speed, ${speedLabel(v.rate)}`} panel="speed" expanded={panel === "speed"} onClick={() => togglePanel("speed")}>
-                {v.rate}×
-              </MenuButton>
-            )}
-            {pipAvailable && !failure && <RoundButton icon="pip" label={pip ? "Exit picture in picture" : "Picture in picture"} pressed={pip} onClick={() => videoRef.current && togglePip(videoRef.current as WebkitVideo)} navId="player:pip" />}
-            {cast.available && !failure && <RoundButton icon="cast" label="Play on another screen" onClick={cast.prompt} navId="player:cast" />}
+            {/* Scrolls sideways where the row is too narrow for all of it; Fullscreen stays outside. */}
+            <div className="player-tools" onWheel={wheelTools}>
+              {isShow && <MenuButton icon="list" label="Episodes" panel="episodes" expanded={panel === "episodes"} onClick={() => togglePanel("episodes")} />}
+              {subs.tracks.length > 0 && !failure && (
+                <MenuButton icon="captions" label={`Subtitles, ${subtitleLabel}`} panel="subtitles" expanded={panel === "subtitles"} onClick={() => togglePanel("subtitles")}>
+                  {subtitleLabel}
+                </MenuButton>
+              )}
+              {media && media.audio.length > 1 && !failure && (
+                <MenuButton icon="audio" label="Audio" panel="audio" expanded={panel === "audio"} onClick={() => togglePanel("audio")} />
+              )}
+              {conversionOn && choices.length > 1 && !failure && (
+                <MenuButton label={`Quality, ${choices.find((o) => o.value === quality)?.label ?? "Original"}`} panel="quality" expanded={panel === "quality"} onClick={() => togglePanel("quality")}>
+                  {quality === "original" ? "Original" : quality}
+                </MenuButton>
+              )}
+              {!failure && (
+                <MenuButton label={`Speed, ${speedLabel(v.rate)}`} panel="speed" expanded={panel === "speed"} onClick={() => togglePanel("speed")}>
+                  {v.rate}×
+                </MenuButton>
+              )}
+              {pipAvailable && !failure && <RoundButton icon="pip" label={pip ? "Exit picture in picture" : "Picture in picture"} pressed={pip} onClick={() => videoRef.current && togglePip(videoRef.current as WebkitVideo)} navId="player:pip" />}
+              {cast.available && !failure && <RoundButton icon="cast" label="Play on another screen" onClick={cast.prompt} navId="player:cast" />}
+            </div>
             {fsAvailable && <RoundButton icon={fullscreen ? "fullscreenExit" : "fullscreen"} label={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={doFullscreen} navId="player:fullscreen" />}
           </div>
         </div>
@@ -466,7 +475,7 @@ export function Player({ item }: { item: Item }) {
       <div className={`player-lower${visible ? " raised" : ""}`}>
       <div className="player-notes" aria-live="polite">
         {resumedAt !== null && !failure && (
-          <p className="player-note">
+          <p className="player-note resume-note">
             Resumed at {formatClock(resumedAt)}
             <span aria-hidden="true"> · </span>
             <button type="button" className="link-button" onClick={startOver}>
@@ -477,7 +486,7 @@ export function Player({ item }: { item: Item }) {
         {compat.kind === "silent" && !conversionOn && !silentClosed && !failure && (
           <p className="player-note warn-note" role="alert">
             <Icon name="alert" />
-            <span>
+            <span title={`No sound in this browser. ${compat.reason}`}>
               <b>No sound in this browser.</b> {compat.reason}
             </span>
             <button type="button" className="link-button" onClick={() => setPanel("link")} data-panel-toggle="link">

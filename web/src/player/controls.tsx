@@ -53,7 +53,7 @@ export function MenuButton({ icon, label, children, onClick, panel, expanded }: 
   return (
     <button
       type="button"
-      className="text-btn"
+      className={icon ? "text-btn has-icon" : "text-btn"}
       aria-label={label}
       title={label}
       aria-haspopup="dialog"
