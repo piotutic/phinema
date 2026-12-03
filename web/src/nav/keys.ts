@@ -33,6 +33,21 @@ function textField(el: EventTarget | null): HTMLInputElement | HTMLTextAreaEleme
   return null;
 }
 
+/**
+ * Up and Down go to a field's suggestions only while it is being typed in
+ * (data-editing) and what it holds starts a longer suggestion. Otherwise,
+ * and on TVs without a suggestion list, they move between rows.
+ */
+function pickingSuggestion(field: HTMLInputElement | HTMLTextAreaElement | null): boolean {
+  if (!(field instanceof HTMLInputElement) || !field.list || field.dataset.editing === undefined) return false;
+  const typed = field.value.toLowerCase();
+  if (!typed) return false;
+  return [...field.list.options].some((o) => {
+    const v = o.value.toLowerCase();
+    return v !== typed && v.startsWith(typed);
+  });
+}
+
 // Pages may take Back first (Home scrolls to the top before leaving).
 const backHandlers: (() => boolean)[] = [];
 
@@ -68,6 +83,7 @@ function onKeyDown(e: KeyboardEvent) {
   const dir = directions[e.key];
   if (dir) {
     if (field && (horizontalKey(dir) || field instanceof HTMLTextAreaElement)) return;
+    if (pickingSuggestion(field)) return;
     if (e.target instanceof HTMLSelectElement) return;
     if (e.target instanceof HTMLInputElement && e.target.type === "range") return;
     // With nowhere to go, let the page scroll to show what is left.

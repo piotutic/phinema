@@ -48,10 +48,7 @@
   color: var(--muted);
   font-size: 0.85rem;
   line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .setting-error {
   color: var(--danger);
@@ -84,6 +81,12 @@
   width: 0.95rem;
   height: 0.95rem;
 }
+.setting-reset {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.2rem;
+}
 .saved {
   display: inline-grid;
   place-items: center;
@@ -111,21 +114,24 @@
   flex-basis: 100%;
   text-align: right;
 }
+/* One width per kind of control: text, numbers (with or without a unit). */
 .input-plain .input {
   width: 15rem;
 }
-.input-unit {
+.input-num {
   position: relative;
   display: inline-flex;
   align-items: center;
 }
-.input-unit .input {
+.input-num .input {
   width: 9.5rem;
-  padding-right: 3.6rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.input-unit > span {
+.input-num .input:not(:last-child) {
+  padding-right: 3.6rem;
+}
+.input-num > span {
   position: absolute;
   right: 0.85rem;
   color: var(--muted);

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { focusables, focusElement, focusStart, isNavigable } from "../nav/focus";
 import { Icon, type IconName } from "./Icons";
 
@@ -13,9 +14,24 @@ type ModalProps = {
   returnTo?: () => HTMLElement | null;
 };
 
+let openModals = 0;
+
 /**
- * A modal on <dialog>: the browser makes the page inert; spatial navigation
- * keeps arrows inside; Escape and the remote's Back close it.
+ * Makes the app behind the dialogs inert until the last one closes. Dialogs
+ * render outside #root, so they stay usable; the attribute also hides the
+ * page from assistive technology that ignores the modal state.
+ */
+function holdInert(): () => void {
+  if (openModals++ === 0) document.getElementById("root")?.setAttribute("inert", "");
+  return () => {
+    if (--openModals === 0) document.getElementById("root")?.removeAttribute("inert");
+  };
+}
+
+/**
+ * A modal on <dialog>, outside the app root, which is inert while it is
+ * open; spatial navigation keeps arrows inside; Escape and the remote's Back
+ * close it.
  */
 export function Modal({ title, children, onClose, actions, wide, returnTo }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -29,6 +45,7 @@ export function Modal({ title, children, onClose, actions, wide, returnTo }: Mod
     const dialog = ref.current;
     if (!dialog) return;
     const opener = document.activeElement;
+    const release = holdInert();
     dialog.showModal();
     const body = dialog.querySelector(".modal-body") ?? dialog;
     const start =
@@ -44,13 +61,14 @@ export function Modal({ title, children, onClose, actions, wide, returnTo }: Mod
     return () => {
       dialog.removeEventListener("cancel", onCancel);
       dialog.close();
+      release();
       const back = opener instanceof HTMLElement && opener.isConnected ? opener : returnRef.current?.();
       if (back && isNavigable(back)) focusElement(back);
       else focusStart();
     };
   }, []);
 
-  return (
+  return createPortal(
     <dialog
       ref={ref}
       className={wide ? "modal modal-wide" : "modal"}
@@ -70,7 +88,8 @@ export function Modal({ title, children, onClose, actions, wide, returnTo }: Mod
         <div className="modal-body">{children}</div>
         {actions && <footer className="modal-actions">{actions}</footer>}
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
 

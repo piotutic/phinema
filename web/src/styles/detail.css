@@ -4,6 +4,7 @@
   position: relative;
   min-height: 100vh;
   padding: 9vh var(--pad) 5rem;
+  overflow-x: clip;
 }
 .detail-backdrop {
   position: absolute;
@@ -26,6 +27,19 @@
 .detail-info {
   position: sticky;
   top: 9vh;
+  isolation: isolate;
+}
+/* A soft-edged shade right behind the heading and text, so they read on
+   bright backdrops (4.5:1 for muted text on white) while the rest of the
+   image keeps its light. */
+.detail-info::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -3rem -6rem -3rem calc(-1 * var(--pad));
+  background: linear-gradient(90deg, rgba(9, 11, 15, 0.84) calc(100% - 6rem), transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 3rem, #000 calc(100% - 3rem), transparent);
+  pointer-events: none;
 }
 .detail-title {
   font-size: 3.1rem;
@@ -285,7 +299,8 @@ a.episode:hover .still-play {
     grid-template-columns: minmax(0, 1fr);
   }
   .detail-info {
-    position: static;
+    position: relative;
+    top: auto;
   }
   .episodes {
     max-height: none;

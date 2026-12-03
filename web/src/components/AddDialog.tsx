@@ -67,7 +67,7 @@ export function AddDialog() {
   return (
     <Modal title="Add a torrent" onClose={closeAdd}>
       <form className="add-form" onSubmit={submit} noValidate>
-        <label className="field-label" htmlFor={`${id}-magnet`}>
+        <label className="field-label" id={`${id}-label`} htmlFor={`${id}-magnet`}>
           Magnet link
         </label>
         <div className="add-row">
@@ -86,8 +86,8 @@ export function AddDialog() {
               setMagnet(e.target.value);
               setError(null);
             }}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={`${id}-error`}
+            aria-labelledby={`${id}-label`}            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${id}-error` : undefined}
             data-autofocus
           />
           <button className="btn primary" type="submit" disabled={busy}>

@@ -32,18 +32,19 @@ var SkipSeconds = declare(Def{
 	Env: "PHINEMA_SKIP_SECONDS",
 }, 10)
 
-// languagePattern is a BCP 47 language as media info reports it (en,
-// pt-BR), or empty.
-const languagePattern = `([a-z]{2,3}(-[A-Z]{2})?)?`
+var (
+	subtitleRules = trackLanguage("a language code such as en or pt-BR, or empty")
+	audioRules    = trackLanguage("a language code such as en or ja, or empty")
+)
 
 // SubtitleLanguage turns on the subtitles in that language when a video
 // starts; empty leaves them off.
 var SubtitleLanguage = declare(Def{
 	Key: "playback.subtitle_language", Type: String, Group: groupPlayback,
-	Label:   "Subtitle language",
-	Help:    "Shows subtitles in this language when there are some, for example en or pt-BR. Empty is off.",
-	Env:     "PHINEMA_SUBTITLE_LANGUAGE",
-	Pattern: languagePattern, Format: "a language code such as en or pt-BR, or empty",
+	Label: "Subtitle language",
+	Help:  "Shows subtitles in this language when there are some, for example en or pt-BR. Empty is off.",
+	Env:   "PHINEMA_SUBTITLE_LANGUAGE",
+	Parse: subtitleRules.parse, Repair: subtitleRules.repair,
 }, "")
 
 // AudioLanguage picks the audio track in that language; empty keeps the
@@ -51,10 +52,10 @@ var SubtitleLanguage = declare(Def{
 // conversion where the browser cannot switch tracks itself.
 var AudioLanguage = declare(Def{
 	Key: "playback.audio_language", Type: String, Group: groupPlayback,
-	Label:   "Audio language",
-	Help:    "Plays the audio track in this language, for example en or ja. Empty keeps the file's default.",
-	Env:     "PHINEMA_AUDIO_LANGUAGE",
-	Pattern: languagePattern, Format: "a language code such as en or ja, or empty",
+	Label: "Audio language",
+	Help:  "Plays the audio track in this language, for example en or ja. Empty keeps the file's default.",
+	Env:   "PHINEMA_AUDIO_LANGUAGE",
+	Parse: audioRules.parse, Repair: audioRules.repair,
 }, "")
 
 // SubtitleSize is the size of subtitle text, relative to the video.
@@ -130,7 +131,7 @@ var MetadataLanguage = declare(Def{
 	Help:  "For example en-US or pt-BR.",
 	Env:   "PHINEMA_METADATA_LANGUAGE",
 	// TMDB takes an ISO 639-1 language with an optional ISO 3166-1 country.
-	Pattern: `[a-z]{2}(-[A-Z]{2})?`, Format: "a language tag such as en-US or pt-BR",
+	Parse: tmdbLanguage.parse, Repair: tmdbLanguage.repair,
 }, "en-US")
 
 // PeerPort is the port other BitTorrent clients connect to. 0 picks a random
