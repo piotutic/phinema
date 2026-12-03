@@ -58,7 +58,7 @@ var (
 	mediaNumbers = map[string]bool{"264": true, "265": true, "480": true, "576": true, "720": true, "1080": true, "2160": true}
 	// A running number in front of a name: "01 Name", "1 - Name", "1. Name",
 	// "1) Name" (see leadingIndex).
-	indexRe = regexp.MustCompile(`^(\d{1,3})(\s*-\s+|\.\s+|\)\s*|[ ._-]+)(\S.*)$`)
+	indexRe = regexp.MustCompile(`^(\d{1,4})(\s*-\s+|\.\s+|\)\s*|[ ._-]+)(\S.*)$`)
 	// The separators that set a running number off from a name.
 	indexSepRe = regexp.MustCompile(`^(\s*-\s+|\.\s+|\)\s*)$`)
 	// A copy's number at the end of a name: "Name (1)".
@@ -138,7 +138,7 @@ func leadingIndex(base string, any bool) (n int, rest string, ok bool) {
 	if m == nil {
 		return 0, "", false
 	}
-	if !any && !(len(m[1]) > 1 && m[1][0] == '0') && !indexSepRe.MatchString(m[2]) {
+	if !any && (len(m[1]) > 3 || !(len(m[1]) > 1 && m[1][0] == '0') && !indexSepRe.MatchString(m[2])) {
 		return 0, "", false
 	}
 	n, _ = strconv.Atoi(m[1])
@@ -152,10 +152,10 @@ func dropIndexes(paths []string) []string {
 	rests := make([]string, len(paths))
 	var nums []int
 	for i, p := range paths {
-		if seasonDir(path.Base(path.Dir(p))) {
+		base := strings.TrimSuffix(path.Base(p), path.Ext(p))
+		if _, ok := seasonEpisode(p, base, ""); ok {
 			continue
 		}
-		base := strings.TrimSuffix(path.Base(p), path.Ext(p))
 		if n, rest, ok := leadingIndex(base, false); ok {
 			nums = append(nums, n)
 			rests[i] = rest
@@ -191,19 +191,9 @@ func ParseName(filePath, torrentName string) Parsed {
 	base := strings.TrimSuffix(path.Base(filePath), path.Ext(filePath))
 	base = copyRe.ReplaceAllString(base, "")
 	p := parse(base)
-	// "Season 2/03 - Name" is episode 3 of season 2 of the show named by
-	// the folder above, or by the torrent.
-	if dir := path.Dir(filePath); p.Kind == "movie" && dir != "." {
-		if season, ok := seasonNumber(path.Base(dir)); ok {
-			if n, _, ok := leadingIndex(base, true); ok && n > 0 {
-				show := torrentName
-				if up := path.Dir(dir); up != "." && up != "/" {
-					show = path.Base(up)
-				}
-				if sp := parse(show); sp.Title != "" {
-					return Parsed{Title: sp.Title, Year: sp.Year, Kind: "episode", Season: &season, Episode: &n}
-				}
-			}
+	if p.Kind == "movie" {
+		if e, ok := seasonEpisode(filePath, base, torrentName); ok {
+			return e
 		}
 	}
 	if p.Title == "" {
@@ -303,20 +293,61 @@ func clean(s string) string {
 	return strings.Trim(s, " -([{")
 }
 
-var seasonDirRe = regexp.MustCompile(`(?i)^(?:(?:season|series)[ ._-]?(\d+)|s(\d{1,2}))$`)
+// A season folder: "Season 2", "S02", or the same after the show's name,
+// "Show S02", "Show.Season.2".
+var seasonDirRe = regexp.MustCompile(`(?i)^(?:(.*?\S)[ ._-]+)?(?:(?:season|series)[ ._-]?(\d+)|s(\d{1,2}))$`)
 
-func seasonDir(name string) bool {
-	return seasonDirRe.MatchString(strings.TrimSpace(name))
+// Words of a bonus video rather than an episode, and folders of them.
+var (
+	extrasRe       = regexp.MustCompile(`(?i)\b(making[ ._-]of|deleted[ ._-]scenes?|behind[ ._-]the[ ._-]scenes|featurettes?|trailers?|interviews?|bloopers?|sample)\b`)
+	extrasFolderRe = regexp.MustCompile(`(?i)^(extras|featurettes|bonus)$`)
+)
+
+// seasonEpisode reads "Season 2/03 - Name" as episode 3 of season 2 of the
+// show named by the season folder ("Show S02"), else by the folder above
+// it, else by the torrent. An index that starts with the season's number is
+// a compact one: "Season 1/101 - Name" is episode 1. Bonus videos, by their
+// name or their folder, are not episodes.
+func seasonEpisode(filePath, base, torrentName string) (Parsed, bool) {
+	dir := path.Dir(filePath)
+	if dir == "." || dir == "/" {
+		return Parsed{}, false
+	}
+	m := seasonDirRe.FindStringSubmatch(strings.TrimSpace(path.Base(dir)))
+	if m == nil {
+		return Parsed{}, false
+	}
+	season, _ := strconv.Atoi(m[2] + m[3])
+	n, rest, ok := leadingIndex(base, true)
+	if !ok || n == 0 || extrasRe.MatchString(rest) {
+		return Parsed{}, false
+	}
+	for _, part := range strings.Split(dir, "/") {
+		if extrasFolderRe.MatchString(strings.TrimSpace(part)) {
+			return Parsed{}, false
+		}
+	}
+	if n >= 100 && n/100 == season && n%100 > 0 {
+		n %= 100
+	}
+	show := m[1]
+	if show == "" {
+		show = torrentName
+		if up := path.Dir(dir); up != "." && up != "/" {
+			show = path.Base(up)
+		}
+	}
+	sp := parse(show)
+	if sp.Title == "" {
+		return Parsed{}, false
+	}
+	return Parsed{Title: sp.Title, Year: sp.Year, Kind: "episode", Season: &season, Episode: &n}, true
 }
 
-// seasonNumber reads the season of a "Season 2" or "S02" folder.
-func seasonNumber(name string) (int, bool) {
+// seasonDir reports a bare "Season 1" or "S01" folder, which names no show.
+func seasonDir(name string) bool {
 	m := seasonDirRe.FindStringSubmatch(strings.TrimSpace(name))
-	if m == nil {
-		return 0, false
-	}
-	n, err := strconv.Atoi(m[1] + m[2])
-	return n, err == nil
+	return m != nil && m[1] == ""
 }
 
 func group(s string, m []int, n int) string {
