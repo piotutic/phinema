@@ -11,7 +11,8 @@ import (
 
 // TestLiveSubtitlesTwoPlayers checks that two players far apart in one
 // video each keep a run of their own instead of replacing each other's,
-// and that a third region makes the run asked for least recently give way.
+// and that a fourth region waits while every run is in use, then takes
+// the place of one that is not.
 func TestLiveSubtitlesTwoPlayers(t *testing.T) {
 	ffmpeg, _ := exec.LookPath("ffmpeg")
 	video := liveVideo(t, ffmpeg, 300, 5)
@@ -34,26 +35,52 @@ func TestLiveSubtitlesTwoPlayers(t *testing.T) {
 		t.Errorf("runs used %v, running %d; want one each", runs, s.lib.liveRunCount(it.ID))
 	}
 
-	// A third player elsewhere: up to liveRuns runs, then the least
-	// recently asked one makes way.
+	// A third player elsewhere: up to liveRuns runs.
+	shared := liveShared
+	liveShared = 200 * time.Millisecond // under liveIdle in these tests
+	t.Cleanup(func() { liveShared = shared })
 	a.ask(t, 20)
 	c := &asker{lib: s.lib, id: it.ID, track: "e1", player: "c"}
 	c.ask(t, 200)
 	if n := s.lib.liveRunCount(it.ID); n != 3 {
 		t.Fatalf("%d runs for three players, want 3", n)
 	}
-	d := &asker{lib: s.lib, id: it.ID, track: "e1", player: "d"}
-	d.ask(t, 5) // before the start of the first run
-	if n := s.lib.liveRunCount(it.ID); n != 3 {
-		t.Errorf("%d runs, want at most %d", n, liveRuns)
-	}
-	s.lib.mu.Lock()
-	for _, r := range s.lib.live[it.ID] {
-		if r.id == b.run {
-			t.Error("the run asked for least recently was kept")
+	hasRun := func(id string) bool {
+		s.lib.mu.Lock()
+		defer s.lib.mu.Unlock()
+		for _, r := range s.lib.live[it.ID] {
+			if r.id == id {
+				return true
+			}
 		}
+		return false
 	}
-	s.lib.mu.Unlock()
+
+	// A fourth while all three are in use: it waits, and no run in use
+	// is stopped for it.
+	b.ask(t, 250)
+	d := &asker{lib: s.lib, id: it.ID, track: "e1", player: "d"}
+	if got := d.ask(t, 5); got.State != LiveQueued { // before the start of the first run
+		t.Errorf("fourth player: state %q, want queued", got.State)
+	}
+	if n := s.lib.liveRunCount(it.ID); n != 3 || !hasRun(a.run) || !hasRun(b.run) || !hasRun(c.run) {
+		t.Errorf("%d runs, kept a %v b %v c %v; want the three in use", n, hasRun(a.run), hasRun(b.run), hasRun(c.run))
+	}
+
+	// Once one has not been asked for a moment, it makes way.
+	time.Sleep(300 * time.Millisecond)
+	a.ask(t, 20)
+	c.ask(t, 200)
+	d.ask(t, 5)
+	if n := s.lib.liveRunCount(it.ID); n != 3 || hasRun(b.run) {
+		t.Errorf("%d runs, b's kept %v; want b's to make way", n, hasRun(b.run))
+	}
+	// Its own run starts once b's has let go of its process slot.
+	eventually(t, "the fourth player's run to start", func() bool {
+		a.ask(t, 20)
+		c.ask(t, 200)
+		return d.ask(t, 5).State != LiveQueued
+	})
 }
 
 // TestLiveSubtitlesDeletedItem checks that an ask racing the item's

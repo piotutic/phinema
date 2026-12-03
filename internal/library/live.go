@@ -16,7 +16,8 @@ package library
 // player that asks from outside every run gets a new run there, which
 // replaces the run it was following unless another player asked for that
 // one moments ago; an item has at most liveRuns runs, and the one asked for
-// least recently makes way. A new run starts with an input seek, which in
+// least recently makes way, unless every run is in use: the player then
+// waits its turn, answered from the nearest run. A new run starts with an input seek, which in
 // Matroska and MP4 files goes through the file's index, so cues for the new
 // position come without reading what lies between. A run nobody has asked
 // about for liveIdle is stopped, which kills ffmpeg, and its files are
@@ -70,10 +71,12 @@ const (
 	// liveRuns is how many runs an item may have at once, for players far
 	// apart in the same video.
 	liveRuns = 3
-	// liveShared is how recently another player must have asked for a run
-	// for it to be kept when one of its players moves away.
-	liveShared = 5 * time.Second
 )
+
+// liveShared is how recently a run must have been asked for to count as in
+// use: it is then not replaced when another of its players moves away, nor
+// stopped to make way for a new region. A variable for tests.
+var liveShared = 5 * time.Second
 
 // liveRun is one extraction run of an item.
 type liveRun struct {
@@ -197,14 +200,18 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	}
 
 	l.mu.Lock()
-	r, err := l.liveRunFor(it, info, url, at, c)
+	r, borrowed, err := l.liveRunFor(it, info, url, at, c)
 	if err != nil {
 		l.mu.Unlock()
 		return SubtitleText{}, err
 	}
-	now := time.Now()
-	r.seen = now
-	r.players[c.Player] = liveAsk{at: at, seen: now}
+	if !borrowed {
+		// A borrowed run is not this player's: its ask neither keeps the
+		// run in use nor paces it.
+		now := time.Now()
+		r.seen = now
+		r.players[c.Player] = liveAsk{at: at, seen: now}
+	}
 	complete := r.complete
 	l.mu.Unlock()
 
@@ -224,6 +231,9 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 		if !r.x.Started() {
 			state = LiveQueued
 		}
+	}
+	if borrowed {
+		state = LiveQueued
 	}
 	from := c.From
 	if c.Run != r.id {
@@ -322,10 +332,12 @@ func (p *pacedRun) Read(b []byte) (int, error) {
 }
 
 // liveRunFor returns the run that answers an ask from position at, starting
-// one when none covers it; l.mu is held.
-func (l *Library) liveRunFor(it store.Item, info media.Info, url string, at float64, c Cursor) (*liveRun, error) {
+// one when none covers it. borrowed says the run does not cover the
+// position: every run the item may have is in use, and the player waits
+// for one of them to end. l.mu is held.
+func (l *Library) liveRunFor(it store.Item, info media.Info, url string, at float64, c Cursor) (r *liveRun, borrowed bool, err error) {
 	if l.liveOff {
-		return nil, fmt.Errorf("%w: the server is shutting down", ErrUnavailable)
+		return nil, false, fmt.Errorf("%w: the server is shutting down", ErrUnavailable)
 	}
 	var best *liveRun
 	for _, r := range l.live[it.ID] {
@@ -335,23 +347,23 @@ func (l *Library) liveRunFor(it store.Item, info media.Info, url string, at floa
 		// The run the player follows, or else the one that started
 		// closest before it.
 		if r.id == c.Run {
-			return r, nil
+			return r, false, nil
 		}
 		if best == nil || r.x.From > best.x.From {
 			best = r
 		}
 	}
 	if best != nil {
-		return best, nil
+		return best, false, nil
 	}
 
 	// Checked under the lock, which forgetMedia takes after the item is
 	// deleted: a run is never started for an item that is gone.
 	if _, err := l.store.Item(it.ID); err != nil {
-		return nil, mapErr(err)
+		return nil, false, mapErr(err)
 	}
 	if err := os.MkdirAll(l.itemDir(it.ID), 0o755); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	now := time.Now()
 	runs := l.live[it.ID]
@@ -361,15 +373,33 @@ func (l *Library) liveRunFor(it store.Item, info media.Info, url string, at floa
 		}
 	}
 	if runs = l.live[it.ID]; len(runs) >= liveRuns {
-		oldest := runs[0]
-		for _, r := range runs[1:] {
-			if r.seen.Before(oldest.seen) {
+		// Make way by stopping the run asked for least recently, but only
+		// one nobody is using. When all are in use, the player is answered
+		// from the run nearest its position, as waiting its turn.
+		var oldest, nearest *liveRun
+		for _, r := range runs {
+			if now.Sub(r.seen) >= liveShared && (oldest == nil || r.seen.Before(oldest.seen)) {
 				oldest = r
 			}
+			if nearest == nil || distance(r, at) < distance(nearest, at) {
+				nearest = r
+			}
+		}
+		if oldest == nil {
+			return nearest, true, nil
 		}
 		l.dropLive(it.ID, oldest)
 	}
-	return l.startLive(it, info, url, max(at-liveBefore, 0))
+	r, err = l.startLive(it, info, url, max(at-liveBefore, 0))
+	return r, false, err
+}
+
+// distance is how many seconds position at is from what a run has read.
+func distance(r *liveRun, at float64) float64 {
+	if at < r.x.From {
+		return r.x.From - at
+	}
+	return max(at-r.x.Reached(), 0)
 }
 
 // dropLive stops a run and takes it off its item's list; l.mu is held.
