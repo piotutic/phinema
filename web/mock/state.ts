@@ -120,9 +120,9 @@ export class MockState {
     });
     movie("Spring", "Spring.2019.2160p.mkv", 2.1 * GB, 1 * day);
     movie("Charge", "Charge.2022.1080p.mp4", 690 * MB, 600, { cached: 210 * MB, peers: 23 });
-    movie("Sprite Fright", "Sprite.Fright.2021.1080p.mp4", 980 * MB, 4 * day);
+    const sprite = movie("Sprite Fright", "Sprite.Fright.2021.1080p.mp4", 980 * MB, 4 * day);
     movie("Agent 327: Operation Barbershop", "Agent.327.Operation.Barbershop.2017.mkv", 410 * MB, 20 * day);
-    movie("Coffee Run", "Coffee.Run.2020.1080p.mp4", 180 * MB, 15 * day);
+    const coffee = movie("Coffee Run", "Coffee.Run.2020.1080p.mp4", 180 * MB, 15 * day);
     movie("Nosferatu", "Nosferatu.1922.restored.mkv", 2.6 * GB, 60 * day, { pinned: true });
     movie("The General", "The.General.1926.mkv", 2.2 * GB, 55 * day, { progress: progress(1, 78, 20 * day) });
     movie("His Girl Friday", "His.Girl.Friday.1940.mkv", 2.4 * GB, 50 * day, { cached: 0.6 * GB });
@@ -158,6 +158,12 @@ export class MockState {
       peers: 6,
     });
     s2e1.infoHash = hex(0x9200);
+
+    // One torrent holding two titles, complete and shared now and then.
+    for (const [i, [t, file]] of ([[sprite, "Sprite.Fright.2021.2160p.mp4"], [coffee, "Coffee.Run.2020.2160p.mp4"]] as const).entries()) {
+      const it = this.addItem(t, `Blender.Open.Movies/${file}`, (i + 1) * 1.1 * GB, { ago: 6 * day, fileIndex: i, peers: 5 });
+      it.infoHash = hex(0x9300);
+    }
 
     const cam = this.addTitle("Caminandes");
     [1, 2, 3].forEach((e) =>
