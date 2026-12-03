@@ -5,7 +5,10 @@
   position: fixed;
   inset: 0;
   background: #000;
+  /* Clip, not hidden: hidden is still a scroll container, which focusing a
+     menu item (scrollIntoView) can scroll, shifting the whole player. */
   overflow: hidden;
+  overflow: clip;
   container-type: size;
   touch-action: manipulation;
   user-select: none;
@@ -13,6 +16,12 @@
 }
 .player:focus-visible {
   box-shadow: none;
+}
+/* The page under the player never scrolls, so no scrollbar comes and goes
+   (narrowing the video) when a menu opens. */
+html:has(.player),
+html:has(.player) body {
+  overflow: hidden;
 }
 .player.idle {
   cursor: none;
