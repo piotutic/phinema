@@ -42,7 +42,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/piotutic/phinema/internal/media"
@@ -156,100 +155,6 @@ func (r *liveRun) failed() bool {
 // little before the stated length (a last frame, audio that runs longer).
 func wholeEnough(reached, duration float64) bool {
 	return duration <= 0 || reached+2 >= max(duration*0.98, duration-30)
-}
-
-// cutShort says whether an item's whole subtitle files look like the work
-// of an extraction that was cut short, which earlier versions could keep:
-// on a video over 20 minutes, every track's last cue ends more than 10
-// minutes before the end. A track may well stop early (forced subtitles
-// often do), but all of them doing so is the sign. Files that cannot be
-// read, and tracks with no cues, are no evidence either way.
-func cutShort(files []string, duration float64) bool {
-	if duration <= 20*60 {
-		return false
-	}
-	seen := false
-	for _, f := range files {
-		end, ok := lastCueEnd(f)
-		if !ok {
-			continue
-		}
-		if end >= duration-10*60 {
-			return false
-		}
-		seen = true
-	}
-	return seen
-}
-
-// lastCueEnd returns the end time of the last cue in a WebVTT file.
-func lastCueEnd(path string) (float64, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, false
-	}
-	defer f.Close()
-	const tail = 16 << 10
-	if st, err := f.Stat(); err == nil && st.Size() > tail {
-		if _, err := f.Seek(-tail, io.SeekEnd); err != nil {
-			return 0, false
-		}
-	}
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return 0, false
-	}
-	at := strings.LastIndex(string(data), "-->")
-	if at < 0 {
-		return 0, false
-	}
-	fields := strings.Fields(string(data[at+3:]))
-	if len(fields) == 0 {
-		return 0, false
-	}
-	return vttTime(fields[0])
-}
-
-// vttTime parses a WebVTT timestamp: [hh:]mm:ss.ttt.
-func vttTime(s string) (float64, bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) < 2 || len(parts) > 3 {
-		return 0, false
-	}
-	secs := 0.0
-	for i, p := range parts {
-		n, err := strconv.ParseFloat(p, 64)
-		if err != nil || n < 0 {
-			return 0, false
-		}
-		if i < len(parts)-1 {
-			secs = (secs + n) * 60
-		} else {
-			secs += n
-		}
-	}
-	return secs, true
-}
-
-// dropCutShort deletes an item's whole subtitle files when they look cut
-// short (see cutShort), so that they are extracted again, and says whether
-// it did.
-func (l *Library) dropCutShort(id int64, info media.Info) bool {
-	var files []string
-	for _, s := range textTracks(info) {
-		files = append(files, l.subtitleFile(id, "e"+strconv.Itoa(s.Index)))
-	}
-	if !cutShort(files, info.Duration) {
-		return false
-	}
-	l.log.Warn("extracted subtitles end early; extracting them again", "item", id)
-	for _, f := range files {
-		os.Remove(f)
-	}
-	if err := l.store.SetSubtitlesExtracted(id, 0); err != nil {
-		l.log.Warn("could not record dropped subtitles", "item", id, "error", mapErr(err))
-	}
-	return true
 }
 
 // StopSubtitles stops every extraction run and refuses new ones. The server
