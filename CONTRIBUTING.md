@@ -39,6 +39,17 @@ PHINEMA_OFFLINE=true go run ./cmd/phinema
 go run ./cmd/devseed path/to/video.mp4          # prints a magnet link to paste
 ```
 
+## Architecture
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the modules, which may
+import which, the web layout and the restructuring still to do. Read it before
+a structural change. Two checks enforce its rules, and CI runs both:
+
+```sh
+go test ./internal/arch     # Go import table and exported-name budgets
+cd web && pnpm check        # web import boundaries
+```
+
 ## Commits
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
