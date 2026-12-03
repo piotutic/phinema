@@ -182,8 +182,10 @@ func (s *Server) getMedia(w http.ResponseWriter, r *http.Request) {
 //
 // An embedded text track that has not been extracted whole is extracted
 // while it is asked for (see library/live.go), and served in parts. The
-// player asks every few seconds with ?at= its playback position in seconds
-// and, after the first answer, run= and from= copied from the last answer's
+// player asks every few seconds with ?at= its playback position in seconds,
+// player= a name of its own (so players far apart in one video each keep
+// their run) and, after the first answer, run= and from= copied from the
+// last answer's
 // X-Subtitles-Run and X-Subtitles-Next headers; each answer has the cues
 // extracted since the last. Such an answer says "X-Subtitles: partial", and
 // X-Subtitles-Reached says how far into the file, in seconds, extraction
@@ -211,7 +213,11 @@ func (s *Server) getSubtitle(w http.ResponseWriter, r *http.Request) {
 		}
 		c.From = from
 	}
-	c.Run = q.Get("run")
+	c.Run, c.Player = q.Get("run"), q.Get("player")
+	if len(c.Run) > 64 || len(c.Player) > 64 {
+		writeError(w, http.StatusBadRequest, "run and player are short names")
+		return
+	}
 	text, err := s.lib.Subtitle(r.Context(), id, r.PathValue("track"), c)
 	if err != nil {
 		s.fail(w, err)

@@ -11,13 +11,16 @@ package library
 // cues where it plays soon after that part of the file is downloaded, and
 // more as the run reads on.
 //
-// One run per item serves every track and every player of it. A new run
-// replaces it when a player asks from a position it does not cover: before
-// where it started, or well past where it has read (a seek far ahead). The
-// new run starts with an input seek, which in Matroska and MP4 files goes
-// through the file's index, so cues for the new position come without
-// reading what lies between. A run nobody has asked about for liveIdle is
-// stopped, which kills ffmpeg, and its files are deleted.
+// A run serves every track and every player of an item whose position it
+// covers: from where it started to a little past where it has read. A
+// player that asks from outside every run gets a new run there, which
+// replaces the run it was following unless another player asked for that
+// one moments ago; an item has at most liveRuns runs, and the one asked for
+// least recently makes way. A new run starts with an input seek, which in
+// Matroska and MP4 files goes through the file's index, so cues for the new
+// position come without reading what lies between. A run nobody has asked
+// about for liveIdle is stopped, which kills ffmpeg, and its files are
+// deleted.
 //
 // A run from the start that reads to the end has extracted everything: its
 // files become the item's subtitle files, and from then on the tracks are
@@ -34,6 +37,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,9 +58,15 @@ const (
 	// a new run starts there. Closer than this, the run catches up sooner
 	// than a new one would be under way.
 	liveAhead = 90.0
+	// liveRuns is how many runs an item may have at once, for players far
+	// apart in the same video.
+	liveRuns = 3
+	// liveShared is how recently another player must have asked for a run
+	// for it to be kept when one of its players moves away.
+	liveShared = 5 * time.Second
 )
 
-// liveRun is an item's extraction run.
+// liveRun is one extraction run of an item.
 type liveRun struct {
 	id       string // never reused, so a cursor cannot mix two runs' files
 	x        *media.Extraction
@@ -67,8 +77,9 @@ type liveRun struct {
 	duration float64       // the video's length in seconds; 0 when unknown
 
 	// Guarded by Library.mu.
-	seen     time.Time // the last ask
-	complete bool      // its files have become the item's subtitle files
+	seen     time.Time            // the last ask
+	players  map[string]time.Time // each player's last ask
+	complete bool                 // its files have become the item's subtitle files
 }
 
 // covers says whether the run answers a player at position at.
@@ -84,6 +95,17 @@ func (r *liveRun) covers(at float64) bool {
 	default:
 		return at <= r.x.Reached()+liveAhead
 	}
+}
+
+// sharedWith says whether a player other than player asked for the run in
+// the last liveShared; l.mu is held.
+func (r *liveRun) sharedWith(player string, now time.Time) bool {
+	for p, t := range r.players {
+		if p != player && now.Sub(t) < liveShared {
+			return true
+		}
+	}
+	return false
 }
 
 // failed reports a run that ended with an error of its own, or that ended
@@ -210,18 +232,25 @@ func (l *Library) StopSubtitles() {
 	l.mu.Lock()
 	l.liveOff = true
 	var runs []*liveRun
-	for _, r := range l.live {
-		runs = append(runs, r)
+	for _, rs := range l.live {
+		runs = append(runs, rs...)
 	}
 	l.mu.Unlock()
+	stopRuns(runs)
+}
+
+// stopRuns stops runs and waits until they are cleaned up.
+func stopRuns(runs []*liveRun) {
 	for _, r := range runs {
 		r.stop()
+	}
+	for _, r := range runs {
 		<-r.done
 	}
 }
 
 // liveCues answers an ask for an embedded text track that has not been
-// extracted whole, starting or replacing the item's run as needed.
+// extracted whole, starting a run as needed.
 func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor) (SubtitleText, error) {
 	at := max(c.At, 0)
 	if info.Duration > 0 {
@@ -231,26 +260,16 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	if err != nil {
 		return SubtitleText{}, err
 	}
-	if err := os.MkdirAll(l.itemDir(it.ID), 0o755); err != nil {
-		return SubtitleText{}, err
-	}
 
 	l.mu.Lock()
-	if l.liveOff {
+	r, err := l.liveRunFor(it, info, url, at, c)
+	if err != nil {
 		l.mu.Unlock()
-		return SubtitleText{}, fmt.Errorf("%w: the server is shutting down", ErrUnavailable)
+		return SubtitleText{}, err
 	}
-	r := l.live[it.ID]
-	if r == nil || !r.covers(at) {
-		if r != nil {
-			r.stop()
-		}
-		if r, err = l.startLive(it, info, url, max(at-liveBefore, 0)); err != nil {
-			l.mu.Unlock()
-			return SubtitleText{}, err
-		}
-	}
-	r.seen = time.Now()
+	now := time.Now()
+	r.seen = now
+	r.players[c.Player] = now
 	complete := r.complete
 	l.mu.Unlock()
 
@@ -279,6 +298,66 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	return SubtitleText{Cues: cues, Run: r.id, Next: next, Reached: r.x.Reached()}, nil
 }
 
+// liveRunFor returns the run that answers an ask from position at, starting
+// one when none covers it; l.mu is held.
+func (l *Library) liveRunFor(it store.Item, info media.Info, url string, at float64, c Cursor) (*liveRun, error) {
+	if l.liveOff {
+		return nil, fmt.Errorf("%w: the server is shutting down", ErrUnavailable)
+	}
+	var best *liveRun
+	for _, r := range l.live[it.ID] {
+		if !r.covers(at) {
+			continue
+		}
+		// The run the player follows, or else the one that started
+		// closest before it.
+		if r.id == c.Run {
+			return r, nil
+		}
+		if best == nil || r.x.From > best.x.From {
+			best = r
+		}
+	}
+	if best != nil {
+		return best, nil
+	}
+
+	// Checked under the lock, which forgetMedia takes after the item is
+	// deleted: a run is never started for an item that is gone.
+	if _, err := l.store.Item(it.ID); err != nil {
+		return nil, mapErr(err)
+	}
+	if err := os.MkdirAll(l.itemDir(it.ID), 0o755); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	runs := l.live[it.ID]
+	for _, r := range runs {
+		if r.id == c.Run && !r.sharedWith(c.Player, now) {
+			l.dropLive(it.ID, r)
+		}
+	}
+	if runs = l.live[it.ID]; len(runs) >= liveRuns {
+		oldest := runs[0]
+		for _, r := range runs[1:] {
+			if r.seen.Before(oldest.seen) {
+				oldest = r
+			}
+		}
+		l.dropLive(it.ID, oldest)
+	}
+	return l.startLive(it, info, url, max(at-liveBefore, 0))
+}
+
+// dropLive stops a run and takes it off its item's list; l.mu is held.
+func (l *Library) dropLive(item int64, r *liveRun) {
+	r.stop()
+	l.live[item] = slices.DeleteFunc(l.live[item], func(o *liveRun) bool { return o == r })
+	if len(l.live[item]) == 0 {
+		delete(l.live, item)
+	}
+}
+
 // startLive starts a run of an item's extraction from the given second;
 // l.mu is held.
 func (l *Library) startLive(it store.Item, info media.Info, url string, from float64) (*liveRun, error) {
@@ -301,8 +380,11 @@ func (l *Library) startLive(it store.Item, info media.Info, url string, from flo
 		}
 		return nil, err
 	}
-	r := &liveRun{id: id, x: x, outs: outs, ctx: ctx, stop: cancel, done: make(chan struct{}), duration: info.Duration}
-	l.live[it.ID] = r
+	r := &liveRun{
+		id: id, x: x, outs: outs, ctx: ctx, stop: cancel, done: make(chan struct{}), duration: info.Duration,
+		seen: time.Now(), players: map[string]time.Time{},
+	}
+	l.live[it.ID] = append(l.live[it.ID], r)
 	l.wg.Add(1)
 	go l.watchLive(it.ID, r)
 	return r, nil
@@ -344,9 +426,7 @@ func (l *Library) watchLive(item int64, r *liveRun) {
 		case <-r.ctx.Done():
 			<-r.x.Done()
 			l.mu.Lock()
-			if l.live[item] == r {
-				delete(l.live, item)
-			}
+			l.dropLive(item, r)
 			l.mu.Unlock()
 			for _, f := range r.outs {
 				os.Remove(f) // already gone when they were kept
@@ -376,13 +456,19 @@ func (l *Library) keepLive(item int64, r *liveRun) {
 }
 
 // extractionState reports the extraction of an item's embedded text
-// subtitles; m is its stored media row and duration its length in seconds.
+// subtitles, by its most recently asked run; m is its stored media row and
+// duration its length in seconds.
 func (l *Library) extractionState(it store.Item, m store.Media, duration float64) *Extraction {
 	if m.SubtitlesAt != 0 {
 		return &Extraction{State: ExtractReady, Progress: 1}
 	}
 	l.mu.Lock()
-	r := l.live[it.ID]
+	var r *liveRun
+	for _, o := range l.live[it.ID] {
+		if r == nil || o.seen.After(r.seen) {
+			r = o
+		}
+	}
 	l.mu.Unlock()
 	switch {
 	case r == nil:

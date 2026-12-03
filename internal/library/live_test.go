@@ -122,17 +122,18 @@ func (h *heldReader) Seek(off int64, whence int) (int64, error) {
 // asker follows one track as a player does: it asks with its position and
 // the cursor of the last answer, and keeps every cue it is given.
 type asker struct {
-	lib   *Library
-	id    int64
-	track string
-	run   string
-	next  int64
-	cues  strings.Builder
+	lib    *Library
+	id     int64
+	track  string
+	player string
+	run    string
+	next   int64
+	cues   strings.Builder
 }
 
 func (a *asker) ask(t *testing.T, at float64) SubtitleText {
 	t.Helper()
-	got, err := a.lib.Subtitle(context.Background(), a.id, a.track, Cursor{At: at, Run: a.run, From: a.next})
+	got, err := a.lib.Subtitle(context.Background(), a.id, a.track, Cursor{At: at, Run: a.run, From: a.next, Player: a.player})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,10 +144,23 @@ func (a *asker) ask(t *testing.T, at float64) SubtitleText {
 	return got
 }
 
+// liveRunOf returns an item's most recently asked run, or nil.
 func (l *Library) liveRunOf(id int64) *liveRun {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.live[id]
+	var r *liveRun
+	for _, o := range l.live[id] {
+		if r == nil || o.seen.After(r.seen) {
+			r = o
+		}
+	}
+	return r
+}
+
+func (l *Library) liveRunCount(id int64) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.live[id])
 }
 
 // TestLiveSubtitlesWhole checks that players asking for an item's tracks at

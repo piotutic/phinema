@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -187,11 +188,14 @@ var trackRe = regexp.MustCompile(`^([es])(\d{1,6})$`)
 
 // Cursor is what a player says when it asks for an embedded track whose
 // extraction is not complete: At is its playback position in seconds, Run
-// and From the run and Next of its last answer ("" and 0 the first time).
+// and From the run and Next of its last answer ("" and 0 the first time),
+// and Player a name it keeps for as long as it is open, which tells players
+// on the same item apart.
 type Cursor struct {
-	At   float64
-	Run  string
-	From int64
+	At     float64
+	Run    string
+	From   int64
+	Player string
 }
 
 // SubtitleText is a subtitle track, whole or as far as it is extracted.
@@ -324,7 +328,7 @@ func (l *Library) subtitleFile(id int64, track string) string {
 // subtitles and previews; the item is gone.
 func (l *Library) forgetMedia(id int64) {
 	l.mu.Lock()
-	r := l.live[id]
+	runs := slices.Clone(l.live[id])
 	delete(l.probeFailed, id)
 	for k := range l.noPreview {
 		if k.item == id {
@@ -332,10 +336,7 @@ func (l *Library) forgetMedia(id int64) {
 		}
 	}
 	l.mu.Unlock()
-	if r != nil {
-		r.stop()
-		<-r.done
-	}
+	stopRuns(runs)
 	if err := os.RemoveAll(l.itemDir(id)); err != nil {
 		l.log.Warn("could not delete media files", "item", id, "error", err)
 	}
