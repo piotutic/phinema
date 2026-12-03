@@ -201,6 +201,21 @@ func TestMatchRetriesWithoutLastSegment(t *testing.T) {
 	}
 }
 
+func TestForgetOthers(t *testing.T) {
+	e := newEnv(t, "")
+	for _, d := range []string{"1", "2", "notes"} {
+		if err := os.MkdirAll(filepath.Join(e.dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.svc.ForgetOthers(map[int64]bool{1: true})
+	for d, want := range map[string]bool{"1": true, "2": false, "notes": true} {
+		if _, err := os.Stat(filepath.Join(e.dir, d)); (err == nil) != want {
+			t.Errorf("%s kept = %v, want %v", d, err == nil, want)
+		}
+	}
+}
+
 func TestNoKeyMeansNoRequests(t *testing.T) {
 	e := newEnv(t, "")
 	id := e.add("s", movie("Sintel", 2010))

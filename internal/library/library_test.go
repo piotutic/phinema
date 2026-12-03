@@ -586,10 +586,30 @@ func TestHealReparsesStoredItems(t *testing.T) {
 	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, "My Sintel", nil); err != nil {
 		t.Fatal(err)
 	}
+	backup := filepath.Join(root, "db", "phinema.db.pre-heal-v1.bak")
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("backup of an empty library: %v", err)
+	}
+	// The images of a title deleted by a run that stopped before removing them.
+	orphan := filepath.Join(root, "db", "metadata", "999")
+	if err := os.MkdirAll(orphan, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	s.close()
 
 	s = open(t, root)
 	db = s.store
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Errorf("orphaned images kept: %v", err)
+	}
+	old, err := store.Open(backup)
+	if err != nil {
+		t.Fatalf("no backup before reading again: %v", err)
+	}
+	if it := must(old.Item(show[0])); it.Title != "Pioneer One - 101 - Arrival" {
+		t.Errorf("backup holds %+v, want the old reading", it)
+	}
+	old.Close()
 	item := func(id int64) store.Item { return must(db.Item(id)) }
 	showID := item(show[2]).TitleID
 	for i, want := range [][3]int{{1, 1, 0}, {1, 2, 0}, {2, 1, 0}, {2, 2, 3}} {

@@ -515,6 +515,19 @@ func (s *Service) Forget(titleIDs ...int64) {
 	}
 }
 
+// ForgetOthers removes the images of every title not in keep: those of
+// titles deleted by a run that stopped before it could remove them.
+func (s *Service) ForgetOthers(keep map[int64]bool) {
+	entries, _ := os.ReadDir(s.dir)
+	for _, e := range entries {
+		id, err := strconv.ParseInt(e.Name(), 10, 64)
+		if err != nil || !e.IsDir() || keep[id] {
+			continue
+		}
+		os.RemoveAll(filepath.Join(s.dir, e.Name()))
+	}
+}
+
 func (s *Service) titleDir(id int64) string {
 	return filepath.Join(s.dir, strconv.FormatInt(id, 10))
 }

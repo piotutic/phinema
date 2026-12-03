@@ -1,6 +1,8 @@
 package library
 
 import (
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -40,6 +42,18 @@ func (l *Library) heal() (int, error) {
 		byTorrent[it.InfoHash] = append(byTorrent[it.InfoHash], it)
 	}
 
+	due := 0
+	for _, t := range torrents {
+		if t.ParsedWith < ParserVersion {
+			due += len(byTorrent[t.InfoHash])
+		}
+	}
+	// Without a copy of the library as it was, nothing is changed: the old
+	// readings still work, and the next start tries again.
+	if due > 0 && !l.backup() {
+		return 0, nil
+	}
+
 	changed := 0
 	for _, t := range torrents {
 		if t.ParsedWith >= ParserVersion {
@@ -75,7 +89,31 @@ func (l *Library) heal() (int, error) {
 		l.meta.Forget(gone...)
 		changed += len(update) + len(renumber)
 	}
+	// A run that stopped between deleting titles and their images left the
+	// images behind.
+	if titles, err = l.store.Titles(); err == nil {
+		keep := map[int64]bool{}
+		for _, t := range titles {
+			keep[t.ID] = true
+		}
+		l.meta.ForgetOthers(keep)
+	}
 	return changed, nil
+}
+
+// backup copies the database next to itself before the first reading with
+// this parser version changes it, once. It reports whether a copy exists.
+func (l *Library) backup() bool {
+	dst := fmt.Sprintf("%s.pre-heal-v%d.bak", l.store.Path(), ParserVersion)
+	if _, err := os.Stat(dst); err == nil {
+		return true
+	}
+	if err := l.store.Backup(dst); err != nil {
+		l.log.Warn("file names not read again: the database could not be backed up first", "path", dst, "error", err)
+		return false
+	}
+	l.log.Info("database backed up before reading file names again", "path", dst)
+	return true
 }
 
 // userSet reports whether the user decided what an item is, so that a new
