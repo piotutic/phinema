@@ -3,6 +3,7 @@ package library
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,6 +49,11 @@ var (
 	// A season and episode as one number, SEE or SSEE, set off by dashes:
 	// "Show - 101 - Pilot" or "Show - 1201".
 	compactRe = regexp.MustCompile(`^(.*?\S)\s+-\s+(\d{3,4})(?:\s+-\s.*)?\s*$`)
+	// A running number in front of a name in a collection: "01 Name",
+	// "01. Name", "01 - Name".
+	indexRe = regexp.MustCompile(`^(\d{1,3})(?:[ ._]*-[ ._]*|[ ._]+)(\S.*)$`)
+	// A copy's number at the end of a name: "Name (1)".
+	copyRe = regexp.MustCompile(`\s*\(\d\)\s*$`)
 )
 
 // ParseFiles parses the video files of one torrent together. A compact
@@ -62,7 +68,12 @@ var (
 //
 // A number that looks like a year (19xx, 20xx) is never an episode, and
 // neither is episode 0 or season 0. knownShow may be nil.
+//
+// A running number in front of the names ("01 Name", "02 Name") is left out
+// of the titles when the files are numbered in sequence from 0 or 1, as in a
+// collection of films; a lone number may belong to the title.
 func ParseFiles(paths []string, torrentName string, knownShow func(name string) bool) []Parsed {
+	paths = dropIndexes(paths)
 	out := make([]Parsed, len(paths))
 	type seasonKey struct {
 		show   string
@@ -97,11 +108,48 @@ func ParseFiles(paths []string, torrentName string, knownShow func(name string) 
 	return out
 }
 
+// dropIndexes returns the paths without the running numbers in front of the
+// file names, when the files are numbered in sequence (see ParseFiles).
+func dropIndexes(paths []string) []string {
+	rests := make([]string, len(paths))
+	var nums []int
+	for i, p := range paths {
+		base := strings.TrimSuffix(path.Base(p), path.Ext(p))
+		if m := indexRe.FindStringSubmatch(base); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			nums = append(nums, n)
+			rests[i] = m[2]
+		}
+	}
+	if len(nums) < 2 {
+		return paths
+	}
+	slices.Sort(nums)
+	if nums[0] > 1 {
+		return paths
+	}
+	for i := 1; i < len(nums); i++ {
+		if nums[i] != nums[i-1]+1 {
+			return paths
+		}
+	}
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = p
+		if rests[i] != "" {
+			out[i] = path.Join(path.Dir(p), rests[i]+path.Ext(p))
+		}
+	}
+	return out
+}
+
 // ParseName guesses title, year and episode numbers from a file path. When
 // the file name carries no title (for example "S01E02.mkv"), the name of the
-// enclosing folder or torrent is used.
+// enclosing folder or torrent is used. A copy's number at the end ("Name
+// (1)") is ignored.
 func ParseName(filePath, torrentName string) Parsed {
 	base := strings.TrimSuffix(path.Base(filePath), path.Ext(filePath))
+	base = copyRe.ReplaceAllString(base, "")
 	p := parse(base)
 	if p.Title == "" {
 		fallback := torrentName

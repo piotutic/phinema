@@ -182,6 +182,25 @@ func TestMatchFlow(t *testing.T) {
 	}
 }
 
+// TestMatchRetriesWithoutLastSegment checks that a name with a description
+// after a dash ("Name - Genre") is looked up again without it.
+func TestMatchRetriesWithoutLastSegment(t *testing.T) {
+	e := newEnv(t, testutil.TMDBKey)
+	id := e.add("s", movie("Sintel - Fantasy Adventure", 2010))
+	none := e.add("n", movie("Cosmos Laundromat - Sintel", 2015))
+	e.svc.sweep()
+	if ti := e.title(id); ti.Match != store.MatchAuto || ti.ProviderID == nil || *ti.ProviderID != testutil.TMDBSintel {
+		t.Fatalf("title = %+v", ti)
+	}
+	if _, q, ok, err := e.svc.search(context.Background(), e.title(id), "en-US"); !ok || err != nil || q != "Sintel" {
+		t.Errorf("search reports query %q, %v, %v; want Sintel", q, ok, err)
+	}
+	// Only the last segment is dropped: the start of the name must match.
+	if ti := e.title(none); ti.Match != store.MatchNone {
+		t.Errorf("title = %+v", ti)
+	}
+}
+
 func TestNoKeyMeansNoRequests(t *testing.T) {
 	e := newEnv(t, "")
 	id := e.add("s", movie("Sintel", 2010))
