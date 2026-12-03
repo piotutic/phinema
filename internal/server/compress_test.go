@@ -54,6 +54,7 @@ func TestCompress(t *testing.T) {
 		{name: "no accept", path: "/api/library", ctype: "application/json", vary: true},
 		{name: "other coding", path: "/api/library", accept: "br", ctype: "application/json", vary: true},
 		{name: "gzip refused", path: "/api/library", accept: "gzip;q=0, *", ctype: "application/json", vary: true},
+		{name: "gzip refused after other parameters", path: "/api/library", accept: "gzip;level=1;q=0, *", ctype: "application/json", vary: true},
 		{name: "gzip refused by star", path: "/api/library", accept: "*;q=0", ctype: "application/json", vary: true},
 		{name: "range request", path: "/api/items/1/subtitles/0", accept: "gzip", rangeHdr: "bytes=0-9", ctype: "text/vtt; charset=utf-8", vary: true},
 		{name: "partial content", path: "/x", accept: "gzip", ctype: "application/json", status: http.StatusPartialContent, vary: true},
@@ -245,6 +246,23 @@ func TestCompressedServer(t *testing.T) {
 	}
 	if !bytes.Equal(body, movie) {
 		t.Error("full stream bytes differ")
+	}
+}
+
+// TestCompressHead: a HEAD answer keeps the handler's headers as they are.
+func TestCompressHead(t *testing.T) {
+	h := compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest("HEAD", "/api/library", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	res := rec.Result()
+	if res.Header.Get("Content-Encoding") != "" || res.Header.Get("Content-Length") != "100" || rec.Body.Len() != 0 {
+		t.Errorf("HEAD: headers %v, %d body bytes", res.Header, rec.Body.Len())
 	}
 }
 

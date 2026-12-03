@@ -38,7 +38,10 @@ func compress(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		cw := &gzipResponse{ResponseWriter: w, accepts: r.Header.Get("Range") == "" && acceptsGzip(r.Header.Get("Accept-Encoding"))}
+		// A HEAD answer has no body to compress; its headers stay as the
+		// handler set them.
+		cw := &gzipResponse{ResponseWriter: w, accepts: r.Method != http.MethodHead &&
+			r.Header.Get("Range") == "" && acceptsGzip(r.Header.Get("Accept-Encoding"))}
 		defer cw.close()
 		next.ServeHTTP(cw, r)
 	})
@@ -149,9 +152,11 @@ func acceptsGzip(header string) bool {
 	for part := range strings.SplitSeq(header, ",") {
 		coding, params, _ := strings.Cut(part, ";")
 		q := 1.0
-		if k, v, ok := strings.Cut(strings.TrimSpace(params), "="); ok && strings.EqualFold(strings.TrimSpace(k), "q") {
-			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
-				q = f
+		for param := range strings.SplitSeq(params, ";") {
+			if k, v, ok := strings.Cut(param, "="); ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+					q = f
+				}
 			}
 		}
 		switch strings.ToLower(strings.TrimSpace(coding)) {

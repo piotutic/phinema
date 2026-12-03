@@ -21,6 +21,8 @@ func TestStaticCache(t *testing.T) {
 		{"/", http.StatusOK, "no-cache"},
 		{"/favicon.svg", http.StatusOK, "no-cache"},
 		{"/assets/index-Ab12.js", http.StatusOK, "public, max-age=31536000, immutable"},
+		// The directory, which the file server lists, is not a hashed file.
+		{"/assets/", http.StatusOK, "no-cache"},
 		// A missing asset must not be remembered as missing for a year.
 		{"/assets/index-Zz99.js", http.StatusNotFound, ""},
 	}
