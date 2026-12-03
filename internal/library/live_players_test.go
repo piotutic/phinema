@@ -60,8 +60,12 @@ func TestLiveSubtitlesTwoPlayers(t *testing.T) {
 	// is stopped for it.
 	b.ask(t, 250)
 	d := &asker{lib: s.lib, id: it.ID, track: "e1", player: "d"}
-	if got := d.ask(t, 5); got.State != LiveQueued { // before the start of the first run
-		t.Errorf("fourth player: state %q, want queued", got.State)
+	// Before the start of the first run. It is given nothing of the run
+	// it waits on: no cues, no cursor, and the run "reached" where it is,
+	// so it keeps waiting rather than taking another region's for its own.
+	if got := d.ask(t, 5); got.State != LiveQueued || len(got.Cues) != 0 || got.Run != "" || got.Reached != 5 {
+		t.Errorf("fourth player: state %q, %d bytes of cues, run %q, reached %v; want queued, none, \"\", 5",
+			got.State, len(got.Cues), got.Run, got.Reached)
 	}
 	if n := s.lib.liveRunCount(it.ID); n != 3 || !hasRun(a.run) || !hasRun(b.run) || !hasRun(c.run) {
 		t.Errorf("%d runs, kept a %v b %v c %v; want the three in use", n, hasRun(a.run), hasRun(b.run), hasRun(c.run))

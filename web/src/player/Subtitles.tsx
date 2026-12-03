@@ -13,7 +13,7 @@ export type SubtitleChoice = {
   toggle: () => void;
   cues: Cue[];
   loading: boolean;
-  /** The server is extracting other videos' subtitles; this track waits its turn. */
+  /** The server is busy with other subtitles (other videos, or other parts of this one); this track waits its turn. */
   queued: boolean;
   failed: boolean;
   /** Seconds added to every cue; positive shows them later. */

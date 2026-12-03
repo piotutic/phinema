@@ -32,7 +32,7 @@ export function SubtitleMenu({ choice, size, setSize }: SubtitleMenuProps) {
             note={
               selected === t.id && choice.loading
                 ? choice.queued
-                  ? "Waiting for other videos' subtitles…"
+                  ? "Waiting for other subtitles to finish loading…"
                   : "Loading subtitles…"
                 : noteFor(t)
             }
