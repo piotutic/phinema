@@ -179,7 +179,9 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
       value = n;
     }
     setLocalError(null);
-    if (await commit(value)) setEdit(null);
+    const submitted = draft;
+    // Show the saved form of the value, unless typing went on meanwhile.
+    if (await commit(value)) setEdit((current) => (current === submitted ? null : current));
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
