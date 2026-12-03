@@ -4,6 +4,7 @@ import { Picker, Segmented, Switch } from "../../components/Controls";
 import { Icon } from "../../components/Icons";
 import { focusables, focusElement } from "../../nav/focus";
 import type { Save } from "../SettingsPage";
+import { suggestionsFor } from "./languages";
 
 /** A value for reading, not editing. */
 export function displayValue(s: Setting, v: SettingValue | undefined): string {
@@ -29,7 +30,9 @@ export function SettingRow({ setting: s, save }: RowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
-  const describedBy = [s.help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
+  const restartId = `${id}-restart`;
+  const describedBy =
+    [s.pendingRestart ? restartId : "", s.help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
 
   useEffect(() => {
     if (!saved) return;
@@ -84,8 +87,12 @@ export function SettingRow({ setting: s, save }: RowProps) {
     <div className={error ? "setting-row invalid" : "setting-row"} ref={rowRef} aria-busy={busy || undefined}>
       <div className="setting-text">
         <label className="setting-label" htmlFor={s.locked || s.type === "bool" || s.type === "enum" ? undefined : id}>
-          {s.label}
-          {s.pendingRestart && <span className="tag tag-accent">Restart to apply</span>}
+          <span id={`${id}-label`}>{s.label}</span>
+          {s.pendingRestart && (
+            <span className="tag tag-accent" id={restartId}>
+              Restart to apply
+            </span>
+          )}
         </label>
         {s.help && (
           <span className="setting-help" id={helpId}>
@@ -106,17 +113,20 @@ export function SettingRow({ setting: s, save }: RowProps) {
             <code>{s.env}</code>
           </span>
         )}
-        {resettable && (
-          <button
-            type="button"
-            className="icon-btn small"
-            aria-label={`Reset ${s.label} to ${displayValue(s, s.default)}`}
-            title={`Reset to ${displayValue(s, s.default)}`}
-            onClick={() => void commit(null)}
-          >
-            <Icon name="reset" />
-          </button>
-        )}
+        {/* Always there, so the control does not move when it fills. */}
+        <span className="setting-reset">
+          {resettable && (
+            <button
+              type="button"
+              className="icon-btn small"
+              aria-label={`Reset ${s.label} to ${displayValue(s, s.default)}`}
+              title={`Reset to ${displayValue(s, s.default)}`}
+              onClick={() => void commit(null)}
+            >
+              <Icon name="reset" />
+            </button>
+          )}
+        </span>
         <span className={saved ? "saved on" : "saved"} aria-live="polite">
           {saved && (
             <>
@@ -143,15 +153,23 @@ type ControlProps = {
 /** Text and number settings: edit, then Enter or Save. Escape puts it back. */
 function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps) {
   const saved = s.value === undefined ? "" : String(s.value);
-  const [draft, setDraft] = useState(saved);
+  // null shows the saved value: after a save the field takes the server's
+  // form of it (pt-br is saved as pt-BR).
+  const [edit, setEdit] = useState<string | null>(null);
   const [base, setBase] = useState(saved);
   const [localError, setLocalError] = useState<string | null>(null);
+  // Typed in since it was focused, saved or reverted: only then do Up and
+  // Down go to the suggestions instead of the next row (see nav/keys).
+  const [typing, setTyping] = useState(false);
   // A save elsewhere (a reset) moves the value; follow it unless editing.
   if (saved !== base) {
     setBase(saved);
-    if (draft === base) setDraft(saved);
+    if (edit === base) setEdit(null);
   }
+  const draft = edit ?? saved;
   const dirty = draft !== saved;
+  const suggestions = suggestionsFor(s.key);
+  const listId = `${id}-list`;
   const numeric = s.type === "int" || s.type === "number";
 
   const submit = async (e: FormEvent) => {
@@ -164,21 +182,26 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
       value = n;
     }
     setLocalError(null);
-    await commit(value);
+    setTyping(false);
+    const submitted = draft;
+    // Show the saved form of the value, unless typing went on meanwhile.
+    if (await commit(value)) setEdit((current) => (current === submitted ? null : current));
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape" && dirty) {
+    if (e.key !== "Escape") return;
+    setTyping(false);
+    if (dirty) {
       // Undo the edit instead of leaving the page.
       e.preventDefault();
-      setDraft(saved);
+      setEdit(null);
       setLocalError(null);
     }
   };
 
   return (
     <form className="text-control" onSubmit={submit} noValidate>
-      <span className={s.unit ? "input-unit" : "input-plain"}>
+      <span className={numeric ? "input-num" : "input-plain"}>
         <input
           id={id}
           className="input"
@@ -188,16 +211,30 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
           autoComplete="off"
           value={draft}
           placeholder={s.default === "" ? "None" : undefined}
+          list={suggestions ? listId : undefined}
+          aria-labelledby={`${id}-label`}
           aria-invalid={localError ? true : undefined}
           aria-describedby={describedBy}
+          data-editing={typing || undefined}
           onChange={(e) => {
-            setDraft(e.target.value);
+            setEdit(e.target.value);
+            setTyping(true);
             setLocalError(null);
           }}
           onKeyDown={onKey}
+          onBlur={() => setTyping(false)}
         />
         {s.unit && <span aria-hidden="true">{s.unit}</span>}
       </span>
+      {suggestions && (
+        <datalist id={listId}>
+          {suggestions.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </datalist>
+      )}
       {dirty && (
         <button type="submit" className="btn small primary" disabled={busy}>
           Save

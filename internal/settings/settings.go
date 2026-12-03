@@ -79,6 +79,14 @@ type Def struct {
 	// ("a language tag such as en-US").
 	Pattern string
 	Format  string
+	// Parse, when set, checks a String value in place of Pattern: it returns
+	// the value's canonical form ("pt-br" becomes "pt-BR"), which is what is
+	// stored, or a message saying what is wrong.
+	Parse func(string) (string, string)
+	// Repair, when set, turns a saved value Parse refuses into one it takes
+	// (a language with an unknown region into the language), so a stricter
+	// check does not throw a preference away on startup.
+	Repair func(string) (string, bool)
 	// Env is the environment variable that pins the setting.
 	Env string
 	// Restart says a change takes effect only after Phinema restarts.
@@ -139,6 +147,9 @@ func declare[T Value](d Def, value T) Key[T] {
 	check(&d, d.Type != Enum || len(d.Options) > 0, "an Enum setting needs options")
 	check(&d, d.Type != Secret || any(value) == any(""), "a Secret setting has no default")
 	check(&d, d.Pattern == "" || d.Type == String, "only String settings have a pattern")
+	check(&d, d.Parse == nil || d.Type == String, "only String settings have a parser")
+	check(&d, d.Parse == nil || d.Pattern == "", "a parser replaces the pattern")
+	check(&d, d.Repair == nil || d.Parse != nil, "a repair needs a parser")
 	check(&d, (d.Pattern == "") == (d.Format == ""), "a pattern needs a format, and a format a pattern")
 	if d.Pattern != "" {
 		d.pattern = regexp.MustCompile(`^(?:` + d.Pattern + `)$`)
@@ -246,6 +257,13 @@ func (s *Settings) Load(st Store, log *slog.Logger) error {
 			continue
 		}
 		v, msg := d.parse(raw)
+		if msg != "" && d.Repair != nil {
+			if fixed, ok := d.Repair(raw); ok {
+				if v, msg = d.parse(fixed); msg == "" {
+					log.Warn("saved setting no longer valid; keeping what it can", "key", d.Key, "saved", raw, "using", v)
+				}
+			}
+		}
 		if msg != "" {
 			log.Warn("ignoring invalid saved setting", "key", d.Key, "error", msg)
 			continue
@@ -506,7 +524,11 @@ func (d *Def) parse(raw string) (any, string) {
 		}
 		v = f
 	default:
-		v = raw
+		str, msg := d.normalize(raw)
+		if msg != "" {
+			return nil, msg
+		}
+		v = str
 	}
 	if msg := d.validate(v); msg != "" {
 		return nil, msg
@@ -547,12 +569,24 @@ func (d *Def) decode(raw json.RawMessage) (any, string) {
 		if d.Type == Secret && str == "" {
 			return nil, ""
 		}
+		str, msg := d.normalize(str)
+		if msg != "" {
+			return nil, msg
+		}
 		v = str
 	}
 	if msg := d.validate(v); msg != "" {
 		return nil, msg
 	}
 	return v, ""
+}
+
+// normalize reads a String value with the setting's parser, if it has one.
+func (d *Def) normalize(s string) (string, string) {
+	if d.Parse == nil {
+		return s, ""
+	}
+	return d.Parse(s)
 }
 
 // validate checks a value of the right Go type against the declared limits.
@@ -583,6 +617,11 @@ func (d *Def) validate(v any) string {
 	case String:
 		if d.pattern != nil && !d.pattern.MatchString(v.(string)) {
 			return "must be " + d.Format
+		}
+		if d.Parse != nil {
+			if _, msg := d.Parse(v.(string)); msg != "" {
+				return msg
+			}
 		}
 	}
 	return ""

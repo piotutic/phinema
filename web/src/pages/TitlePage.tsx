@@ -116,7 +116,9 @@ function Detail({ detail, items, onChange }: { detail: TitleDetail; items: Item[
   return (
     <div className="detail">
       <Backdrop
-        urls={[detail.backdropUrl, target?.item.thumbUrl, ...items.map((i) => i.thumbUrl)]}
+        // A video frame blown up to full screen looks blurry: without a real
+        // backdrop the title's generated art fills the page instead.
+        urls={[detail.backdropUrl]}
         name={detail.title}
         className="detail-backdrop"
       />
