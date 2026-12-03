@@ -94,13 +94,10 @@ func toTitleJSON(t store.Title) titleJSON {
 	base := fmt.Sprintf("/api/titles/%d/", t.ID)
 	out := titleJSON{
 		ID: t.ID, Kind: t.Kind, Title: t.Title, Year: t.Year, LocalTitle: t.LocalTitle, LocalYear: t.LocalYear,
-		Overview: t.Overview, Runtime: t.Runtime, Genres: t.Genres, Rating: t.Rating,
+		Overview: t.Overview, Runtime: t.Runtime, Genres: metadata.Genres(t.Genres), Rating: t.Rating,
 		PosterURL: imageURL(base+metadata.Poster, t.Poster), Backdrop: imageURL(base+metadata.Backdrop, t.Backdrop),
 		Match: t.Match, Provider: t.Provider, ProviderID: t.ProviderID,
 		ItemCount: t.ItemCount, AddedAt: t.AddedAt,
-	}
-	if out.Genres == nil {
-		out.Genres = []string{}
 	}
 	if t.Kind == store.Show {
 		out.Seasons, out.Episodes, out.Available = &t.SeasonCount, &t.EpisodeCount, &t.AvailableCount

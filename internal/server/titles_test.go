@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/piotutic/phinema/internal/store"
 	"github.com/piotutic/phinema/internal/testutil"
 )
 
@@ -304,6 +306,17 @@ func TestDeleteTitle(t *testing.T) {
 		if status, _, _ := a.do("DELETE", path, "", nil); status != http.StatusNotFound {
 			t.Errorf("DELETE %s: %d", path, status)
 		}
+	}
+}
+
+// TestTitleGenres checks that titles are listed with film genres only.
+func TestTitleGenres(t *testing.T) {
+	got := toTitleJSON(store.Title{Kind: store.Show, Genres: []string{"Sci-Fi & Fantasy", "Action & Adventure", "Action"}}).Genres
+	if want := []string{"Science Fiction", "Fantasy", "Action", "Adventure"}; !slices.Equal(got, want) {
+		t.Errorf("genres = %q, want %q", got, want)
+	}
+	if got := toTitleJSON(store.Title{}).Genres; got == nil || len(got) != 0 {
+		t.Errorf("no genres = %#v, want []", got)
 	}
 }
 
