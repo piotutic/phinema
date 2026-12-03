@@ -16,10 +16,25 @@ export function SearchPage({ query }: { query: string }) {
   const { library, error } = useLibrary();
   const [q, setQ] = useState(query);
   const gridRef = useRef<HTMLDivElement>(null);
+  // The query this page last wrote to the URL. Any other URL change came
+  // from outside (Back, a link, a typed address) and replaces the box.
+  const written = useRef(query);
 
-  // Keep the query in the URL, so Back from a result returns to it.
   useEffect(() => {
-    const t = window.setTimeout(() => navigate(href.search(q.trim()), { replace: true }), 400);
+    if (query === written.current) return;
+    written.current = query;
+    setQ(query);
+  }, [query]);
+
+  // Keep the query in the URL, so Back from a result returns to it. Only a
+  // real change is written, so the URL never echoes back into the box.
+  useEffect(() => {
+    const next = q.trim();
+    if (next === written.current) return;
+    const t = window.setTimeout(() => {
+      written.current = next;
+      navigate(href.search(next), { replace: true });
+    }, 400);
     return () => window.clearTimeout(t);
   }, [q]);
 
@@ -32,7 +47,8 @@ export function SearchPage({ query }: { query: string }) {
   if (!library && error) return <ErrorState message={error} />;
 
   const toResults = () => {
-    navigate(href.search(q.trim()), { replace: true });
+    written.current = q.trim();
+    navigate(href.search(written.current), { replace: true });
     const first = gridRef.current?.querySelector<HTMLElement>(".card");
     if (first) focusElement(first);
   };
