@@ -337,6 +337,9 @@ func TestLibraryFlow(t *testing.T) {
 	if _, isBool := st["ffmpeg"].(bool); !isBool {
 		t.Errorf("status.ffmpeg = %v", st["ffmpeg"])
 	}
+	if n, ok := st["libraryNotice"]; !ok || n != "" {
+		t.Errorf("status.libraryNotice = %v, want \"\"", n)
+	}
 
 	// Unknown things are JSON 404s.
 	for _, path := range []string{

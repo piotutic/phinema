@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,7 +168,9 @@ func TestMagnetBecomesItemsOnceMetadataArrives(t *testing.T) {
 	seed := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{"Sintel.2010.mp4": movie})
 	s := open(t, t.TempDir())
 
-	added, err := s.lib.AddMagnet(seed.Magnet())
+	// The magnet names no peer, so metadata cannot arrive before the seeder
+	// is connected below: the torrent is pending until then.
+	added, err := s.lib.AddMagnet("magnet:?xt=urn:btih:" + seed.Meta.InfoHash + "&dn=Sintel.2010.mp4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +179,12 @@ func TestMagnetBecomesItemsOnceMetadataArrives(t *testing.T) {
 	}
 	if _, pending, _ := s.lib.Snapshot(); len(pending) != 1 || pending[0].InfoHash != seed.Meta.InfoHash {
 		t.Fatalf("pending = %+v", pending)
+	}
+	if items := s.items(t); len(items) != 0 {
+		t.Fatalf("items before metadata: %+v", items)
+	}
+	if !seed.Connect(s.engine) {
+		t.Fatal("magnet not loaded in the engine")
 	}
 
 	var items []Item
@@ -521,3 +531,235 @@ func TestValidation(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// TestHealReparsesStoredItems stores items as an older parser read them, and
+// checks that a start reads them again and regroups them, keeping the
+// user's choices and everything that hangs off item ids.
+func TestHealReparsesStoredItems(t *testing.T) {
+	root := t.TempDir()
+	s := open(t, root)
+	db := s.store
+	addOld := func(hash, name string, items ...store.Item) []int64 {
+		t.Helper()
+		if err := db.AddTorrent(store.Torrent{InfoHash: hash, Name: name, AddedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		for i := range items {
+			items[i].InfoHash, items[i].FileIndex, items[i].Size, items[i].AddedAt = hash, i, 1, 1
+		}
+		if err := db.AddItems(items, metadata.Normalize); err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]int64, len(items))
+		for _, it := range must(db.Items()) {
+			if it.InfoHash == hash {
+				ids[it.FileIndex] = it.ID
+			}
+		}
+		return ids
+	}
+	movie := func(path, title string, year *int) store.Item {
+		return store.Item{Path: path, Title: title, Year: year, Kind: "movie"}
+	}
+	show := addOld("aa", "Pioneer One",
+		movie("s1/Pioneer One - 101 - Arrival.avi", "Pioneer One - 101 - Arrival", nil),
+		movie("s1/Pioneer One - 102 - Quarantine.avi", "Pioneer One - 102 - Quarantine", nil),
+		store.Item{Path: "s2/Pioneer.One.S02E01.avi", Title: "Pioneer One", Kind: "episode", Season: ptr(2), Episode: ptr(1)},
+		movie("s2/Pioneer.One.S02E02E03.avi", "Pioneer One S02E02E03", nil),
+	)
+	saga := addOld("bb", "Saga",
+		movie("Saga/01 Pioneer Saga 1 - Family Comedy 1990.mp4", "01 Pioneer Saga 1 - Family Comedy", ptr(1990)),
+		movie("Saga/02 Pioneer Saga 2 - Family Comedy 1992.mp4", "02 Pioneer Saga 2 - Family Comedy", ptr(1992)),
+	)
+	renamed := addOld("cc", "", movie("Sintel (1).mp4", "Sintel (1)", nil))
+	named := addOld("dd", "", movie("Tears.of.Steel (1).mkv", "Robots in Amsterdam", nil))
+
+	if err := s.lib.SetProgress(show[0], 30, 60); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.lib.UpdateItem(show[0], ItemPatch{Pinned: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	// The user matched the second film by hand and renamed Sintel's title.
+	manual := must(db.Item(saga[1])).TitleID
+	if err := db.SetMetadata(manual, store.Metadata{Title: "Saga Two"}, store.MatchManual, 0, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, "My Sintel", nil); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(root, "db", "phinema.db.pre-reparse-1.bak")
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("backup of an empty library: %v", err)
+	}
+	// The images of a title deleted by a run that stopped before removing them.
+	orphan := filepath.Join(root, "db", "metadata", "999")
+	if err := os.MkdirAll(orphan, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+
+	s = open(t, root)
+	db = s.store
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Errorf("orphaned images kept: %v", err)
+	}
+	old, err := store.Open(backup)
+	if err != nil {
+		t.Fatalf("no backup before reading again: %v", err)
+	}
+	if it := must(old.Item(show[0])); it.Title != "Pioneer One - 101 - Arrival" {
+		t.Errorf("backup holds %+v, want the old reading", it)
+	}
+	old.Close()
+	item := func(id int64) store.Item { return must(db.Item(id)) }
+	showID := item(show[2]).TitleID
+	for i, want := range [][3]int{{1, 1, 0}, {1, 2, 0}, {2, 1, 0}, {2, 2, 3}} {
+		it := item(show[i])
+		if it.TitleID != showID || it.Kind != "episode" || it.Title != "Pioneer One" || *it.Season != want[0] ||
+			*it.Episode != want[1] || deref(it.EpisodeEnd) != want[2] {
+			t.Errorf("show file %d = %+v", i, it)
+		}
+	}
+	if it := item(show[0]); !it.Pinned || it.Progress == nil || it.Progress.Position != 30 {
+		t.Errorf("pin or progress lost: %+v", it)
+	}
+	if it := item(saga[0]); it.Title != "Pioneer Saga 1 - Family Comedy" || *it.Year != 1990 {
+		t.Errorf("saga 1 = %+v", it)
+	}
+	if it := item(saga[1]); it.Title != "02 Pioneer Saga 2 - Family Comedy" || it.TitleID != manual {
+		t.Errorf("a file of a title matched by hand changed: %+v", it)
+	}
+	if it := item(renamed[0]); it.Title != "Sintel (1)" || must(db.Title(it.TitleID)).LocalTitle != "My Sintel" {
+		t.Errorf("a file of a renamed title changed: %+v", it)
+	}
+	if it := item(named[0]); it.Title != "Robots in Amsterdam" {
+		t.Errorf("a file named by the user changed: %+v", it)
+	}
+	titles := must(db.Titles())
+	if len(titles) != 5 {
+		t.Errorf("%d titles, want 5: %+v", len(titles), titles)
+	}
+	for _, tor := range must(db.Torrents()) {
+		if tor.ParsedWith != ParserVersion {
+			t.Errorf("torrent %s parsed with %d", tor.InfoHash, tor.ParsedWith)
+		}
+	}
+
+	// Once read, a torrent is not read again: the user's later choices stay.
+	if _, err := s.lib.UpdateItem(saga[0], ItemPatch{Title: ptr("01 Pioneer Saga 1 - Family Comedy")}); err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+	s = open(t, root)
+	if it := must(s.store.Item(saga[0])); it.Title != "01 Pioneer Saga 1 - Family Comedy" {
+		t.Errorf("read again after a restart: %+v", it)
+	}
+}
+
+// TestHealWaitsForABackup checks that without a backup nothing is read
+// again, that the status says so, and that the next start catches up.
+func TestHealWaitsForABackup(t *testing.T) {
+	root := t.TempDir()
+	s := open(t, root)
+	if err := s.store.AddTorrent(store.Torrent{InfoHash: "aa", Name: "Pioneer One", AddedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	err := s.store.AddItems([]store.Item{
+		{InfoHash: "aa", FileIndex: 0, Path: "Pioneer One - 101 - Arrival.avi", Size: 1, Title: "Pioneer One - 101 - Arrival", Kind: "movie", AddedAt: 1},
+		{InfoHash: "aa", FileIndex: 1, Path: "Pioneer One - 102 - Signal.avi", Size: 1, Title: "Pioneer One - 102 - Signal", Kind: "movie", AddedAt: 1},
+	}, metadata.Normalize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+
+	ensureBackup = func(*store.Store, string) (string, error) { return "", errors.New("disk full") }
+	t.Cleanup(func() { ensureBackup = (*store.Store).EnsureBackup })
+	s = open(t, root)
+	if it := must(s.store.Items())[0]; it.Kind != "movie" {
+		t.Errorf("read again without a backup: %+v", it)
+	}
+	if n := s.lib.Status().Notice; !strings.Contains(n, "backed up") {
+		t.Errorf("notice = %q", n)
+	}
+	s.close()
+
+	ensureBackup = (*store.Store).EnsureBackup
+	s = open(t, root)
+	for _, it := range must(s.store.Items()) {
+		if it.Kind != "episode" {
+			t.Errorf("not read again once backed up: %+v", it)
+		}
+	}
+	if n := s.lib.Status().Notice; n != "" {
+		t.Errorf("notice after catching up = %q", n)
+	}
+}
+
+// TestHealKeepsTitlesTheUserDecided checks that files of titles matched by
+// hand still get a new reading's episode numbers, without moving, and that
+// files of titles the user unmatched and episodes the user placed stay put.
+func TestHealKeepsTitlesTheUserDecided(t *testing.T) {
+	root := t.TempDir()
+	s := open(t, root)
+	db := s.store
+	for _, h := range []string{"ee", "ff"} {
+		if err := db.AddTorrent(store.Torrent{InfoHash: h, Name: "pack", AddedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// As the old parser read them: one episode, not a double one.
+	err := db.AddItems([]store.Item{
+		{InfoHash: "ee", FileIndex: 0, Path: "Pioneer.Two.S01E01-02.mkv", Size: 1, Title: "Pioneer Two", Kind: "episode", Season: ptr(1), Episode: ptr(1), AddedAt: 1},
+		{InfoHash: "ee", FileIndex: 1, Path: "Pioneer.Two.S01E03-04.mkv", Size: 1, Title: "Pioneer Two", Kind: "episode", Season: ptr(1), Episode: ptr(3), AddedAt: 1},
+		{InfoHash: "ff", FileIndex: 0, Path: "Pack/01 Elephants Dream.mkv", Size: 1, Title: "01 Elephants Dream", Kind: "movie", AddedAt: 1},
+		{InfoHash: "ff", FileIndex: 1, Path: "Pack/02 Elephants Dream Extras.mkv", Size: 1, Title: "02 Elephants Dream Extras", Kind: "movie", AddedAt: 1},
+	}, metadata.Normalize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int64{}
+	for _, it := range must(db.Items()) {
+		ids[it.Path] = it.ID
+	}
+	double, placed := ids["Pioneer.Two.S01E01-02.mkv"], ids["Pioneer.Two.S01E03-04.mkv"]
+	unmatched, extras := ids["Pack/01 Elephants Dream.mkv"], ids["Pack/02 Elephants Dream Extras.mkv"]
+	show := must(db.Item(double)).TitleID
+	if err := db.SetMetadata(show, store.Metadata{Title: "Pioneer Two"}, store.MatchManual, 0, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SetEpisode(placed, show, 1, 7, 2); err != nil {
+		t.Fatal(err)
+	}
+	off := must(db.Item(unmatched)).TitleID
+	if err := db.ClearMetadata(off, store.MatchOff, false, 2); err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+
+	s = open(t, root)
+	db = s.store
+	if it := must(db.Item(double)); it.TitleID != show || *it.Episode != 1 || deref(it.EpisodeEnd) != 2 {
+		t.Errorf("double episode of a title matched by hand = %+v", it)
+	}
+	if it := must(db.Item(placed)); it.TitleID != show || *it.Episode != 7 || it.EpisodeEnd != nil {
+		t.Errorf("an episode the user placed changed: %+v", it)
+	}
+	if it := must(db.Item(unmatched)); it.TitleID != off || it.Title != "01 Elephants Dream" {
+		t.Errorf("a file of an unmatched title changed: %+v", it)
+	}
+	if it := must(db.Item(extras)); it.Title != "Elephants Dream Extras" {
+		t.Errorf("extras = %+v", it)
+	}
+	if ti := must(db.Title(show)); ti.Match != store.MatchManual || ti.AvailableCount != 3 {
+		t.Errorf("show = %+v", ti)
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}

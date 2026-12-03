@@ -96,6 +96,7 @@ type Library struct {
 	mu       sync.Mutex
 	loopback string         // base URL ffmpeg reads streams from
 	thumbing map[int64]bool // thumbnails being made
+	notice   string         // see Status.Notice
 	evictMu  sync.Mutex
 
 	probes      flight              // probes and sidecar conversions in progress
@@ -139,6 +140,8 @@ type Status struct {
 	// needs ffprobe as well as ffmpeg.
 	Media   bool
 	Offline bool
+	// Notice is a problem with the library the owner should know of, or "".
+	Notice string
 }
 
 // New builds a Library. Call Start to restore torrents and begin background work.
@@ -171,6 +174,12 @@ func New(opts Options) *Library {
 	return l
 }
 
+func (l *Library) setNotice(s string) {
+	l.mu.Lock()
+	l.notice = s
+	l.mu.Unlock()
+}
+
 // SetLoopback tells the library the base URL of this server's own stream
 // endpoint (for example "http://127.0.0.1:8080"), which ffmpeg reads from.
 func (l *Library) SetLoopback(base string) {
@@ -179,8 +188,9 @@ func (l *Library) SetLoopback(base string) {
 	l.mu.Unlock()
 }
 
-// Start gives items from before titles existed their titles, reloads known
-// torrents into the engine and starts the eviction loop. Torrents with data
+// Start gives items from before titles existed their titles, reads the file
+// names read by an older parser again (see heal), reloads known torrents
+// into the engine and starts the eviction loop. Torrents with data
 // on disk are loaded so they keep seeding; ones that were evicted stay
 // unloaded until they are played again.
 func (l *Library) Start() error {
@@ -190,6 +200,12 @@ func (l *Library) Start() error {
 	}
 	if n > 0 {
 		l.log.Info("grouped library items into titles", "items", n)
+	}
+	if n, err = l.heal(); err != nil {
+		return fmt.Errorf("read file names again: %w", err)
+	}
+	if n > 0 {
+		l.log.Info("read file names again", "items", n)
 	}
 	l.meta.Wake()
 
@@ -301,23 +317,33 @@ func (l *Library) adopt(meta engine.Meta) error {
 	if err := l.store.SetTorrentMeta(meta.InfoHash, meta.Name, meta.TorrentFile); err != nil {
 		return err
 	}
-	if err := l.store.AddItems(itemsFor(meta, now()), metadata.Normalize); err != nil {
+	if err := l.store.AddItems(itemsFor(meta, now(), l.knownShow), metadata.Normalize); err != nil {
+		return err
+	}
+	if err := l.store.SetParsed(meta.InfoHash, ParserVersion); err != nil {
 		return err
 	}
 	l.meta.Wake()
 	return nil
 }
 
+// knownShow reports whether the library has a show of the given name.
+func (l *Library) knownShow(name string) bool {
+	ok, err := l.store.HasTitle(store.Show, metadata.Normalize(name))
+	return err == nil && ok
+}
+
 // itemsFor picks the files of a torrent that belong in the library: videos,
-// minus small "sample" clips that sit next to a full-length file.
-func itemsFor(meta engine.Meta, addedAt int64) []store.Item {
+// minus small "sample" clips that sit next to a full-length file. The files
+// are parsed together (see ParseFiles).
+func itemsFor(meta engine.Meta, addedAt int64, knownShow func(string) bool) []store.Item {
 	var largest int64
 	for _, f := range meta.Files {
 		if f.Video && f.Size > largest {
 			largest = f.Size
 		}
 	}
-	var items []store.Item
+	var files []engine.File
 	for _, f := range meta.Files {
 		if !f.Video {
 			continue
@@ -325,11 +351,20 @@ func itemsFor(meta engine.Meta, addedAt int64) []store.Item {
 		if strings.Contains(strings.ToLower(f.Path), "sample") && f.Size < largest/4 {
 			continue
 		}
-		p := ParseName(f.Path, meta.Name)
+		files = append(files, f)
+	}
+	paths := make([]string, len(files))
+	for i, f := range files {
+		paths[i] = f.Path
+	}
+	parsed := ParseFiles(paths, meta.Name, knownShow)
+	items := make([]store.Item, 0, len(files))
+	for i, f := range files {
+		p := parsed[i]
 		items = append(items, store.Item{
 			InfoHash: meta.InfoHash, FileIndex: f.Index, Path: f.Path, Size: f.Size,
 			Title: p.Title, Year: p.Year, Kind: p.Kind, Season: p.Season, Episode: p.Episode,
-			AddedAt: addedAt,
+			EpisodeEnd: p.EpisodeEnd, AddedAt: addedAt,
 		})
 	}
 	return items
@@ -392,13 +427,51 @@ func withStats(it store.Item, stats map[string]engine.Stats, next map[int64]int6
 type ItemPatch struct {
 	Title  *string
 	Pinned *bool
+	// EpisodeOf makes the item an episode of a show in the library.
+	EpisodeOf *EpisodeOf
 }
 
-// UpdateItem changes whether an item is kept, or renames it. A file's name
-// says which title it belongs to, so a renamed item moves to the title of
-// that name (and its year, for a movie), which is created and looked up when
-// there is none; the title it leaves is deleted when it was its last item.
+// The highest season and episode a file can be placed at.
+const (
+	MaxSeason  = 999
+	MaxEpisode = 9999
+)
+
+// EpisodeOf places a file in a show: TitleID is the show's title, Season
+// may be 0 for specials, and Episode starts at 1.
+type EpisodeOf struct {
+	TitleID         int64
+	Season, Episode int
+}
+
+// UpdateItem changes whether an item is kept, renames it, or makes it an
+// episode of a show. A file's name says which title it belongs to, so a
+// renamed item moves to the title of that name (and its year, for a movie),
+// which is created and looked up when there is none; the title it leaves is
+// deleted when it was its last item. The same goes for the title an item
+// leaves for a show.
 func (l *Library) UpdateItem(id int64, patch ItemPatch) (Item, error) {
+	if patch.Title != nil && patch.EpisodeOf != nil {
+		return Item{}, fmt.Errorf("%w: rename a file or make it an episode, not both", ErrInvalid)
+	}
+	if e := patch.EpisodeOf; e != nil {
+		if e.Season < 0 || e.Season > MaxSeason || e.Episode < 1 || e.Episode > MaxEpisode {
+			return Item{}, fmt.Errorf("%w: season must be from 0 to %d and episode from 1 to %d", ErrInvalid, MaxSeason, MaxEpisode)
+		}
+		show, err := l.store.Title(e.TitleID)
+		if err != nil {
+			return Item{}, mapErr(err)
+		}
+		if show.Kind != store.Show {
+			return Item{}, fmt.Errorf("%w: %q is not a show", ErrInvalid, show.Title)
+		}
+		gone, err := l.store.SetEpisode(id, e.TitleID, e.Season, e.Episode, now())
+		if err != nil {
+			return Item{}, mapErr(err)
+		}
+		l.meta.Forget(gone...)
+		l.meta.Wake()
+	}
 	if patch.Title != nil {
 		title := strings.TrimSpace(*patch.Title)
 		if title == "" {
@@ -680,7 +753,10 @@ func (l *Library) Status() Status {
 	for _, s := range l.engine.Stats() {
 		used += s.Completed
 	}
-	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.ffmpeg != "", Media: l.tools.Available(), Offline: l.offline}
+	l.mu.Lock()
+	notice := l.notice
+	l.mu.Unlock()
+	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.ffmpeg != "", Media: l.tools.Available(), Offline: l.offline, Notice: notice}
 }
 
 // Evict brings the cache back under its limit by deleting the data of the

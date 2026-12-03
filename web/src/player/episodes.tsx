@@ -19,10 +19,14 @@ export function episodeName(detail: TitleDetail | null, item: Item): string {
 /** Every episode with a file, in order. */
 function playable(detail: TitleDetail): Item[] {
   const byId = new Map(detail.items.map((i) => [i.id, i]));
+  // A file of several episodes is listed under each of them; play it once.
+  const seen = new Set<number>();
   return (detail.seasons ?? []).flatMap((s) =>
     s.episodes.flatMap((e) => {
       const first = e.itemIds.map((id) => byId.get(id)).find(Boolean);
-      return first ? [first] : [];
+      if (!first || seen.has(first.id)) return [];
+      seen.add(first.id);
+      return [first];
     }),
   );
 }
@@ -31,7 +35,10 @@ function playable(detail: TitleDetail): Item[] {
 export function neighbours(detail: TitleDetail | null, item: Item): { previous: EpisodeRef | null; next: EpisodeRef | null } {
   if (!detail || detail.kind !== "show") return { previous: null, next: null };
   const list = playable(detail);
-  const at = list.findIndex((i) => i.season === item.season && i.episode === item.episode);
+  // By id, so a file of several episodes is found once; another file of the
+  // same episode by its numbers.
+  let at = list.findIndex((i) => i.id === item.id);
+  if (at < 0) at = list.findIndex((i) => i.season === item.season && i.episode === item.episode);
   const prev = at > 0 ? list[at - 1] : undefined;
   const next = (item.nextId != null ? detail.items.find((i) => i.id === item.nextId) : undefined) ?? (at >= 0 ? list[at + 1] : undefined);
   return {

@@ -69,7 +69,7 @@ function Screen({ route }: { route: Route }) {
   }
 }
 
-/** The server cannot be reached, or runs in offline development mode. */
+/** The server cannot be reached, runs in offline development mode, or has a library problem. */
 function Notices() {
   const { library, error } = useLibrary();
   const status = useStatus();
@@ -85,6 +85,12 @@ function Notices() {
         <p className="notice" title="DHT and trackers are off, so only a local seeder can connect.">
           <span className="notice-dot" aria-hidden="true" />
           Offline mode · local peers only
+        </p>
+      )}
+      {status?.libraryNotice && (
+        <p className="notice notice-error" role="status">
+          <Icon name="alert" />
+          {status.libraryNotice}
         </p>
       )}
     </div>

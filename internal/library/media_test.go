@@ -59,6 +59,15 @@ func TestNextEpisodes(t *testing.T) {
 	if got := nextEpisodes(items); !reflect.DeepEqual(got, want) {
 		t.Errorf("next = %v, want %v", got, want)
 	}
+
+	// After a file of episodes 1 and 2 comes episode 3, not episode 2.
+	double := ep(1, 10, "a", s1, 1)
+	double.EpisodeEnd = ptr(2)
+	items = []store.Item{double, ep(2, 10, "b", s1, 2), ep(3, 10, "b", s1, 3)}
+	want = map[int64]int64{1: 3, 2: 3}
+	if got := nextEpisodes(items); !reflect.DeepEqual(got, want) {
+		t.Errorf("next after a double episode = %v, want %v", got, want)
+	}
 }
 
 // TestMediaFilesFollowTheData checks that eviction deletes an item's preview

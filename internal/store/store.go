@@ -116,17 +116,40 @@ CREATE TABLE media (
 	probed_at INTEGER NOT NULL,
 	subs_at   INTEGER NOT NULL DEFAULT 0
 );`,
+	// 4: the last episode of a file holding several, such as S01E01E02.
+	`ALTER TABLE items ADD COLUMN episode_end INTEGER;`,
+	// 5: which version of the file name parser read a torrent's files, so
+	// that a better parser can read them again, and whether the user set an
+	// item's name or episode, which a new reading must keep.
+	`
+ALTER TABLE torrents ADD COLUMN parsed_with INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE items ADD COLUMN user_set INTEGER NOT NULL DEFAULT 0;`,
+	// 6: facts about the database itself, such as where its backup is.
+	`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
 }
 
 // migrate applies the steps a database has not had yet, each in its own
-// transaction.
-func migrate(db *sql.DB) error {
+// transaction. A database with items is first copied next to path as it is,
+// so the release it came from can still open the copy (see writeBackup).
+func migrate(db *sql.DB, path string) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
 	if version > len(migrations) {
 		return fmt.Errorf("database schema version %d is newer than this Phinema (%d)", version, len(migrations))
+	}
+	backup := ""
+	if version < len(migrations) {
+		items, err := hasItems(db)
+		if err != nil {
+			return err
+		}
+		if items {
+			if backup, err = writeBackup(db, path, fmt.Sprintf("pre-v%d", version)); err != nil {
+				return fmt.Errorf("back up before upgrading: %w", err)
+			}
+		}
 	}
 	for i := version; i < len(migrations); i++ {
 		tx, err := db.Begin()
@@ -145,6 +168,10 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	if backup != "" {
+		// Recorded once the meta table exists, so that only it is trusted.
+		return recordBackup(db, path, backup)
+	}
 	return nil
 }
 
@@ -156,6 +183,9 @@ type Torrent struct {
 	Magnet   string
 	MetaInfo []byte
 	AddedAt  int64
+	// ParsedWith is the version of the file name parser that read its files
+	// (see SetParsed); 0 for none.
+	ParsedWith int
 }
 
 // Progress is how far an item has been watched, in seconds.
@@ -177,7 +207,12 @@ type Item struct {
 	Kind      string
 	Season    *int
 	Episode   *int
-	Pinned    bool
+	// EpisodeEnd is the last episode of a file holding several; nil for one.
+	EpisodeEnd *int
+	Pinned     bool
+	// UserSet says the user named the item or chose its episode, which a new
+	// reading of its file name keeps.
+	UserSet bool
 	// TitleID is the title the item belongs to; 0 only for items stored
 	// before titles existed, until the library assigns them one.
 	TitleID int64
@@ -189,7 +224,8 @@ type Item struct {
 
 // Store wraps the database handle.
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	path string
 }
 
 // Open opens (creating if needed) the database at path.
@@ -204,11 +240,11 @@ func Open(path string) (*Store, error) {
 	}
 	// One connection: the workload is tiny and this rules out lock contention.
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(db, path); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, path: path}, nil
 }
 
 // Close closes the database.
@@ -253,7 +289,7 @@ func (s *Store) Torrents() ([]Torrent, error) {
 }
 
 func (s *Store) torrents(where string, args ...any) ([]Torrent, error) {
-	rows, err := s.db.Query(`SELECT infohash, name, magnet, metainfo, added_at FROM torrents `+where, args...)
+	rows, err := s.db.Query(`SELECT infohash, name, magnet, metainfo, added_at, parsed_with FROM torrents `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +297,7 @@ func (s *Store) torrents(where string, args ...any) ([]Torrent, error) {
 	var out []Torrent
 	for rows.Next() {
 		var t Torrent
-		if err := rows.Scan(&t.InfoHash, &t.Name, &t.Magnet, &t.MetaInfo, &t.AddedAt); err != nil {
+		if err := rows.Scan(&t.InfoHash, &t.Name, &t.Magnet, &t.MetaInfo, &t.AddedAt, &t.ParsedWith); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -314,10 +350,10 @@ func (s *Store) AddItems(items []Item, nameKey func(string) string) error {
 			return err
 		}
 		_, err = tx.Exec(`
-			INSERT INTO items (infohash, file_index, path, size, title, year, kind, season, episode, title_id, added_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			INSERT INTO items (infohash, file_index, path, size, title, year, kind, season, episode, episode_end, title_id, added_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			it.InfoHash, it.FileIndex, it.Path, it.Size, it.Title, it.Year, it.Kind,
-			it.Season, it.Episode, titleID, it.AddedAt)
+			it.Season, it.Episode, it.EpisodeEnd, titleID, it.AddedAt)
 		if err != nil {
 			return err
 		}
@@ -349,9 +385,57 @@ func (s *Store) AssignTitles(nameKey func(string) string, now int64) (int, error
 	return len(items), tx.Commit()
 }
 
+// SetParsed records which version of the file name parser read a torrent's
+// files.
+func (s *Store) SetParsed(infoHash string, version int) error {
+	_, err := s.db.Exec(`UPDATE torrents SET parsed_with = ? WHERE infohash = ?`, version, infoHash)
+	return err
+}
+
+// Reparse stores what a new reading of a torrent's file names found: each
+// changed item gets its new name, year, kind and episode, and moves to the
+// title for them (see ensureTitle), keeping its id, progress and pin. Titles
+// left without items are deleted and their ids returned. Each renumbered
+// item only gets its new season and episodes, and stays in its title. The
+// torrent is marked as read by the given parser version.
+func (s *Store) Reparse(infoHash string, changed, renumbered []Item, version int, nameKey func(string) string, now int64) (gone []int64, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	for _, it := range changed {
+		titleID, err := ensureTitle(tx, TitleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, now)
+		if err != nil {
+			return nil, err
+		}
+		_, err = tx.Exec(`
+			UPDATE items SET title = ?, year = ?, kind = ?, season = ?, episode = ?, episode_end = ?, title_id = ?
+			WHERE id = ? AND infohash = ?`,
+			it.Title, it.Year, it.Kind, it.Season, it.Episode, it.EpisodeEnd, titleID, it.ID, infoHash)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, it := range renumbered {
+		_, err := tx.Exec(`UPDATE items SET season = ?, episode = ?, episode_end = ? WHERE id = ? AND infohash = ?`,
+			it.Season, it.Episode, it.EpisodeEnd, it.ID, infoHash)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE torrents SET parsed_with = ? WHERE infohash = ?`, version, infoHash); err != nil {
+		return nil, err
+	}
+	if gone, err = pruneTitles(tx); err != nil {
+		return nil, err
+	}
+	return gone, tx.Commit()
+}
+
 const itemQuery = `
 	SELECT i.id, i.infohash, i.file_index, i.path, i.size, i.title, i.year, i.kind,
-	       i.season, i.episode, i.pinned, COALESCE(i.title_id, 0), i.thumb_at, i.added_at,
+	       i.season, i.episode, i.episode_end, i.pinned, i.user_set, COALESCE(i.title_id, 0), i.thumb_at, i.added_at,
 	       p.position, p.duration, p.updated_at
 	FROM items i LEFT JOIN progress p ON p.item_id = i.id `
 
@@ -383,15 +467,16 @@ func (s *Store) items(where string, args ...any) ([]Item, error) {
 		var (
 			it                Item
 			year, season, ep  sql.NullInt64
+			epEnd             sql.NullInt64
 			pos, dur          sql.NullFloat64
 			progressUpdatedAt sql.NullInt64
 		)
 		if err := rows.Scan(&it.ID, &it.InfoHash, &it.FileIndex, &it.Path, &it.Size, &it.Title,
-			&year, &it.Kind, &season, &ep, &it.Pinned, &it.TitleID, &it.ThumbAt, &it.AddedAt,
+			&year, &it.Kind, &season, &ep, &epEnd, &it.Pinned, &it.UserSet, &it.TitleID, &it.ThumbAt, &it.AddedAt,
 			&pos, &dur, &progressUpdatedAt); err != nil {
 			return nil, err
 		}
-		it.Year, it.Season, it.Episode = intPtr(year), intPtr(season), intPtr(ep)
+		it.Year, it.Season, it.Episode, it.EpisodeEnd = intPtr(year), intPtr(season), intPtr(ep), intPtr(epEnd)
 		if pos.Valid {
 			it.Progress = &Progress{Position: pos.Float64, Duration: dur.Float64, UpdatedAt: progressUpdatedAt.Int64}
 		}
@@ -410,8 +495,9 @@ func (s *Store) SetPinned(id int64, pinned bool) error {
 }
 
 // RetitleItem renames an item and moves it to the title for its new name,
-// which is created when there is none. A title left without items is
-// deleted; its id is returned in gone.
+// which is created when there is none. The item counts as set by the user
+// from then on. A title left without items is deleted; its id is returned in
+// gone.
 func (s *Store) RetitleItem(id int64, name string, nameKey func(string) string, now int64) (gone []int64, err error) {
 	it, err := s.Item(id)
 	if err != nil {
@@ -426,7 +512,36 @@ func (s *Store) RetitleItem(id int64, name string, nameKey func(string) string, 
 	if err != nil {
 		return nil, err
 	}
-	res, err := tx.Exec(`UPDATE items SET title = ?, title_id = ? WHERE id = ?`, name, titleID, id)
+	res, err := tx.Exec(`UPDATE items SET title = ?, title_id = ?, user_set = 1 WHERE id = ?`, name, titleID, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := mustAffect(res); err != nil {
+		return nil, err
+	}
+	if gone, err = pruneTitles(tx); err != nil {
+		return nil, err
+	}
+	return gone, tx.Commit()
+}
+
+// SetEpisode makes an item an episode of a show: it takes the show's name
+// and year and the given season and episode, and counts as set by the user
+// from then on. ErrNotFound means the item or the show does not exist. A
+// title left without items is deleted; its id is returned in gone.
+func (s *Store) SetEpisode(id, showID int64, season, episode int, now int64) (gone []int64, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`
+		UPDATE items SET kind = 'episode', season = ?1, episode = ?2, episode_end = NULL, user_set = 1,
+			title = (SELECT local_title FROM titles WHERE id = ?3),
+			year = (SELECT local_year FROM titles WHERE id = ?3),
+			title_id = ?3
+		WHERE id = ?4 AND EXISTS (SELECT 1 FROM titles WHERE id = ?3 AND kind = ?5)`,
+		season, episode, showID, id, Show)
 	if err != nil {
 		return nil, err
 	}
