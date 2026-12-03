@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type Pending, type Transfer } from "../api";
 import { Icon } from "../components/Icons";
 import { ErrorState } from "../components/States";
@@ -56,7 +56,7 @@ export function ActivityPage() {
   const empty = sections?.empty.length ?? 0;
 
   return (
-    <div className="page page-narrow" {...follow}>
+    <div className="page page-narrow" ref={follow}>
       <header className="page-head">
         <h1>Activity</h1>
         <button type="button" className="btn small" onClick={openAdd}>
@@ -204,23 +204,17 @@ function useActivity(): Activity | null {
  */
 function useFollowFocus() {
   const ref = useRef<HTMLDivElement>(null);
-  const focused = useRef<string | null>(null);
+  // Read while rendering, before React changes the DOM: what has focus now.
+  const active = document.activeElement;
+  const id =
+    active instanceof HTMLElement && ref.current?.contains(active)
+      ? active.closest<HTMLElement>("[data-nav-id]")?.dataset.navId
+      : undefined;
   useLayoutEffect(() => {
-    const id = focused.current;
+    // Only when the commit dropped focus to <body>; anything else was on purpose.
     if (!id || (document.activeElement && document.activeElement !== document.body)) return;
     const el = ref.current?.querySelector<HTMLElement>(`[data-nav-id="${CSS.escape(id)}"]`);
     if (el) focusElement(el);
   });
-  const onFocus = (e: FocusEvent) => {
-    focused.current = e.target instanceof HTMLElement ? (e.target.closest<HTMLElement>("[data-nav-id]")?.dataset.navId ?? null) : null;
-  };
-  const onBlur = (e: FocusEvent) => {
-    // Focus moved elsewhere on purpose; a removed element has no successor.
-    if (e.relatedTarget && !ref.current?.contains(e.relatedTarget as Node)) focused.current = null;
-  };
-  // A click on the page's background leaves focus on <body> on purpose.
-  const onPointerDown = () => {
-    focused.current = null;
-  };
-  return { ref, onFocus, onBlur, onPointerDown };
+  return ref;
 }
