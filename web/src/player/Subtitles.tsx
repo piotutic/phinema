@@ -21,6 +21,11 @@ export type SubtitleChoice = {
 
 const playable = (t: SubtitleTrack) => t.kind === "text" && t.supported && t.ready && t.url !== null;
 
+/** How often a track is asked for again while it is still being extracted. */
+const PART_MS = 2000;
+
+const cueKey = (c: Cue) => `${c.start}|${c.end}|${JSON.stringify(c.lines)}`;
+
 /** The preferred language's best track: full subtitles before forced or SDH ones. */
 function preferred(tracks: SubtitleTrack[], language: string): SubtitleTrack | undefined {
   const inLanguage = tracks.filter((t) => playable(t) && sameLanguage(t.language, language));
@@ -37,8 +42,23 @@ function fallbackLanguages(preferredLanguage: string): string[] {
   return [...browser.filter(Boolean), "en"];
 }
 
-/** Which subtitle track shows, its cues, and the sync offset. */
-export function useSubtitleChoice(media: MediaInfo | null, language: string): SubtitleChoice {
+/**
+ * Which subtitle track shows, its cues, and the sync offset.
+ *
+ * Embedded tracks that are not extracted whole yet come in parts: the
+ * server extracts them from near the playback position while they are asked
+ * for. The track is asked for every couple of seconds (and at once after a
+ * seek) with the position and the cursor of the last answer, and the new
+ * cues are added to those already here, until an answer has the whole
+ * track. Stopping the asking (another track, or the player closing) lets
+ * the server stop extracting.
+ */
+export function useSubtitleChoice(
+  media: MediaInfo | null,
+  language: string,
+  video: RefObject<HTMLVideoElement | null>,
+  timeline: Timeline,
+): SubtitleChoice {
   const tracks = media?.subtitles ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const [cues, setCues] = useState<Cue[]>([]);
@@ -65,8 +85,10 @@ export function useSubtitleChoice(media: MediaInfo | null, language: string): Su
 
   const track = tracks.find((t) => t.id === selected);
   const url = track && playable(track) ? track.url : null;
+  const embedded = track?.source === "embedded";
   useEffect(() => {
     setFailed(false);
+    setLoading(false);
     if (!selected || !url) {
       setCues([]);
       return;
@@ -76,22 +98,66 @@ export function useSubtitleChoice(media: MediaInfo | null, language: string): Su
       setCues(hit);
       return;
     }
-    let cancelled = false;
+    setCues([]);
     setLoading(true);
-    api
-      .subtitleText(url)
-      .then((text) => {
-        if (cancelled) return;
-        const parsed = parseVtt(text);
-        cache.current.set(selected, parsed);
-        setCues(parsed);
-      })
-      .catch(() => !cancelled && setFailed(true))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
+    const v = video.current;
+    const position = () => (v ? fileTime(v, timeline) : 0);
+    const have = new Map<string, Cue>();
+    let run = "";
+    let from = 0;
+    let stopped = false;
+    let busy = false;
+    let timer = 0;
+    const ask = async () => {
+      if (stopped || busy) return;
+      busy = true;
+      window.clearTimeout(timer);
+      try {
+        const at = position();
+        const part = await api.subtitlePart(url, embedded ? { at, run, from } : null);
+        if (stopped) return;
+        if (part.complete) {
+          const all = parseVtt(part.text);
+          cache.current.set(selected, all);
+          setCues(all);
+          setLoading(false);
+          stopped = true;
+          return;
+        }
+        run = part.run;
+        from = part.next;
+        let added = false;
+        for (const c of parseVtt(part.text)) {
+          const k = cueKey(c);
+          if (!have.has(k)) {
+            have.set(k, c);
+            added = true;
+          }
+        }
+        if (added) setCues([...have.values()].sort((a, b) => a.start - b.start));
+        // Loading until the first cues, or until extraction is past the
+        // position without finding one there.
+        if (have.size > 0 || part.reached > at) setLoading(false);
+      } catch {
+        if (stopped) return;
+        setFailed(true);
+        setLoading(false);
+        stopped = true;
+        return;
+      } finally {
+        busy = false;
+      }
+      if (!stopped) timer = window.setTimeout(() => void ask(), PART_MS);
     };
-  }, [selected, url]);
+    const seeked = () => void ask();
+    void ask();
+    v?.addEventListener("seeked", seeked);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      v?.removeEventListener("seeked", seeked);
+    };
+  }, [selected, url, embedded, video, timeline]);
 
   const select = (id: string | null) => {
     chose.current = true;

@@ -156,15 +156,6 @@ export function mockApi(): Plugin {
       // Probing takes a moment on the real server.
       if (src) setTimeout(() => send(res, 200, media.info(src)), 600);
     }],
-    ["POST", /^\/api\/items\/(\d+)\/subtitles\/extract$/, (_q, res, m) => {
-      const src = source(res, m);
-      if (!src) return;
-      if (!media.info(src).subtitles.some((t) => t.source === "embedded" && t.kind === "text")) {
-        return send(res, 400, { error: "the video has no embedded text subtitles" });
-      }
-      const e = media.extract(src.id);
-      send(res, e.state === "ready" ? 200 : 202, e);
-    }],
     ["GET", /^\/api\/items\/(\d+)\/subtitles\/([es]\d+)$/, (_q, res, m) => {
       const src = source(res, m);
       if (!src) return;
@@ -172,8 +163,18 @@ export function mockApi(): Plugin {
       if (!track) return notFound(res);
       if (track.kind === "image") return send(res, 422, { error: "image-based subtitles cannot be shown as text" });
       const text = media.vtt(src, m[2] ?? "");
-      if (text === null) return send(res, 409, { error: "embedded subtitles have not been extracted yet" });
+      if (text === null) return notFound(res);
       res.setHeader("Content-Type", "text/vtt; charset=utf-8");
+      if (track.source === "embedded" && !media.extracted(src.id)) {
+        // Extraction under way: no cues yet.
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Subtitles", "partial");
+        res.setHeader("X-Subtitles-Run", "mock");
+        res.setHeader("X-Subtitles-Next", "0");
+        res.setHeader("X-Subtitles-Reached", "0");
+        return res.end("");
+      }
+      res.setHeader("X-Subtitles", "complete");
       res.end(text);
     }],
     ["GET", /^\/api\/items\/(\d+)\/stats$/, (_q, res, m) => {

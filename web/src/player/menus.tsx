@@ -1,9 +1,6 @@
 // The control row's menus: subtitles, audio, quality and speed.
 
-import { useState } from "react";
-import { errorText, type AudioStream, type Extraction, type Quality, type SubtitleTrack } from "../api";
-import { Icon } from "../components/Icons";
-import { formatSize } from "../format";
+import type { AudioStream, Quality, SubtitleTrack } from "../api";
 import { audioDetail, audioLabel, codecName, speedLabel, subtitleLabel } from "./labels";
 import { Option } from "./Panel";
 import { subtitleSizes, type SubtitleSize } from "./prefs";
@@ -12,18 +9,14 @@ import { speeds } from "./useVideo";
 
 type SubtitleMenuProps = {
   choice: SubtitleChoice;
-  extraction: Extraction | null;
-  prepare: () => Promise<void>;
-  fileSize: number;
   size: SubtitleSize;
   setSize: (s: SubtitleSize) => void;
 };
 
 const OFFSET_STEP = 0.25;
 
-export function SubtitleMenu({ choice, extraction, prepare, fileSize, size, setSize }: SubtitleMenuProps) {
+export function SubtitleMenu({ choice, size, setSize }: SubtitleMenuProps) {
   const { tracks, selected, select, offset, setOffset } = choice;
-  const waiting = tracks.filter((t) => t.source === "embedded" && t.kind === "text" && !t.ready);
   return (
     <>
       <div role="radiogroup" aria-label="Subtitle track" className="panel-list" data-nav-group="column">
@@ -36,14 +29,11 @@ export function SubtitleMenu({ choice, extraction, prepare, fileSize, size, setS
             label={<TrackName track={t} all={tracks} />}
             detail={t.source === "file" ? "Subtitle file" : `Embedded · ${codecName(t.codec)}`}
             disabled={!t.ready || !t.supported}
-            note={noteFor(t)}
+            note={selected === t.id && choice.loading ? "Loading subtitles…" : noteFor(t)}
           />
         ))}
       </div>
-      {selected && choice.loading && <p className="panel-note">Loading subtitles…</p>}
       {selected && choice.failed && <p className="panel-note warn">These subtitles could not be loaded.</p>}
-
-      {waiting.length > 0 && <Prepare extraction={extraction} prepare={prepare} fileSize={fileSize} />}
 
       <div className="panel-section">
         <h3>Size</h3>
@@ -97,49 +87,8 @@ function TrackName({ track, all }: { track: SubtitleTrack; all: SubtitleTrack[] 
 function noteFor(t: SubtitleTrack): string | undefined {
   if (t.kind === "image") return `Picture subtitles (${codecName(t.codec)}) can't be shown here`;
   if (!t.supported) return "This subtitle format can't be shown here";
-  if (!t.ready) return "Prepare subtitles to use this track";
+  if (!t.ready) return "This track can't be loaded yet";
   return undefined;
-}
-
-/** Embedded text subtitles have to be read out of the whole file first. */
-function Prepare({ extraction, prepare, fileSize }: { extraction: Extraction | null; prepare: () => Promise<void>; fileSize: number }) {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const state = extraction?.state ?? "none";
-  if (state === "running") {
-    const pct = Math.round((extraction?.progress ?? 0) * 100);
-    return (
-      <div className="panel-section">
-        <p className="panel-note">Preparing subtitles. Downloading the file: {pct}%</p>
-        <div className="meter" role="progressbar" aria-label="Preparing subtitles" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-          <span style={{ width: `${pct}%` }} />
-        </div>
-      </div>
-    );
-  }
-  const start = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await prepare();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="panel-section">
-      <button type="button" className="btn small" onClick={start} disabled={busy}>
-        <Icon name="file" />
-        {state === "failed" ? "Try preparing again" : "Prepare subtitles"}
-      </button>
-      <p className="panel-note">
-        Embedded subtitles are read from the whole file, so this downloads all of it ({formatSize(fileSize)}).
-      </p>
-      {(error ?? extraction?.error) && <p className="panel-note warn">{error ?? extraction?.error}</p>}
-    </div>
-  );
 }
 
 type AudioMenuProps = {

@@ -166,7 +166,7 @@ export type SubtitleTrack = {
   kind: "text" | "image" | "unknown";
   /** Can become WebVTT. */
   supported: boolean;
-  /** Can be fetched now; embedded tracks need extracting first. */
+  /** Can be fetched now; embedded text tracks are extracted as they are fetched. */
   ready: boolean;
   language: string | null;
   title: string;
@@ -178,9 +178,23 @@ export type SubtitleTrack = {
 
 export type Extraction = {
   state: "none" | "running" | "ready" | "failed";
-  /** 0 to 1: how much of the file is downloaded. */
+  /** 0 to 1: how far into the file the running extraction has read. */
   progress: number;
   error: string | null;
+};
+
+/** Where the player is and what it has of a track being extracted. */
+export type SubtitleCursor = { at: number; run: string; from: number };
+
+/** A subtitle track, whole, or the cues extracted since a cursor. */
+export type SubtitlePart = {
+  text: string;
+  complete: boolean;
+  /** The cursor to send next. */
+  run: string;
+  next: number;
+  /** Seconds into the file extraction has read. */
+  reached: number;
 };
 
 /** GET /api/items/{id}/media. Durations in seconds. */
@@ -384,11 +398,31 @@ export const api = {
   /** Probes the file the first time, which can take a while. */
   media: (id: number) => json<MediaInfo>(`/api/items/${id}/media`),
 
-  /** Downloads the whole file in the background; poll media() for progress. */
-  extractSubtitles: (id: number) =>
-    json<Extraction>(`/api/items/${id}/subtitles/extract`, { method: "POST" }),
-
-  subtitleText: async (url: string) => (await request(url)).text(),
+  /**
+   * A subtitle track's WebVTT. An embedded track not extracted whole yet is
+   * asked for with the playback position and the last answer's cursor, and
+   * comes in parts (see getSubtitle in the server).
+   */
+  subtitlePart: async (url: string, cursor: SubtitleCursor | null): Promise<SubtitlePart> => {
+    let path = url;
+    if (cursor) {
+      const q = new URLSearchParams({ at: cursor.at.toFixed(1) });
+      if (cursor.run) {
+        q.set("run", cursor.run);
+        q.set("from", String(cursor.from));
+      }
+      path += `?${q}`;
+    }
+    const res = await request(path);
+    const h = res.headers;
+    return {
+      text: await res.text(),
+      complete: h.get("X-Subtitles") !== "partial",
+      run: h.get("X-Subtitles-Run") ?? "",
+      next: Number(h.get("X-Subtitles-Next") ?? 0),
+      reached: Number(h.get("X-Subtitles-Reached") ?? 0),
+    };
+  },
 
   stats: (id: number) => json<ItemStats>(`/api/items/${id}/stats`),
 
