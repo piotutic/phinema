@@ -29,13 +29,15 @@ export function SearchPage({ query }: { query: string }) {
 
   // Keep the query in the URL, so Back from a result returns to it. Only a
   // real change is written, so the URL never echoes back into the box.
+  const writeQuery = (next: string) => {
+    if (next === written.current) return;
+    written.current = next;
+    navigate(href.search(next), { replace: true });
+  };
   useEffect(() => {
     const next = q.trim();
     if (next === written.current) return;
-    const t = window.setTimeout(() => {
-      written.current = next;
-      navigate(href.search(next), { replace: true });
-    }, 400);
+    const t = window.setTimeout(() => writeQuery(next), 400);
     return () => window.clearTimeout(t);
   }, [q]);
 
@@ -51,8 +53,7 @@ export function SearchPage({ query }: { query: string }) {
   if (!library && error) return <ErrorState message={error} />;
 
   const toResults = () => {
-    written.current = q.trim();
-    navigate(href.search(written.current), { replace: true });
+    writeQuery(q.trim());
     const first = gridRef.current?.querySelector<HTMLElement>(".card");
     if (first) focusElement(first);
   };
@@ -95,7 +96,10 @@ export function SearchPage({ query }: { query: string }) {
       {!library ? (
         <GridSkeleton />
       ) : (
-        <div ref={gridRef}>
+        // A result followed before the debounce ran still leaves the query
+        // in the URL for Back. (Not on pointerdown: the URL change scrolls
+        // the page to the top under the pointer.)
+        <div ref={gridRef} onClickCapture={() => writeQuery(q.trim())}>
           {results.titles.length > 0 && (
             <div className="grid">
               {results.titles.map((t) => (
