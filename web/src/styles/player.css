@@ -13,6 +13,10 @@
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
+  /* The control stack's height, and half the big Play button's: what the
+     notes and the loading card keep clear of. */
+  --controls-h: 6.7rem;
+  --centre-half: 2.8rem;
 }
 .player:focus-visible {
   box-shadow: none;
@@ -180,25 +184,13 @@ html:has(.player) body {
   flex: 1 1 0;
   min-width: 0;
 }
-/* The menus and extras: never wider than the room the row leaves them; on
-   a narrow screen they scroll sideways under the finger (and to the focused
-   one by keys) while Fullscreen, outside them, always shows. The padding
-   leaves room for a focused button's ring, which the scrolling would clip. */
+/* The menus and extras. Fullscreen stays outside them, so it always shows. */
 .player-tools {
   flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.3rem;
-  margin: -0.3rem;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-}
-.player-tools::-webkit-scrollbar {
-  display: none;
 }
 .text-btn {
   height: 3rem;
@@ -379,7 +371,7 @@ html:has(.player) body {
   transition: bottom 0.35s var(--ease) 0.35s;
 }
 .player-lower.raised {
-  bottom: max(7%, 9.6rem);
+  bottom: max(7%, calc(var(--controls-h) + 2.9rem));
   transition: none;
 }
 
@@ -445,6 +437,8 @@ html:has(.player) body {
   padding: 1.2rem 1.6rem;
   border-radius: 1rem;
   background: rgba(9, 11, 15, 0.72);
+  /* Its own width, not what is left right of the middle, up to the cap. */
+  width: max-content;
   max-width: min(26rem, calc(100% - 2rem));
 }
 .player:not(.idle) .player-loading {
@@ -864,6 +858,10 @@ html:has(.player) body {
   .text-btn .icon + .text-btn-label {
     display: none;
   }
+  /* The centre has Play; the row keeps what it alone offers. */
+  .player-row [data-nav-id="player:play-small"] {
+    display: none;
+  }
 }
 /* Narrow, or a finger: the mute button alone, the keys still set volume. */
 @media (max-width: 899px), (pointer: coarse) {
@@ -871,9 +869,53 @@ html:has(.player) body {
     display: none;
   }
 }
+/* Narrow: a tighter row. Where even that cannot hold everything (phones),
+   the menus and extras scroll sideways, under the finger, by the wheel
+   (see Player) and to the focused one by keys. The padding leaves room for
+   a focused button's ring, which the scrolling would clip. */
+@media (max-width: 899px) {
+  .player {
+    --controls-h: 6.45rem;
+  }
+  .player-row,
+  .player-tools {
+    gap: 0;
+  }
+  .player-row .round-btn,
+  .text-btn,
+  .time-btn {
+    height: 2.75rem;
+  }
+  .player-row .round-btn,
+  .text-btn.has-icon {
+    width: 2.75rem;
+  }
+  .text-btn {
+    padding: 0 0.6rem;
+  }
+  .time-btn {
+    padding: 0 0.4rem;
+    font-size: 0.8rem;
+  }
+  .player-tools {
+    padding: 0.3rem;
+    margin: -0.3rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .player-tools::-webkit-scrollbar {
+    display: none;
+  }
+}
 
 /* Phones */
 @media (max-width: 700px) {
+  .player {
+    --controls-h: 5.45rem;
+    --centre-half: 2.2rem;
+  }
   .player-top {
     left: 1rem;
     right: 1rem;
@@ -897,39 +939,12 @@ html:has(.player) body {
     width: 4.4rem;
     height: 4.4rem;
   }
-  /* Above the centre buttons: below them there is room only for the notes. */
-  .player:not(.idle, .player-empty) .player-loading {
-    top: calc(50% - 7.5rem);
-  }
   .player-bottom {
     left: 0.75rem;
     right: 0.75rem;
     bottom: 0.6rem;
   }
-  .player-row {
-    gap: 0;
-  }
-  .player-row .round-btn,
-  .text-btn,
-  .time-btn {
-    height: 2.75rem;
-  }
-  .player-row .round-btn,
-  .text-btn.has-icon {
-    width: 2.75rem;
-  }
-  .player-tools {
-    gap: 0;
-  }
-  .text-btn {
-    padding: 0 0.6rem;
-  }
-  .time-btn {
-    padding: 0 0.4rem;
-    font-size: 0.8rem;
-  }
-  /* The centre has these; the row keeps what it alone offers. */
-  .player-row [data-nav-id="player:play-small"],
+  /* No room: N and P, and the episodes menu, still change episode. */
   .player-row [data-nav-id="player:previous"],
   .player-row [data-nav-id="player:next"] {
     display: none;
@@ -955,6 +970,62 @@ html:has(.player) body {
   }
   .shortcuts div {
     grid-template-columns: 6.5rem 1fr;
+  }
+}
+
+/* Phones, and short screens (a phone on its side): the loading card goes
+   above the centre buttons, growing up from them, since below them there is
+   room only for the notes. */
+@media (max-width: 700px), (max-height: 500px) {
+  .player:not(.idle, .player-empty) .player-loading {
+    top: calc(50% - var(--centre-half) - 0.8rem);
+    transform: translate(-50%, -100%);
+  }
+}
+/* Short screens: smaller centre buttons, a compact loading card, and the
+   notes just above the controls, clear of both. */
+@media (max-height: 500px) {
+  .player {
+    --centre-half: 1.8rem;
+  }
+  .player-center {
+    gap: 1.6rem;
+  }
+  .player-center .round-btn {
+    width: 3rem;
+    height: 3rem;
+  }
+  .player-center .round-btn.big {
+    width: 3.6rem;
+    height: 3.6rem;
+  }
+  .player-center .round-btn .icon {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+  .player-center .round-btn.big .icon {
+    width: 1.7rem;
+    height: 1.7rem;
+  }
+  .player-loading {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    column-gap: 0.8rem;
+    row-gap: 0.1rem;
+    padding: 0.6rem 1rem;
+    text-align: left;
+  }
+  .player-loading .spinner {
+    grid-row: span 2;
+    width: 1.6rem;
+    height: 1.6rem;
+  }
+  .player-loading small {
+    grid-column: 2;
+  }
+  .player-lower.raised {
+    bottom: calc(var(--controls-h) + 0.5rem);
   }
 }
 

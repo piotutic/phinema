@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type WheelEvent } from "react";
 import { previewUrl, type Item, type Quality } from "../api";
 import { CopyLink } from "../components/CopyLink";
 import { Icon } from "../components/Icons";
@@ -324,6 +324,11 @@ export function Player({ item }: { item: Item }) {
   const keepFocus = (e: MouseEvent) => {
     if (e.target instanceof Element && e.target.closest("button, [role='slider']")) e.preventDefault();
   };
+  // Where the menus scroll sideways (phones), a mouse wheel scrolls them too.
+  const wheelTools = (e: WheelEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
+  };
 
   return (
     <div
@@ -425,7 +430,7 @@ export function Player({ item }: { item: Item }) {
             )}
             <span className="player-row-gap" />
             {/* Scrolls sideways where the row is too narrow for all of it; Fullscreen stays outside. */}
-            <div className="player-tools">
+            <div className="player-tools" onWheel={wheelTools}>
               {isShow && <MenuButton icon="list" label="Episodes" panel="episodes" expanded={panel === "episodes"} onClick={() => togglePanel("episodes")} />}
               {subs.tracks.length > 0 && !failure && (
                 <MenuButton icon="captions" label="Subtitles" panel="subtitles" expanded={panel === "subtitles"} onClick={() => togglePanel("subtitles")}>
