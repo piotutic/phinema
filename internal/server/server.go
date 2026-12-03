@@ -114,7 +114,7 @@ func New(opts Options) http.Handler {
 	})
 	mux.HandleFunc("GET /stream/{hash}/{index}", s.stream)
 	mux.Handle("/", http.FileServerFS(s.static))
-	return s.guard.wrap(mux)
+	return s.guard.wrap(compress(mux))
 }
 
 // JSON shapes. These are the API contract the web UI is written against.
