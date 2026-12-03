@@ -305,9 +305,9 @@ var (
 
 // seasonEpisode reads "Season 2/03 - Name" as episode 3 of season 2 of the
 // show named by the season folder ("Show S02"), else by the folder above
-// it, else by the torrent. An index that starts with the season's number is
-// a compact one: "Season 1/101 - Name" is episode 1. Bonus videos, by their
-// name or their folder, are not episodes.
+// it, else by the torrent. An index of 3 or 4 digits counts only when it is
+// compact for that season: "Season 1/101 - Name" is episode 1. Bonus
+// videos, by their name or their folder, are not episodes.
 func seasonEpisode(filePath, base, torrentName string) (Parsed, bool) {
 	dir := path.Dir(filePath)
 	if dir == "." || dir == "/" {
@@ -327,7 +327,12 @@ func seasonEpisode(filePath, base, torrentName string) (Parsed, bool) {
 			return Parsed{}, false
 		}
 	}
-	if n >= 100 && n/100 == season && n%100 > 0 {
+	// A large index is an episode only as a compact one; "2019 Reunion" is
+	// no episode 2019.
+	if n >= 100 {
+		if n/100 != season || n%100 == 0 {
+			return Parsed{}, false
+		}
 		n %= 100
 	}
 	show := m[1]
