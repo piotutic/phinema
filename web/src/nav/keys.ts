@@ -68,6 +68,8 @@ function onKeyDown(e: KeyboardEvent) {
   const dir = directions[e.key];
   if (dir) {
     if (field && (horizontalKey(dir) || field instanceof HTMLTextAreaElement)) return;
+    // Typing in a field with suggestions: Up and Down pick one.
+    if (field instanceof HTMLInputElement && field.list && field.value !== "") return;
     if (e.target instanceof HTMLSelectElement) return;
     if (e.target instanceof HTMLInputElement && e.target.type === "range") return;
     // With nowhere to go, let the page scroll to show what is left.
