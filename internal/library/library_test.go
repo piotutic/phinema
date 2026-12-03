@@ -641,7 +641,7 @@ func TestHealReparsesStoredItems(t *testing.T) {
 		t.Errorf("%d titles, want 5: %+v", len(titles), titles)
 	}
 	for _, tor := range must(db.Torrents()) {
-		if tor.ParsedWith != ParserVersion {
+		if tor.ParsedWith != parserVersion {
 			t.Errorf("torrent %s parsed with %d", tor.InfoHash, tor.ParsedWith)
 		}
 	}

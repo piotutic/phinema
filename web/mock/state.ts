@@ -170,6 +170,14 @@ export class MockState {
       this.addItem(cam, `Caminandes ${e}.mp4`, 60 * MB * e, { ago: 25 * day, season: 1, episode: e, fileIndex: e - 1 }),
     );
 
+    // An invented show no metadata knows, with a double episode.
+    const harbor = this.addTitle("Harbor Lights", { kind: "show", match: "none", entry: null, localYear: 2021 });
+    const harborFiles = [
+      this.addItem(harbor, "Harbor.Lights.S01E01E02.mkv", 520 * MB, { ago: 10 * day, season: 1, episode: 1, episodeEnd: 2 }),
+      this.addItem(harbor, "Harbor.Lights.S01E03.mkv", 270 * MB, { ago: 10 * day, season: 1, episode: 3, fileIndex: 1 }),
+    ];
+    for (const it of harborFiles) it.infoHash = hex(0x9400);
+
     this.pending.push({ infoHash: hex(0x77ab), name: "Wing.It.2023.1080p.WEB", peers: 3, addedAt: now() - 40 });
   }
 
@@ -284,19 +292,23 @@ export class MockState {
       }),
     );
     for (const f of files) {
-      const key = `${f.season}/${f.episode}`;
-      const ep = map.get(key) ?? {
-        season: f.season ?? 0,
-        episode: f.episode ?? 0,
-        name: "",
-        overview: "",
-        airDate: null,
-        runtime: null,
-        stillUrl: null,
-        itemIds: [],
-      };
-      ep.itemIds.push(f.id);
-      map.set(key, ep);
+      const first = f.episode ?? 0;
+      // A file of several episodes is listed under each of them, as on the server.
+      for (let n = first; n <= Math.max(first, f.episodeEnd ?? first); n++) {
+        const key = `${f.season}/${n}`;
+        const ep = map.get(key) ?? {
+          season: f.season ?? 0,
+          episode: n,
+          name: "",
+          overview: "",
+          airDate: null,
+          runtime: null,
+          stillUrl: null,
+          itemIds: [],
+        };
+        ep.itemIds.push(f.id);
+        map.set(key, ep);
+      }
     }
     const out: Season[] = [];
     for (const ep of [...map.values()].sort((a, b) => a.season - b.season || a.episode - b.episode)) {

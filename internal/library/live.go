@@ -223,7 +223,7 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 		// position), its own cursor back, and reached where it is, so
 		// that it keeps waiting.
 		l.mu.Unlock()
-		return SubtitleText{Run: c.Run, Next: c.From, Reached: at, State: LiveQueued}, nil
+		return SubtitleText{Run: c.Run, Next: c.From, Reached: at, State: liveQueued}, nil
 	}
 	now := time.Now()
 	r.seen = now
@@ -238,7 +238,7 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 		return SubtitleText{}, fmt.Errorf("%w: the subtitles could not be extracted", ErrUnavailable)
 	}
 	finished := false
-	state := LiveRunning
+	state := liveRunning
 	select {
 	case <-r.x.Done():
 		// Not failed. Done only if its input read on to the end of the
@@ -246,11 +246,11 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 		// the player gets by asking on from past where this one read.
 		finished = true
 		if whole {
-			state = LiveDone
+			state = liveDone
 		}
 	default:
 		if !r.x.Started() {
-			state = LiveQueued
+			state = liveQueued
 		}
 	}
 	from := c.From

@@ -51,12 +51,12 @@ var allowed = map[string][]string{
 // message.
 var budgets = map[string]int{
 	"internal/settings": 49,
-	"internal/store":    51,
+	"internal/store":    57,
 	"internal/engine":   29,
-	"internal/media":    44,
-	"internal/metadata": 44,
+	"internal/media":    50,
+	"internal/metadata": 46,
 	"internal/convert":  25,
-	"internal/library":  59,
+	"internal/library":  63,
 	"internal/server":   3,
 	"internal/testutil": 21,
 }

@@ -134,6 +134,10 @@ export function mockApi(): Plugin {
       const it = state.findItem(Number(m[1]));
       if (!it) return notFound(res);
       const body = await readJSON(req);
+      // As library.UpdateItem: one or the other, checked before any change.
+      if (body.title != null && body.episodeOf != null) {
+        return send(res, 400, { error: "rename a file or make it an episode, not both" });
+      }
       if (typeof body.pinned === "boolean") it.pinned = body.pinned;
       if (typeof body.title === "string" && body.title.trim()) it.localTitle = body.title.trim();
       const of = body.episodeOf as { titleId: number; season: number; episode: number } | undefined;

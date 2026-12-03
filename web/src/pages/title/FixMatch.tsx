@@ -4,6 +4,7 @@ import { Art } from "../../components/Art";
 import { Picker, Segmented } from "../../components/Controls";
 import { Modal } from "../../components/Dialog";
 import { Icon } from "../../components/Icons";
+import { fileName } from "../../format";
 import { refreshLibrary, useLibrary } from "../../library";
 import { href, navigate } from "../../router";
 import { useStatus } from "../../status";
@@ -258,8 +259,6 @@ function EditName({ detail, onSave }: { detail: TitleDetail; onSave: (title: str
     </form>
   );
 }
-
-const fileName = (path: string) => path.split("/").pop() ?? path;
 
 // The highest season and episode the server accepts.
 const maxSeason = 999;

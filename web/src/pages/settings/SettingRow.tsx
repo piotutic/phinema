@@ -4,7 +4,7 @@ import { Picker, Segmented, Switch } from "../../components/Controls";
 import { Icon } from "../../components/Icons";
 import { focusables, focusElement } from "../../nav/focus";
 import type { Save } from "../SettingsPage";
-import { suggestionsFor } from "./languages";
+import { suggestionsFor } from "../../features/settings";
 
 /** A value for reading, not editing. */
 export function displayValue(s: Setting, v: SettingValue | undefined): string {

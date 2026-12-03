@@ -91,7 +91,7 @@ func notKept(t *testing.T, s *stack, id int64) *asker {
 		if got.File != "" {
 			t.Fatal("a run that did not read the whole file was kept")
 		}
-		if got.State == LiveDone {
+		if got.State == liveDone {
 			t.Fatal("a run that did not read the whole file is done")
 		}
 		if r = s.lib.liveRunOf(id); r == nil {
@@ -104,7 +104,7 @@ func notKept(t *testing.T, s *stack, id int64) *asker {
 			return false
 		}
 	})
-	if got := a.ask(t, 0); got.State == LiveDone || r.failed() {
+	if got := a.ask(t, 0); got.State == liveDone || r.failed() {
 		t.Errorf("after its ffmpeg ended cleanly: state %q, failed %v", got.State, r.failed())
 	}
 	if _, err := os.Stat(s.lib.subtitleFile(id, "e1")); !os.IsNotExist(err) {
@@ -151,7 +151,7 @@ func TestLiveSubtitlesReadErrorNotKept(t *testing.T) {
 	streamFail.Store(0)
 	eventually(t, "cues past the failure", func() bool {
 		got := a.ask(t, 45)
-		if got.Run == cut && got.State == LiveDone {
+		if got.Run == cut && got.State == liveDone {
 			t.Fatal("the cut run answered done past the failure")
 		}
 		return strings.Contains(a.cues.String(), "00:45.100 --> 00:45.900\nLine 45\n")

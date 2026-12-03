@@ -197,7 +197,7 @@ func TestParseFiles(t *testing.T) {
 	}
 	for _, c := range cases {
 		known := func(name string) bool { return name == c.known }
-		got := ParseFiles(c.paths, c.torrent, known)
+		got := parseFiles(c.paths, c.torrent, known)
 		for i, w := range c.want {
 			g := got[i]
 			if g.Title != w.title || g.Kind != w.kind || deref(g.Season) != w.season || deref(g.Episode) != w.episode {

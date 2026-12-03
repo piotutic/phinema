@@ -23,7 +23,7 @@ type Parsed struct {
 
 	// compact is a season and episode written as one number between dashes
 	// ("Show - 101 - Pilot"), which a name alone does not settle: see
-	// ParseFiles.
+	// parseFiles.
 	compact *compactTag
 }
 
@@ -65,7 +65,7 @@ var (
 	copyRe = regexp.MustCompile(`\s*\(\d\)\s*$`)
 )
 
-// ParseFiles parses the video files of one torrent together. A compact
+// parseFiles parses the video files of one torrent together. A compact
 // episode number ("Show - 101 - Pilot") is only read as season 1, episode 1
 // when there is evidence for it, because a number between dashes may as well
 // be part of a film's name:
@@ -87,7 +87,7 @@ var (
 // A running number in front of the names ("01 Name", "02 Name") is left out
 // of the titles when the files are numbered in sequence from 0 or 1, as in a
 // collection of films; a lone number may belong to the title.
-func ParseFiles(paths []string, torrentName string, knownShow func(name string) bool) []Parsed {
+func parseFiles(paths []string, torrentName string, knownShow func(name string) bool) []Parsed {
 	paths = dropIndexes(paths)
 	out := make([]Parsed, len(paths))
 	type seasonKey struct {
@@ -146,7 +146,7 @@ func leadingIndex(base string, any bool) (n int, rest string, ok bool) {
 }
 
 // dropIndexes returns the paths without the running numbers in front of the
-// file names, when the files are numbered in sequence (see ParseFiles).
+// file names, when the files are numbered in sequence (see parseFiles).
 // Files in a season folder keep theirs: there they are episode numbers.
 func dropIndexes(paths []string) []string {
 	rests := make([]string, len(paths))
