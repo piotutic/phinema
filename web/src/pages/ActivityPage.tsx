@@ -27,8 +27,9 @@ export function ActivityPage() {
   const status = useStatus();
   const titles = useMemo(() => new Map((library?.titles ?? []).map((t) => [t.id, t])), [library]);
   const activity = useActivity();
+  // Not sorted before the first reply: loaded torrents would start out of Active.
   const sections = useMemo(
-    () => torrentSections(library?.items ?? [], titles, activity.transfers, activity.active),
+    () => (activity ? torrentSections(library?.items ?? [], titles, activity.transfers, activity.active) : null),
     [library, titles, activity],
   );
   const follow = useFollowFocus();
@@ -51,8 +52,8 @@ export function ActivityPage() {
   if (!library) return error ? <ErrorState message={error} /> : <div className="page" aria-busy="true" />;
 
   const pending = [...library.pending].sort((a, b) => b.addedAt - a.addedAt);
-  const idle = pending.length === 0 && sections.active.length === 0;
-  const empty = sections.empty.length;
+  const idle = sections !== null && pending.length === 0 && sections.active.length === 0;
+  const empty = sections?.empty.length ?? 0;
 
   return (
     <div className="page page-narrow" {...follow}>
@@ -99,8 +100,10 @@ export function ActivityPage() {
         </section>
       )}
 
+      {sections === null && <div className="activity-section" aria-busy="true" />}
+
       {sectionList.map(([key, heading]) =>
-        sections[key].length > 0 ? (
+        sections && sections[key].length > 0 ? (
           <section key={key} className="activity-section" aria-labelledby={`act-${key}`}>
             <h2 id={`act-${key}`} className="section-title">
               {heading} <span className="section-count">{sections[key].length}</span>
@@ -157,13 +160,17 @@ type Activity = { transfers: Map<string, Transfer>; active: ReadonlySet<string> 
 
 // When each torrent was last seen active, across visits to the page.
 const lastActive = new Map<string, number>();
+// The last reply, so a return to the page (Back from a file) can list the
+// torrents at once; the first poll replaces it straight away.
+let lastActivity: Activity | null = null;
 
 /**
  * GET /api/activity every two seconds while the page is open and visible:
- * loaded torrents by info hash, and which of them count as active.
+ * loaded torrents by info hash, and which of them count as active. Null
+ * until the first reply (or failure).
  */
-function useActivity(): Activity {
-  const [activity, setActivity] = useState<Activity>(() => ({ transfers: new Map(), active: new Set() }));
+function useActivity(): Activity | null {
+  const [activity, setActivity] = useState(lastActivity);
   useEffect(() => {
     let timer = 0;
     let stopped = false;
@@ -172,10 +179,13 @@ function useActivity(): Activity {
         try {
           const { torrents } = await api.activity();
           const active = holdActive(torrents, lastActive, Date.now());
-          if (!stopped) setActivity({ transfers: new Map(torrents.map((t) => [t.infoHash, t])), active });
+          lastActivity = { transfers: new Map(torrents.map((t) => [t.infoHash, t])), active };
         } catch {
-          // The library poll already says when the server cannot be reached.
+          // The library poll already says when the server cannot be reached;
+          // list the torrents without live state rather than not at all.
+          lastActivity ??= { transfers: new Map(), active: new Set() };
         }
+        if (!stopped) setActivity(lastActivity);
       }
       if (!stopped) timer = window.setTimeout(() => void tick(), ACTIVITY_MS);
     };
