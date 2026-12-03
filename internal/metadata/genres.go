@@ -3,7 +3,8 @@ package metadata
 import "slices"
 
 // tvGenres maps TMDB's compound TV genres to its film genres, so that films
-// and shows share one vocabulary.
+// and shows share one vocabulary. It goes by the English names: genres
+// fetched in another metadata language pass through unchanged.
 var tvGenres = map[string][]string{
 	"Action & Adventure": {"Action", "Adventure"},
 	"Sci-Fi & Fantasy":   {"Science Fiction", "Fantasy"},
