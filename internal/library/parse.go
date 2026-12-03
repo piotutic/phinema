@@ -52,9 +52,11 @@ var (
 	// A season and episode as one number, SEE or SSEE, set off by dashes:
 	// "Show - 101 - Pilot" or "Show - 1201".
 	compactRe = regexp.MustCompile(`^(.*?\S)\s+-\s+(\d{3,4})(?:\s+-\s.*)?\s*$`)
-	// A running number in front of a name in a collection: "01 Name",
-	// "01. Name", "01 - Name".
-	indexRe = regexp.MustCompile(`^(\d{1,3})(?:[ ._]*-[ ._]*|[ ._]+)(\S.*)$`)
+	// A running number in front of a name: "01 Name", "1 - Name", "1. Name",
+	// "1) Name" (see leadingIndex).
+	indexRe = regexp.MustCompile(`^(\d{1,3})(\s*-\s+|\.\s+|\)\s*|[ ._-]+)(\S.*)$`)
+	// The separators that set a running number off from a name.
+	indexSepRe = regexp.MustCompile(`^(\s*-\s+|\.\s+|\)\s*)$`)
 	// A copy's number at the end of a name: "Name (1)".
 	copyRe = regexp.MustCompile(`\s*\(\d\)\s*$`)
 )
@@ -111,17 +113,36 @@ func ParseFiles(paths []string, torrentName string, knownShow func(name string) 
 	return out
 }
 
+// leadingIndex reads a running number in front of a name. Unless any is
+// set, only a number that cannot be part of a title counts: one written with
+// a leading zero ("01 Name") or set off by a separator ("1 - Name", "1.
+// Name", "1) Name"), so that "2 Lantern Nights" keeps its number.
+func leadingIndex(base string, any bool) (n int, rest string, ok bool) {
+	m := indexRe.FindStringSubmatch(base)
+	if m == nil {
+		return 0, "", false
+	}
+	if !any && !(len(m[1]) > 1 && m[1][0] == '0') && !indexSepRe.MatchString(m[2]) {
+		return 0, "", false
+	}
+	n, _ = strconv.Atoi(m[1])
+	return n, m[3], true
+}
+
 // dropIndexes returns the paths without the running numbers in front of the
 // file names, when the files are numbered in sequence (see ParseFiles).
+// Files in a season folder keep theirs: there they are episode numbers.
 func dropIndexes(paths []string) []string {
 	rests := make([]string, len(paths))
 	var nums []int
 	for i, p := range paths {
+		if seasonDir(path.Base(path.Dir(p))) {
+			continue
+		}
 		base := strings.TrimSuffix(path.Base(p), path.Ext(p))
-		if m := indexRe.FindStringSubmatch(base); m != nil {
-			n, _ := strconv.Atoi(m[1])
+		if n, rest, ok := leadingIndex(base, false); ok {
 			nums = append(nums, n)
-			rests[i] = m[2]
+			rests[i] = rest
 		}
 	}
 	if len(nums) < 2 {
@@ -154,6 +175,21 @@ func ParseName(filePath, torrentName string) Parsed {
 	base := strings.TrimSuffix(path.Base(filePath), path.Ext(filePath))
 	base = copyRe.ReplaceAllString(base, "")
 	p := parse(base)
+	// "Season 2/03 - Name" is episode 3 of season 2 of the show named by
+	// the folder above, or by the torrent.
+	if dir := path.Dir(filePath); p.Kind == "movie" && dir != "." {
+		if season, ok := seasonNumber(path.Base(dir)); ok {
+			if n, _, ok := leadingIndex(base, true); ok && n > 0 {
+				show := torrentName
+				if up := path.Dir(dir); up != "." && up != "/" {
+					show = path.Base(up)
+				}
+				if sp := parse(show); sp.Title != "" {
+					return Parsed{Title: sp.Title, Year: sp.Year, Kind: "episode", Season: &season, Episode: &n}
+				}
+			}
+		}
+	}
 	if p.Title == "" {
 		fallback := torrentName
 		if dir := path.Dir(filePath); dir != "." && dir != "/" {
@@ -243,10 +279,20 @@ func clean(s string) string {
 	return strings.Trim(s, " -([{")
 }
 
-var seasonDirRe = regexp.MustCompile(`(?i)^(season|series)[ ._-]?\d+$|^s\d{1,2}$`)
+var seasonDirRe = regexp.MustCompile(`(?i)^(?:(?:season|series)[ ._-]?(\d+)|s(\d{1,2}))$`)
 
 func seasonDir(name string) bool {
 	return seasonDirRe.MatchString(strings.TrimSpace(name))
+}
+
+// seasonNumber reads the season of a "Season 2" or "S02" folder.
+func seasonNumber(name string) (int, bool) {
+	m := seasonDirRe.FindStringSubmatch(strings.TrimSpace(name))
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1] + m[2])
+	return n, err == nil
 }
 
 func group(s string, m []int, n int) string {
