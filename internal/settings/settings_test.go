@@ -237,14 +237,16 @@ func TestLanguageTags(t *testing.T) {
 		{subs, "pt-EN", "", `"EN" is not a country or region code`},
 		{subs, "pt-AA", "", `"AA" is not a country or region code`},
 		{subs, "es-999", "", `"999" is not a country or region code`},
-		// Reserved, withdrawn or user-assigned, not current ISO 3166-1.
+		// Reserved or withdrawn, not current ISO 3166-1.
 		{subs, "en-UN", "", `"UN" is not a country or region code`},
 		{subs, "en-EZ", "", `"EZ" is not a country or region code`},
 		{subs, "ru-SU", "", `"SU" is not a country or region code`},
 		{subs, "en-UK", "", `"UK" is not a country or region code`},
 		{subs, "sr-YU", "", `"YU" is not a country or region code`},
-		{subs, "sq-XK", "", `"XK" is not a country or region code`},
 		{subs, "en-GB", "en-GB", ""},
+		// User-assigned, but in wide use for Kosovo.
+		{subs, "sq-XK", "sq-XK", ""},
+		{subs, "sr-xk", "sr-XK", ""},
 		{meta, "en-UN", "", `"UN" is not a country or region code`},
 		{subs, "xx", "", "must be a language code such as en or pt-BR"},
 		{subs, "e", "", "must be a language code"},
