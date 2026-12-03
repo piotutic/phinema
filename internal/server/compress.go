@@ -2,6 +2,7 @@ package server
 
 import (
 	"compress/gzip"
+	"io"
 	"mime"
 	"net/http"
 	"strconv"
@@ -84,6 +85,21 @@ func (w *gzipResponse) Write(p []byte) (int, error) {
 		return w.zw.Write(p)
 	}
 	return w.ResponseWriter.Write(p)
+}
+
+// ReadFrom keeps the inner writer's zero-copy path (sendfile) for the files
+// ServeContent sends uncompressed: segments, images, subtitles.
+func (w *gzipResponse) ReadFrom(src io.Reader) (int64, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.zw != nil {
+		return io.Copy(w.zw, src)
+	}
+	if rf, ok := w.ResponseWriter.(io.ReaderFrom); ok {
+		return rf.ReadFrom(src)
+	}
+	return io.Copy(w.ResponseWriter, src)
 }
 
 func (w *gzipResponse) Flush() {

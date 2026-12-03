@@ -247,3 +247,55 @@ func TestCompressedServer(t *testing.T) {
 		t.Error("full stream bytes differ")
 	}
 }
+
+// readerFromRecorder notes whether the zero-copy path was taken.
+type readerFromRecorder struct {
+	*httptest.ResponseRecorder
+	readFrom bool
+}
+
+func (r *readerFromRecorder) ReadFrom(src io.Reader) (int64, error) {
+	r.readFrom = true
+	return io.Copy(r.ResponseRecorder, src)
+}
+
+// TestCompressReadFrom: an uncompressed body keeps the inner writer's
+// ReadFrom (sendfile for files); a compressed one goes through gzip.
+func TestCompressReadFrom(t *testing.T) {
+	body := strings.Repeat("segment ", 1000)
+	for _, tt := range []struct {
+		ctype    string
+		gzip     bool
+		readFrom bool
+	}{
+		{"video/mp4", false, true},
+		{"image/jpeg", false, true},
+		{"application/json", true, false},
+	} {
+		h := compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", tt.ctype)
+			if _, ok := w.(io.ReaderFrom); !ok {
+				t.Fatal("wrapper hides io.ReaderFrom")
+			}
+			// ServeContent copies this way, which reaches ReadFrom.
+			_, _ = io.CopyN(w, strings.NewReader(body), int64(len(body)))
+		}))
+		req := httptest.NewRequest("GET", "/x", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := &readerFromRecorder{ResponseRecorder: httptest.NewRecorder()}
+		h.ServeHTTP(rec, req)
+		got := rec.Body.Bytes()
+		if tt.gzip {
+			if rec.Result().Header.Get("Content-Encoding") != "gzip" {
+				t.Errorf("%s: not compressed", tt.ctype)
+			}
+			got = gunzip(t, got)
+		}
+		if string(got) != body {
+			t.Errorf("%s: body changed", tt.ctype)
+		}
+		if rec.readFrom != tt.readFrom {
+			t.Errorf("%s: inner ReadFrom used = %v, want %v", tt.ctype, rec.readFrom, tt.readFrom)
+		}
+	}
+}
