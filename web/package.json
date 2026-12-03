@@ -8,7 +8,8 @@
     "dev": "vite",
     "dev:mock": "vite --mode mock",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
-    "build": "pnpm run typecheck && vite build"
+    "build": "pnpm run typecheck && vite build",
+    "check": "node scripts/check-imports.mjs"
   },
   "dependencies": {
     "hls.js": "1.7.4",
