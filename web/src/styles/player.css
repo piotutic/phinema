@@ -7,7 +7,6 @@
   background: #000;
   /* Clip, not hidden: hidden is still a scroll container, which focusing a
      menu item (scrollIntoView) can scroll, shifting the whole player. */
-  overflow: hidden;
   overflow: clip;
   container-type: size;
   touch-action: manipulation;
@@ -17,6 +16,12 @@
      notes and the loading card keep clear of. */
   --controls-h: 6.7rem;
   --centre-half: 2.8rem;
+}
+/* Older TV browsers without clip. */
+@supports not (overflow: clip) {
+  .player {
+    overflow: hidden;
+  }
 }
 .player:focus-visible {
   box-shadow: none;
