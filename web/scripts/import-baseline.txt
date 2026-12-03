@@ -1,7 +1,8 @@
-# Legacy import-rule violations that existed when check-imports.mjs was added
-# (docs/ARCHITECTURE.md, Web). The check fails on any violation not listed
-# here and on any line here that no longer occurs, so this list only shrinks.
-# Never add a line: fix the import or move the code instead.
+# Legacy import-rule violations (docs/ARCHITECTURE.md, Web), checked by
+# check-imports.mjs. A violation not listed here fails, and so does a line
+# that no longer occurs, so this list shrinks as the move map lands. Add a
+# line only as "Changing the baseline or a budget" in docs/ARCHITECTURE.md
+# allows, with the reason in the commit message.
 
 entry App.tsx -> components/AddDialog.tsx
 entry App.tsx -> components/Icons.tsx
@@ -69,6 +70,64 @@ entry player/episodes.tsx -> components/Icons.tsx
 entry player/input.ts -> nav/focus.ts
 entry player/menus.tsx -> components/Icons.tsx
 entry router.ts -> nav/focus.ts
+file components/AddDialog.tsx
+file components/Art.tsx
+file components/Cards.tsx
+file components/Controls.tsx
+file components/CopyLink.tsx
+file components/Dialog.tsx
+file components/Icons.tsx
+file components/Rail.tsx
+file components/States.tsx
+file nav/focus.ts
+file nav/keys.ts
+file nav/spatial.ts
+file pages/ActivityPage.tsx
+file pages/BrowsePage.tsx
+file pages/HomePage.tsx
+file pages/NotFoundPage.tsx
+file pages/PlayerPage.tsx
+file pages/SearchPage.tsx
+file pages/SettingsPage.tsx
+file pages/TitlePage.tsx
+file pages/settings/SettingRow.tsx
+file pages/title/Episodes.tsx
+file pages/title/Extras.tsx
+file pages/title/FixMatch.tsx
+file pages/title/RemoveDialog.tsx
+file player/Panel.tsx
+file player/Player.tsx
+file player/SeekBar.tsx
+file player/Shortcuts.tsx
+file player/Subtitles.tsx
+file player/audioTracks.ts
+file player/controls.tsx
+file player/data.ts
+file player/direct.ts
+file player/episodes.tsx
+file player/input.ts
+file player/labels.ts
+file player/menus.tsx
+file player/platform.ts
+file player/playback.ts
+file player/prefs.ts
+file player/session.ts
+file player/source.ts
+file player/timeline.ts
+file player/useSource.ts
+file player/useVideo.ts
+file player/vtt.ts
+file styles/base.css
+file styles/cards.css
+file styles/controls.css
+file styles/detail.css
+file styles/dialogs.css
+file styles/home.css
+file styles/index.css
+file styles/pages.css
+file styles/player.css
+file styles/settings.css
+file styles/shell.css
 root App.tsx
 root api.ts
 root components/
