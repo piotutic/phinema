@@ -1,34 +1,61 @@
-import { memo, useEffect, useMemo, useState } from "react";
-import { api, errorText, type Item, type Pending, type Title, type Transfer, type TransferState } from "../api";
-import { Art } from "../components/Art";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { api, errorText, type Pending, type Transfer } from "../api";
 import { Icon } from "../components/Icons";
 import { ErrorState } from "../components/States";
-import { episodeCode } from "../derive";
-import { formatRate, formatSize, peersText, percent, plural, timeAgo } from "../format";
+import { formatSize, peersText, percent, plural, timeAgo } from "../format";
 import { dropTorrent, refreshLibrary, useLibrary } from "../library";
-import { href } from "../router";
 import { useStatus } from "../status";
 import { toast } from "../toast";
 import { openAdd } from "../ui";
+import { Meter, TorrentRow } from "./activity/TorrentRow";
+import { holdActive, torrentSections, type Section } from "./activity/torrents";
 
-/** What the server is doing: torrents fetching details, files loading, the cache. */
+const sectionList: [Exclude<Section, "empty">, string][] = [
+  ["active", "Active"],
+  ["partial", "Partly on disk"],
+  ["done", "On disk"],
+];
+
+// The open torrents outlive the page, so Back from a file finds its torrent
+// still open and focus can return to the file's row.
+let openTorrents: ReadonlySet<string> = new Set();
+
+/** What the server is doing: torrents fetching details, transferring, the cache. */
 export function ActivityPage() {
   const { library, error } = useLibrary();
   const status = useStatus();
   const titles = useMemo(() => new Map((library?.titles ?? []).map((t) => [t.id, t])), [library]);
-  const transfers = useTransfers();
+  const activity = useActivity();
+  // Not sorted before the first reply: loaded torrents would start out of Active.
+  const sections = useMemo(
+    () => (activity ? torrentSections(library?.items ?? [], titles, activity.transfers, activity.active) : null),
+    [library, titles, activity],
+  );
+  const follow = useFollowFocus();
+  const [open, setOpen] = useState(openTorrents);
+  const toggle = useCallback((infoHash: string) => {
+    const next = new Set(openTorrents);
+    if (!next.delete(infoHash)) next.add(infoHash);
+    openTorrents = next;
+    setOpen(next);
+  }, []);
+  // Forget torrents that were removed.
+  useEffect(() => {
+    if (!library) return;
+    const hashes = new Set(library.items.map((i) => i.infoHash));
+    if ([...openTorrents].every((h) => hashes.has(h))) return;
+    openTorrents = new Set([...openTorrents].filter((h) => hashes.has(h)));
+    setOpen(openTorrents);
+  }, [library]);
 
   if (!library) return error ? <ErrorState message={error} /> : <div className="page" aria-busy="true" />;
 
-  const loading = library.items
-    .filter((i) => i.cached < i.size)
-    .sort((a, b) => b.peers - a.peers || b.cached / b.size - a.cached / a.size);
-  const cached = library.items.filter((i) => i.size > 0 && i.cached >= i.size).sort((a, b) => b.addedAt - a.addedAt);
   const pending = [...library.pending].sort((a, b) => b.addedAt - a.addedAt);
-  const idle = pending.length === 0 && loading.length === 0;
+  const idle = sections !== null && pending.length === 0 && sections.active.length === 0;
+  const empty = sections?.empty.length ?? 0;
 
   return (
-    <div className="page page-narrow">
+    <div className="page page-narrow" ref={follow}>
       <header className="page-head">
         <h1>Activity</h1>
         <button type="button" className="btn small" onClick={openAdd}>
@@ -57,7 +84,7 @@ export function ActivityPage() {
         </div>
       )}
 
-      {idle && <p className="empty-note">Nothing is downloading. Everything you have is listed below.</p>}
+      {idle && <p className="empty-note">Nothing is downloading or sharing right now.</p>}
 
       {pending.length > 0 && (
         <section className="activity-section" aria-labelledby="act-pending">
@@ -72,46 +99,24 @@ export function ActivityPage() {
         </section>
       )}
 
-      {loading.length > 0 && (
-        <section className="activity-section" aria-labelledby="act-loading">
-          <h2 id="act-loading" className="section-title">
-            Loading
-          </h2>
-          <ul className="activity-list" role="list">
-            {loading.map((i) => (
-              <ItemRow key={i.id} item={i} title={i.titleId == null ? undefined : titles.get(i.titleId)} transfer={transfers.get(i.id)} />
-            ))}
-          </ul>
-        </section>
+      {sections === null && <div className="activity-section" aria-busy="true" />}
+
+      {sectionList.map(([key, heading]) =>
+        sections && sections[key].length > 0 ? (
+          <section key={key} className="activity-section" aria-labelledby={`act-${key}`}>
+            <h2 id={`act-${key}`} className="section-title">
+              {heading} <span className="section-count">{sections[key].length}</span>
+            </h2>
+            <ul className="activity-list" role="list">
+              {sections[key].map((t) => (
+                <TorrentRow key={t.infoHash} torrent={t} open={open.has(t.infoHash)} onToggle={toggle} />
+              ))}
+            </ul>
+          </section>
+        ) : null,
       )}
 
-      {cached.length > 0 && (
-        <section className="activity-section" aria-labelledby="act-cached">
-          <h2 id="act-cached" className="section-title">
-            On disk
-          </h2>
-          <ul className="activity-list" role="list">
-            {cached.map((i) => (
-              <ItemRow key={i.id} item={i} title={i.titleId == null ? undefined : titles.get(i.titleId)} transfer={transfers.get(i.id)} />
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function Meter({ value, label, over }: { value: number; label: string; over?: boolean }) {
-  return (
-    <div
-      className={over ? "meter over" : "meter"}
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={value}
-    >
-      <span style={{ width: `${value}%` }} />
+      {empty > 0 && <p className="activity-note">{plural(empty, "torrent")} with nothing downloaded yet</p>}
     </div>
   );
 }
@@ -150,9 +155,24 @@ function PendingRow({ pending }: { pending: Pending }) {
 
 const ACTIVITY_MS = 2000;
 
-/** GET /api/activity every two seconds while the page is open, by item id. */
-function useTransfers(): Map<number, Transfer> {
-  const [byItem, setByItem] = useState(() => new Map<number, Transfer>());
+type Activity = { transfers: Map<string, Transfer>; active: ReadonlySet<string> };
+
+// When each torrent was last seen active, across visits to the page.
+const lastActive = new Map<string, number>();
+// The last reply and when it came, so a quick return to the page (Back from
+// a file) can list the torrents at once; the first poll replaces it.
+let lastActivity: Activity | null = null;
+let lastActivityAt = 0;
+const REUSE_MS = 15_000;
+
+/**
+ * GET /api/activity every two seconds while the page is open and visible:
+ * loaded torrents by info hash, and which of them count as active. Null
+ * until the first reply (or failure).
+ */
+function useActivity(): Activity | null {
+  // An older reply would show stale rates in the wrong sections: start unsorted.
+  const [activity, setActivity] = useState(() => (Date.now() - lastActivityAt < REUSE_MS ? lastActivity : null));
   useEffect(() => {
     let timer = 0;
     let stopped = false;
@@ -160,9 +180,15 @@ function useTransfers(): Map<number, Transfer> {
       if (!document.hidden) {
         try {
           const { torrents } = await api.activity();
-          if (!stopped) setByItem(new Map(torrents.flatMap((t) => t.itemIds.map((id) => [id, t] as const))));
+          const active = holdActive(torrents, lastActive, Date.now());
+          const next = { transfers: new Map(torrents.map((t) => [t.infoHash, t])), active };
+          lastActivity = next;
+          lastActivityAt = Date.now();
+          if (!stopped) setActivity(next);
         } catch {
-          // The library poll already says when the server cannot be reached.
+          // The library poll already says when the server cannot be reached;
+          // list the torrents without live state rather than not at all.
+          if (!stopped) setActivity((prev) => prev ?? { transfers: new Map(), active: new Set() });
         }
       }
       if (!stopped) timer = window.setTimeout(() => void tick(), ACTIVITY_MS);
@@ -173,66 +199,28 @@ function useTransfers(): Map<number, Transfer> {
       window.clearTimeout(timer);
     };
   }, []);
-  return byItem;
+  return activity;
 }
 
-const stateLabels: Record<TransferState, string> = {
-  metadata: "Fetching details",
-  downloading: "Downloading",
-  seeding: "Sharing",
-  idle: "Idle",
-};
-
-/** One file, with its torrent's live state when the torrent is loaded. */
-const ItemRow = memo(function ItemRow({ item, title, transfer }: { item: Item; title: Title | undefined; transfer: Transfer | undefined }) {
-  const pct = percent(item.cached, item.size);
-  const done = item.cached >= item.size;
-  const name = title?.title ?? item.title;
-  const code = episodeCode(item);
-  return (
-    <li>
-      <a
-        className="activity-row"
-        href={item.titleId == null ? href.play(item.id) : href.title(item.titleId)}
-        data-nav-id={`activity:${item.id}`}
-      >
-        <span className="activity-thumb">
-          <Art
-            sources={[
-              { url: item.thumbUrl, kind: "poster" },
-              { url: title?.backdropUrl, kind: "poster" },
-            ]}
-            name={name}
-            label={false}
-          />
-        </span>
-        <div className="activity-text">
-          <b>
-            {name}
-            {code && <span className="muted"> · {code}</span>}
-          </b>
-          {!done && <Meter value={pct} label={`${name} loaded`} />}
-          <span className="activity-meta">
-            {done ? formatSize(item.size) : `${pct}% · ${formatSize(item.cached)} of ${formatSize(item.size)}`}
-            {item.pinned && " · Kept"}
-          </span>
-        </div>
-        <span className="activity-stats">
-          {transfer && (
-            <span className={transfer.state === "idle" ? "muted" : undefined}>
-              {transfer.streaming ? "Streaming" : stateLabels[transfer.state]}
-            </span>
-          )}
-          {transfer && transfer.downloadRate > 0 && <span aria-label={`Download ${formatRate(transfer.downloadRate)}`}>↓ {formatRate(transfer.downloadRate)}</span>}
-          {transfer && transfer.uploadRate > 0 && <span aria-label={`Upload ${formatRate(transfer.uploadRate)}`}>↑ {formatRate(transfer.uploadRate)}</span>}
-          {(transfer?.peers ?? item.peers) > 0 && (
-            <span>
-              <i className="dot" aria-hidden="true" />
-              {peersText(transfer?.peers ?? item.peers)}
-            </span>
-          )}
-        </span>
-      </a>
-    </li>
-  );
-});
+/**
+ * Keeps focus on a row when it moves to another section: React then mounts
+ * it anew, and the old element takes focus with it to <body>.
+ */
+function useFollowFocus() {
+  const ref = useRef<HTMLDivElement>(null);
+  // Read while rendering, before React changes the DOM: what has focus now.
+  const active = document.activeElement;
+  const id =
+    active instanceof HTMLElement && ref.current?.contains(active)
+      ? active.closest<HTMLElement>("[data-nav-id]")?.dataset.navId
+      : undefined;
+  useLayoutEffect(() => {
+    // Only when the commit dropped focus to <body>; anything else was on purpose.
+    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
+    const el = ref.current?.querySelector<HTMLElement>(`[data-nav-id="${CSS.escape(id)}"]`);
+    // Without scrolling: a row that shares in bursts would drag the page
+    // between sections each time it moves.
+    el?.focus({ preventScroll: true });
+  });
+  return ref;
+}
