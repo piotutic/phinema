@@ -86,9 +86,7 @@ export function AddDialog() {
               setMagnet(e.target.value);
               setError(null);
             }}
-            aria-labelledby={`${id}-label`}
-            aria-label="Magnet link"
-            aria-invalid={error ? true : undefined}
+            aria-labelledby={`${id}-label`}            aria-invalid={error ? true : undefined}
             aria-describedby={error ? `${id}-error` : undefined}
             data-autofocus
           />

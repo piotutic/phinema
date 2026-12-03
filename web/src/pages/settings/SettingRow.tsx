@@ -30,7 +30,9 @@ export function SettingRow({ setting: s, save }: RowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
-  const describedBy = [s.help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
+  const restartId = `${id}-restart`;
+  const describedBy =
+    [s.pendingRestart ? restartId : "", s.help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
 
   useEffect(() => {
     if (!saved) return;
@@ -86,7 +88,11 @@ export function SettingRow({ setting: s, save }: RowProps) {
       <div className="setting-text">
         <label className="setting-label" htmlFor={s.locked || s.type === "bool" || s.type === "enum" ? undefined : id}>
           <span id={`${id}-label`}>{s.label}</span>
-          {s.pendingRestart && <span className="tag tag-accent">Restart to apply</span>}
+          {s.pendingRestart && (
+            <span className="tag tag-accent" id={restartId}>
+              Restart to apply
+            </span>
+          )}
         </label>
         {s.help && (
           <span className="setting-help" id={helpId}>
@@ -199,7 +205,6 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
           placeholder={s.default === "" ? "None" : undefined}
           list={suggestions ? listId : undefined}
           aria-labelledby={`${id}-label`}
-          aria-label={s.label}
           aria-invalid={localError ? true : undefined}
           aria-describedby={describedBy}
           onChange={(e) => {
