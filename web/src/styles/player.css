@@ -374,10 +374,13 @@ html:has(.player) body {
   align-items: center;
   gap: 0.6rem;
   pointer-events: none;
-  transition: bottom 0.35s var(--ease);
+  /* Down only once the controls have faded out, and up at once when they
+     come back, so a note never passes over the seek bar while it shows. */
+  transition: bottom 0.35s var(--ease) 0.35s;
 }
 .player-lower.raised {
   bottom: max(7%, 9.6rem);
+  transition: none;
 }
 
 /* Subtitles, sized from the picture: k times the video's height. */
@@ -882,6 +885,10 @@ html:has(.player) body {
   .player-center .round-btn.big {
     width: 4.4rem;
     height: 4.4rem;
+  }
+  /* Above the centre buttons: below them there is room only for the notes. */
+  .player:not(.idle, .player-empty) .player-loading {
+    top: calc(50% - 7.5rem);
   }
   .player-bottom {
     left: 0.75rem;
