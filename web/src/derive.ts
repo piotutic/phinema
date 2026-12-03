@@ -41,7 +41,9 @@ export function playTarget(title: Pick<Title, "kind">, items: Item[]): PlayTarge
   const eps = [...items].sort(byEpisode);
   if (inProgress) return { item: inProgress, resume: true, label: `Resume ${episodeCode(inProgress)}` };
   const watched = eps.filter(isWatched).sort((a, b) => lastUpdate(b) - lastUpdate(a))[0];
-  const after = watched ? eps.find((e) => byEpisode(e, watched) > 0) : undefined;
+  // After a file of several episodes comes the one after its last.
+  const last = watched && { ...watched, episode: Math.max(watched.episode ?? 0, watched.episodeEnd ?? 0) };
+  const after = last ? eps.find((e) => byEpisode(e, last) > 0) : undefined;
   const item = after ?? eps[0];
   if (!item) return null;
   const code = episodeCode(item);
