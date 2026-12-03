@@ -22,6 +22,19 @@ Posters, descriptions and cast are optional and come from TMDB, with your own
 free API key set in Settings. This product uses TMDB and the TMDB APIs but is
 not endorsed, certified, or otherwise approved by TMDB.
 
+## Upgrading and backups
+
+When an upgrade changes the database, Phinema first writes a copy of it next
+to the database file, named `phinema.db.pre-v<N>.bak` (a new database layout)
+or `phinema.db.pre-reparse-<N>.bak` (reading file names again). This needs
+free space equal to the size of the database. If the copy cannot be written,
+the server does not start (new layout), or it starts with the files read as
+before and shows a notice (reading file names again).
+
+Copies are never removed automatically; delete them once you are happy with
+the upgrade. To restore one, stop the server, replace `phinema.db` with the
+copy, and remove the `phinema.db-wal` and `phinema.db-shm` files beside it.
+
 ## Contributing and licence
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Phinema is licensed under the
