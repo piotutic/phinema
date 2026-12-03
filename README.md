@@ -29,7 +29,11 @@ to the database file, named `phinema.db.pre-v<N>.bak` (a new database layout)
 or `phinema.db.pre-reparse-<N>.bak` (reading file names again). This needs
 free space equal to the size of the database. If the copy cannot be written,
 the server does not start (new layout), or it starts with the files read as
-before and shows a notice (reading file names again).
+before and shows a notice (reading file names again). A `pre-reparse-<N>`
+copy has the current database layout and only undoes the reading of file
+names: restored into the same build, the names are read again. When the plain
+name is already taken, a copy gets a numbered one such as
+`phinema.db.pre-v3.1.bak`.
 
 Copies are never removed automatically; delete them once you are happy with
 the upgrade. To restore one, stop the server, replace `phinema.db` with the
