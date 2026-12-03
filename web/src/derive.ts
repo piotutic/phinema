@@ -107,8 +107,11 @@ function fileWords(s: string): string {
     .trim();
 }
 
+/** A video or subtitle file's extension; a year or other dotted word is kept. */
+const mediaExtension = /\.(mkv|mp4|m4v|avi|mov|wmv|webm|mpe?g|ts|m2ts|flv|ogv|3gp|srt|vtt|ass|ssa|sub|idx)$/i;
+
 /** A path's base name without its extension. */
-const baseName = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.[a-z0-9]{2,4}$/i, "");
+const baseName = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(mediaExtension, "");
 
 type TitleEntry = { title: Title; names: string[]; words: string[][]; hay: string; files: string[] };
 
