@@ -93,7 +93,6 @@ file pages/TitlePage.tsx
 file pages/activity/TorrentRow.tsx
 file pages/activity/torrents.ts
 file pages/settings/SettingRow.tsx
-file pages/settings/languages.ts
 file pages/title/Episodes.tsx
 file pages/title/Extras.tsx
 file pages/title/FixMatch.tsx
