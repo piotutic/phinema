@@ -108,7 +108,10 @@ export class MockState {
 
     const bbb = movie("Big Buck Bunny", "Big.Buck.Bunny.2008.1080p.BluRay.x264.mkv", 0.9 * GB, 40 * day);
     this.addItem(bbb, "Big.Buck.Bunny.2008.2160p.60fps.mp4", 3.4 * GB, { ago: 3 * day, cached: 1.2 * GB, peers: 14 });
-    movie("Sintel", "Sintel.2010.1080p.mkv", 1.2 * GB, 9 * day, { progress: progress(0.41, 15, 3600) });
+    const sintel = movie("Sintel", "Sintel.2010.1080p.mkv", 1.2 * GB, 9 * day, { progress: progress(0.41, 15, 3600) });
+    // Added and never played: nothing on disk and not loaded.
+    this.addItem(sintel, "Sintel.2010.2160p.mkv", 4.1 * GB, { ago: 2 * day, cached: 0 });
+    this.addItem(bbb, "Big.Buck.Bunny.2008.720p.mkv", 0.5 * GB, { ago: 1 * day, cached: 0 });
     movie("Tears of Steel", "Tears.of.Steel.2012.1080p.webm", 571 * MB, 6 * day, { progress: progress(0.72, 12, 2 * day) });
     movie("Elephants Dream", "Elephants.Dream.2006.720p.mp4", 420 * MB, 30 * day);
     movie("Cosmos Laundromat", "Cosmos.Laundromat.2015.1080p.mp4", 1.4 * GB, 12 * day, {

@@ -143,6 +143,8 @@ export class MockMedia {
       const size = files.reduce((n, f) => n + f.size, 0);
       const completed = files.reduce((n, f) => n + f.cached, 0);
       const peers = Math.max(...files.map((f) => f.peers));
+      // Like the server, only torrents in the engine: here, those with peers.
+      if (peers === 0) return [];
       const downloading = completed < size && peers > 0;
       const downloadRate = downloading ? Math.round((0.8 + Math.random() * 3) * 1024 ** 2) : 0;
       const uploadRate = peers > 0 ? Math.round(Math.random() * 300 * 1024) : 0;
