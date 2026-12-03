@@ -32,6 +32,8 @@ type compactTag struct {
 	title           string
 	year            *int
 	season, episode int
+	// named says an episode name follows the number.
+	named bool
 }
 
 // maxDoubleSpan is how many episodes a file of several may run past its first.
@@ -51,7 +53,9 @@ var (
 	spaceRe     = regexp.MustCompile(`\s+`)
 	// A season and episode as one number, SEE or SSEE, set off by dashes:
 	// "Show - 101 - Pilot" or "Show - 1201".
-	compactRe = regexp.MustCompile(`^(.*?\S)\s+-\s+(\d{3,4})(?:\s+-\s.*)?\s*$`)
+	compactRe = regexp.MustCompile(`^(.*?\S)\s+-\s+(\d{3,4})(?:\s+-\s+(.*?))?\s*$`)
+	// Numbers that are as likely a resolution or codec as an episode.
+	mediaNumbers = map[string]bool{"264": true, "265": true, "480": true, "576": true, "720": true, "1080": true, "2160": true}
 	// A running number in front of a name: "01 Name", "1 - Name", "1. Name",
 	// "1) Name" (see leadingIndex).
 	indexRe = regexp.MustCompile(`^(\d{1,3})(\s*-\s+|\.\s+|\)\s*|[ ._-]+)(\S.*)$`)
@@ -66,13 +70,18 @@ var (
 // when there is evidence for it, because a number between dashes may as well
 // be part of a film's name:
 //
-//   - another file of the torrent has a compact number of the same show and
-//     season, for a different episode;
+//   - two files of the torrent have compact numbers of the same show and
+//     season, for different episodes: that confirms the show, and all its
+//     compact files in the torrent, whatever their season, are episodes;
 //   - another file of the torrent is a tagged episode (S02E01) of that show; or
-//   - knownShow says the library already has a show of that name.
+//   - knownShow says the library already has a show of that name, and the
+//     file names an episode after the number ("Show - 101 - Pilot"): a film
+//     called "Show - 451" stays a film.
 //
 // A number that looks like a year (19xx, 20xx) is never an episode, and
-// neither is episode 0 or season 0. knownShow may be nil.
+// neither is episode 0 or season 0. A resolution or codec number (720, 1080,
+// 264...) is one only when an episode name follows it, and no number is when
+// release details follow it instead of a name. knownShow may be nil.
 //
 // A running number in front of the names ("01 Name", "02 Name") is left out
 // of the titles when the files are numbered in sequence from 0 or 1, as in a
@@ -99,13 +108,19 @@ func ParseFiles(paths []string, torrentName string, knownShow func(name string) 
 			episodes[k][c.episode] = true
 		}
 	}
+	confirmed := map[string]bool{} // shows with two compact episodes of a season
+	for k, eps := range episodes {
+		if len(eps) > 1 {
+			confirmed[k.show] = true
+		}
+	}
 	for i := range out {
 		c := out[i].compact
 		if c == nil {
 			continue
 		}
 		key := metadata.Normalize(c.title)
-		if len(episodes[seasonKey{key, c.season}]) > 1 || shows[key] || (knownShow != nil && knownShow(c.title)) {
+		if confirmed[key] || shows[key] || (c.named && knownShow != nil && knownShow(c.title)) {
 			season, episode := c.season, c.episode
 			out[i] = Parsed{Title: c.title, Year: c.year, Kind: "episode", Season: &season, Episode: &episode}
 		}
@@ -270,7 +285,15 @@ func parseCompact(name string) *compactTag {
 	if show.Title == "" {
 		return nil
 	}
-	return &compactTag{title: show.Title, year: show.Year, season: season, episode: episode}
+	// What follows the number is an episode name unless it is release details.
+	named := m[3] != ""
+	if j := junkRe.FindStringIndex(m[3]); j != nil && j[0] == 0 {
+		named = false
+	}
+	if mediaNumbers[m[2]] && !named {
+		return nil
+	}
+	return &compactTag{title: show.Title, year: show.Year, season: season, episode: episode, named: named}
 }
 
 func clean(s string) string {
