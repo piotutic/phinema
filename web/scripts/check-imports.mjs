@@ -62,13 +62,22 @@ function walk(dir) {
 // Keywords after which a "/" starts a regular expression, not a division.
 const beforeRegex = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
 
-/** The end of a template literal that starts at i (just past its backtick). */
+// What may come right before a JSX element: the start of an expression.
+const beforeJsx = new Set(["(", ",", "=", "?", ":", "{", "[", "!", "&", "|", ">", ";"]);
+const beforeJsxWords = new Set(["return", "yield", "default", "await"]);
+
+/**
+ * Skips a template literal that starts at i, just past its backtick. It
+ * returns where the literal ends and whether it has substitutions.
+ */
 function skipTemplate(text, i) {
+  let substituted = false;
   while (i < text.length) {
     const c = text[i];
     if (c === "\\") i += 2;
-    else if (c === "`") return i + 1;
+    else if (c === "`") return { end: i + 1, substituted };
     else if (c === "$" && text[i + 1] === "{") {
+      substituted = true;
       let depth = 1;
       i += 2;
       while (i < text.length && depth > 0) {
@@ -76,7 +85,7 @@ function skipTemplate(text, i) {
         if (d === "{") depth++;
         else if (d === "}") depth--;
         else if (d === "`") {
-          i = skipTemplate(text, i + 1);
+          i = skipTemplate(text, i + 1).end;
           continue;
         } else if (d === '"' || d === "'") {
           i++;
@@ -86,84 +95,172 @@ function skipTemplate(text, i) {
       }
     } else i++;
   }
-  return i;
+  return { end: i, substituted };
 }
 
 /**
- * Splits source text into identifiers, strings and punctuation, dropping
- * comments, template literals and regular expressions, so that only real
- * import statements are seen. JSX text is not understood, but a quote or
- * slash in it never reaches past its line, which is enough for imports.
+ * Splits a file into tokens: identifiers, numbers, strings, template literals
+ * (with their text when they have no substitutions), regular expressions and
+ * punctuation, dropping comments. Each token records whether a line break
+ * came before it. In a .tsx file JSX is read as JSX: its text and attribute
+ * strings produce no tokens, so a quote, slash or backtick in them never
+ * starts a string, comment or template; the code in its {} produces tokens
+ * as usual, and a whole element becomes one "jsx" token.
  */
-function tokens(text, css) {
+function tokens(text, mode) {
+  const css = mode === "css";
+  const jsx = mode === "tsx";
   const out = [];
-  const last = () => out[out.length - 1];
   let i = 0;
-  while (i < text.length) {
-    const c = text[i];
-    const next = text[i + 1];
-    if (/\s/.test(c)) {
+  let nl = true;
+  const push = (kind, value) => {
+    out.push({ kind, value, nl });
+    nl = false;
+  };
+  const last = () => out[out.length - 1];
+
+  // A JSX element starts at i ("<"); not a type parameter list like <T,>.
+  function jsxStarts() {
+    const prev = last();
+    const position = !prev || (prev.kind === "punct" && beforeJsx.has(prev.value)) || (prev.kind === "id" && beforeJsxWords.has(prev.value));
+    if (!jsx || !position) return false;
+    const m = /^<(>|[A-Za-z][\w.:-]*)(\s*)(.?)/.exec(text.slice(i, i + 100));
+    if (!m) return false;
+    return m[1] === ">" || !(m[3] === "," || (m[2] && text.startsWith("extends", i + m[0].length - 1)));
+  }
+
+  // Code in a JSX attribute or child, between "{" and "}".
+  function container() {
+    push("punct", "{");
+    i++;
+    code(true);
+  }
+
+  function element() {
+    i++; // "<"
+    if (text[i] === ">") {
       i++;
-    } else if (c === "/" && next === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end < 0 ? text.length : end + 2;
-    } else if (!css && c === "/" && next === "/") {
-      const end = text.indexOf("\n", i);
-      i = end < 0 ? text.length : end;
-    } else if (c === '"' || c === "'") {
-      // A string ends on its line; a lone quote (JSX text) is punctuation.
-      let j = i + 1;
-      let value = "";
-      while (j < text.length && text[j] !== c && text[j] !== "\n") {
-        if (text[j] === "\\") j++;
-        value += text[j];
-        j++;
+      return children();
+    }
+    while (i < text.length && /[\w.:-]/.test(text[i])) i++;
+    while (i < text.length) {
+      const c = text[i];
+      if (c === "/" && text[i + 1] === ">") {
+        i += 2;
+        return;
       }
-      if (text[j] === c) {
-        out.push({ kind: "str", value });
-        i = j + 1;
-      } else {
-        out.push({ kind: "punct", value: c });
+      if (c === ">") {
         i++;
+        return children();
       }
-    } else if (!css && c === "`") {
-      i = skipTemplate(text, i + 1);
-      out.push({ kind: "template", value: "" });
-    } else if (!css && c === "/" && regexMayStart(last())) {
-      let j = i + 1;
-      let inClass = false;
-      while (j < text.length && text[j] !== "\n") {
-        if (text[j] === "\\") j++;
-        else if (text[j] === "[") inClass = true;
-        else if (text[j] === "]") inClass = false;
-        else if (text[j] === "/" && !inClass) break;
-        j++;
-      }
-      if (text[j] === "/") {
-        i = j + 1;
-        while (/[a-z]/.test(text[i] ?? "")) i++;
-        out.push({ kind: "regex", value: "" });
-      } else {
-        out.push({ kind: "punct", value: c });
-        i++;
-      }
-    } else if (/[\d]/.test(c)) {
-      let j = i + 1;
-      while (j < text.length && /[\w.]/.test(text[j])) j++;
-      out.push({ kind: "num", value: text.slice(i, j) });
-      i = j;
-    } else if (/[A-Za-z_$@]/.test(c) || (css && c === "-")) {
-      // CSS names may contain hyphens; script names may not.
-      const name = css ? /[\w$@-]/ : /[\w$]/;
-      let j = i + 1;
-      while (j < text.length && name.test(text[j])) j++;
-      out.push({ kind: "id", value: text.slice(i, j) });
-      i = j;
-    } else {
-      out.push({ kind: "punct", value: c });
-      i++;
+      if (c === "{") container();
+      else if (c === '"' || c === "'") {
+        const end = text.indexOf(c, i + 1);
+        i = end < 0 ? text.length : end + 1;
+      } else i++;
     }
   }
+
+  function children() {
+    while (i < text.length) {
+      const c = text[i];
+      if (c === "{") container();
+      else if (c === "<" && text[i + 1] === "/") {
+        const end = text.indexOf(">", i);
+        i = end < 0 ? text.length : end + 1;
+        return;
+      } else if (c === "<") element();
+      else i++;
+    }
+  }
+
+  // Code up to the end of the text, or (inContainer) the "}" that closes a
+  // JSX container.
+  function code(inContainer) {
+    let depth = 0;
+    while (i < text.length) {
+      const c = text[i];
+      const next = text[i + 1];
+      if (c === "\n") {
+        nl = true;
+        i++;
+      } else if (/\s/.test(c)) {
+        i++;
+      } else if (c === "/" && next === "*") {
+        const end = text.indexOf("*/", i + 2);
+        const stop = end < 0 ? text.length : end + 2;
+        if (text.slice(i, stop).includes("\n")) nl = true;
+        i = stop;
+      } else if (!css && c === "/" && next === "/") {
+        const end = text.indexOf("\n", i);
+        i = end < 0 ? text.length : end;
+      } else if (c === '"' || c === "'") {
+        // A script string ends on its line; a lone quote is punctuation.
+        let j = i + 1;
+        let value = "";
+        while (j < text.length && text[j] !== c && text[j] !== "\n") {
+          if (text[j] === "\\") j++;
+          value += text[j];
+          j++;
+        }
+        if (text[j] === c) {
+          push("str", value);
+          i = j + 1;
+        } else {
+          push("punct", c);
+          i++;
+        }
+      } else if (!css && c === "`") {
+        const t = skipTemplate(text, i + 1);
+        push("template", t.substituted ? null : text.slice(i + 1, t.end - 1));
+        i = t.end;
+      } else if (c === "<" && jsxStarts()) {
+        element();
+        push("jsx", "");
+      } else if (!css && c === "/" && regexMayStart(last())) {
+        let j = i + 1;
+        let inClass = false;
+        while (j < text.length && text[j] !== "\n") {
+          if (text[j] === "\\") j++;
+          else if (text[j] === "[") inClass = true;
+          else if (text[j] === "]") inClass = false;
+          else if (text[j] === "/" && !inClass) break;
+          j++;
+        }
+        if (text[j] === "/") {
+          i = j + 1;
+          while (/[a-z]/.test(text[i] ?? "")) i++;
+          push("regex", "");
+        } else {
+          push("punct", c);
+          i++;
+        }
+      } else if (/\d/.test(c)) {
+        let j = i + 1;
+        while (j < text.length && /[\w.]/.test(text[j])) j++;
+        push("num", text.slice(i, j));
+        i = j;
+      } else if (/[A-Za-z_$@]/.test(c) || (css && c === "-")) {
+        // CSS names may contain hyphens; script names may not.
+        const name = css ? /[\w$@-]/ : /[\w$]/;
+        let j = i + 1;
+        while (j < text.length && name.test(text[j])) j++;
+        push("id", text.slice(i, j));
+        i = j;
+      } else {
+        if (inContainer && c === "{") depth++;
+        if (inContainer && c === "}" && depth-- === 0) {
+          push("punct", "}");
+          i++;
+          return;
+        }
+        push("punct", c);
+        i++;
+      }
+    }
+  }
+
+  code(false);
   return out;
 }
 
@@ -174,25 +271,68 @@ function regexMayStart(prev) {
   return false;
 }
 
+/**
+ * The specifier after "from" in the import or export statement whose tokens
+ * start at k, or null. "from" counts only after "}", "*" or a binding name,
+ * at the statement's own bracket depth.
+ */
+function fromClause(ts, k) {
+  let depth = 0;
+  for (let j = k; j < ts.length; j++) {
+    const t = ts[j];
+    if (t.kind === "punct") {
+      if ("([{".includes(t.value)) depth++;
+      else if (")]}".includes(t.value)) depth--;
+      else if (depth === 0 && (t.value === ";" || t.value === "=")) return null;
+      continue;
+    }
+    if (depth !== 0 || t.kind !== "id") continue;
+    if (j > k && (t.value === "import" || t.value === "export")) return null;
+    const prev = ts[j - 1];
+    if (t.value === "from" && ts[j + 1]?.kind === "str" && (prev.value === "}" || prev.value === "*" || prev.kind === "id")) {
+      return ts[j + 1].value;
+    }
+  }
+  return null;
+}
+
 /** The import specifiers of a source or CSS file. */
 function specifiers(file, text) {
-  const css = file.endsWith(".css");
-  const ts = tokens(text, css);
+  const mode = file.endsWith(".css") ? "css" : file.endsWith(".tsx") ? "tsx" : "ts";
+  const ts = tokens(text, mode);
   const out = [];
+  const add = (spec) => spec != null && out.push(spec);
+  let depth = 0;
   for (let k = 0; k < ts.length; k++) {
     const t = ts[k];
+    const prev = ts[k - 1];
     const a = ts[k + 1];
     const b = ts[k + 2];
-    if (css) {
+    if (mode === "css") {
       if (t.kind === "id" && t.value === "@import") {
-        if (a?.kind === "str") out.push(a.value);
-        else if (a?.value === "url" && b?.value === "(" && ts[k + 3]?.kind === "str") out.push(ts[k + 3].value);
+        if (a?.kind === "str") add(a.value);
+        else if (a?.value === "url" && b?.value === "(" && ts[k + 3]?.kind === "str") add(ts[k + 3].value);
       }
       continue;
     }
-    if (t.kind !== "id" || ts[k - 1]?.value === ".") continue;
-    if ((t.value === "from" || t.value === "import") && a?.kind === "str") out.push(a.value);
-    else if (t.value === "import" && a?.value === "(" && b?.kind === "str") out.push(b.value);
+    // Import and export declarations stand at the top level, each at the
+    // start of a statement.
+    const atStart = depth === 0 && (!prev || t.nl || prev.value === ";" || prev.value === "}");
+    if (t.kind === "id" && prev?.value !== ".") {
+      if (t.value === "import" && a?.value === "(") {
+        const plain = b?.kind === "str" || (b?.kind === "template" && b.value != null);
+        if (plain && ts[k + 3]?.value === ")") add(b.value);
+      } else if (t.value === "import" && atStart) {
+        add(a?.kind === "str" ? a.value : fromClause(ts, k + 1));
+      } else if (t.value === "export" && atStart) {
+        const reexport = a?.value === "*" || a?.value === "{" || (a?.value === "type" && (b?.value === "{" || b?.value === "*"));
+        if (reexport) add(fromClause(ts, k + 1));
+      }
+    }
+    if (t.kind === "punct") {
+      if ("([{".includes(t.value)) depth++;
+      else if (")]}".includes(t.value)) depth = Math.max(0, depth - 1);
+    }
   }
   return out;
 }
