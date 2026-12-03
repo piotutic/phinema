@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TitleCard } from "../components/Cards";
 import { Icon } from "../components/Icons";
 import { ErrorState, GridSkeleton } from "../components/States";
-import { itemsByTitle, searchTitles, sortTitles } from "../derive";
+import { itemsByTitle, searchIndex, searchLibrary, sortTitles, type SearchResults } from "../derive";
 import { plural } from "../format";
 import { useLibrary } from "../library";
 import { focusElement } from "../nav/focus";
 import { href, navigate } from "../router";
 
 /**
- * Filters the library as you type: titles, years and genres. Works with a
+ * Filters the library as you type: titles, years and genres, then file names
+ * for anything the titles missed. Works with a
  * TV's on-screen keyboard; Enter (or Down) moves to the results.
  */
 export function SearchPage({ query }: { query: string }) {
@@ -39,10 +40,13 @@ export function SearchPage({ query }: { query: string }) {
   }, [q]);
 
   const byTitle = useMemo(() => (library ? itemsByTitle(library) : new Map()), [library]);
-  const results = useMemo(() => {
-    if (!library) return [];
-    return q.trim() ? searchTitles(library.titles, q) : sortTitles(library.titles, "recent").slice(0, 18);
-  }, [library, q]);
+  const index = useMemo(() => (library ? searchIndex(library) : []), [library]);
+  const results = useMemo<SearchResults>(() => {
+    if (!library) return { titles: [], files: [] };
+    if (q.trim()) return searchLibrary(index, q);
+    return { titles: sortTitles(library.titles, "recent").slice(0, 18), files: [] };
+  }, [library, index, q]);
+  const count = results.titles.length + results.files.length;
 
   if (!library && error) return <ErrorState message={error} />;
 
@@ -69,7 +73,7 @@ export function SearchPage({ query }: { query: string }) {
           className="search-input"
           type="search"
           enterKeyHint="search"
-          placeholder="Titles, years, genres"
+          placeholder="Titles, years, genres, files"
           aria-label="Search the library"
           autoComplete="off"
           autoCapitalize="off"
@@ -86,15 +90,29 @@ export function SearchPage({ query }: { query: string }) {
         )}
       </form>
       <h2 className="section-title" aria-live="polite">
-        {q.trim() ? (results.length ? plural(results.length, "result") : `Nothing matches “${q.trim()}”`) : "Recently added"}
+        {q.trim() ? (count ? plural(count, "result") : `Nothing matches “${q.trim()}”`) : "Recently added"}
       </h2>
       {!library ? (
         <GridSkeleton />
       ) : (
-        <div className="grid" ref={gridRef}>
-          {results.map((t) => (
-            <TitleCard key={t.id} title={t} items={byTitle.get(t.id)} navId={`search:${t.id}`} />
-          ))}
+        <div ref={gridRef}>
+          {results.titles.length > 0 && (
+            <div className="grid">
+              {results.titles.map((t) => (
+                <TitleCard key={t.id} title={t} items={byTitle.get(t.id)} navId={`search:${t.id}`} />
+              ))}
+            </div>
+          )}
+          {results.files.length > 0 && (
+            <>
+              <h2 className="section-title">Matching files</h2>
+              <div className="grid">
+                {results.files.map((t) => (
+                  <TitleCard key={t.id} title={t} items={byTitle.get(t.id)} navId={`search:${t.id}`} />
+                ))}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>
