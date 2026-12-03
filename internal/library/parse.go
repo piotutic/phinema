@@ -309,13 +309,19 @@ var (
 // show named by the season folder ("Show S02"), else by the folder above
 // it, else by the torrent. An index of 3 or 4 digits counts only when it is
 // compact for that season: "Season 1/101 - Name" is episode 1. Bonus
-// videos, by their name or their folder, are not episodes.
+// videos, by their name or their folder, are not episodes. A "Specials"
+// folder is season 0.
 func seasonEpisode(filePath, base, torrentName string) (Parsed, bool) {
 	dir := path.Dir(filePath)
 	if dir == "." || dir == "/" {
 		return Parsed{}, false
 	}
-	m := seasonDirRe.FindStringSubmatch(strings.TrimSpace(path.Base(dir)))
+	folder := strings.TrimSpace(path.Base(dir))
+	m := seasonDirRe.FindStringSubmatch(folder)
+	if strings.EqualFold(folder, "specials") {
+		// Season 0, of the show named by the folder above.
+		m = []string{folder, "", "0", ""}
+	}
 	if m == nil {
 		return Parsed{}, false
 	}
