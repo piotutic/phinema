@@ -56,3 +56,39 @@ func TestLiveSubtitlesPaced(t *testing.T) {
 		return got.State == "done"
 	})
 }
+
+// TestLiveSubtitlesPacedToPresentPlayers checks that a player who asked
+// once further on and left does not keep pulling the run ahead of the one
+// still watching.
+func TestLiveSubtitlesPacedToPresentPlayers(t *testing.T) {
+	window := liveWindow
+	liveWindow = 20
+	streamRate = 200 << 10
+	t.Cleanup(func() { liveWindow, streamRate = window, 0 })
+	ffmpeg, _ := exec.LookPath("ffmpeg")
+	s, it := liveStack(t, liveVideo(t, ffmpeg, 300, 5), 0, 0)
+
+	b := &asker{lib: s.lib, id: it.ID, track: "e1", player: "b"}
+	eventually(t, "the run to reach the window", func() bool { return b.ask(t, 10).Reached >= 25 })
+	// Another player asks once, within the run's reach, and goes.
+	a := &asker{lib: s.lib, id: it.ID, track: "e1", player: "a"}
+	if got := a.ask(t, 50); got.Run != b.run {
+		t.Fatalf("the passing player got another run")
+	}
+	for range 20 {
+		b.ask(t, 10)
+		time.Sleep(100 * time.Millisecond)
+	}
+	// Held at 10 + 20, give or take a second of reading between progress
+	// reports; the player who left would allow 50 + 20.
+	if r := b.ask(t, 10).Reached; r >= 62 {
+		t.Errorf("reached %v: the player who left still paces the run", r)
+	}
+	s.lib.mu.Lock()
+	defer s.lib.mu.Unlock()
+	for _, r := range s.lib.live[it.ID] {
+		if _, ok := r.players["a"]; ok {
+			t.Error("the player who left is still listed")
+		}
+	}
+}

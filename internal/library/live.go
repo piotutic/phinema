@@ -100,11 +100,23 @@ type liveAsk struct {
 	seen time.Time
 }
 
+// present forgets the players that have not asked for the run lately, a
+// third of liveIdle (players that left, or reloaded under a new name), and
+// returns the others; l.mu is held.
+func (r *liveRun) present(now time.Time) map[string]liveAsk {
+	for p, a := range r.players {
+		if now.Sub(a.seen) > liveIdle/3 {
+			delete(r.players, p)
+		}
+	}
+	return r.players
+}
+
 // ahead says whether the run has read more than liveWindow past the
-// furthest position its players asked from; l.mu is held.
+// furthest position its present players asked from; l.mu is held.
 func (r *liveRun) ahead() bool {
 	furthest := r.x.From
-	for _, a := range r.players {
+	for _, a := range r.present(time.Now()) {
 		furthest = max(furthest, a.at)
 	}
 	return r.x.Reached() > furthest+liveWindow
@@ -128,7 +140,7 @@ func (r *liveRun) covers(at float64) bool {
 // sharedWith says whether a player other than player asked for the run in
 // the last liveShared; l.mu is held.
 func (r *liveRun) sharedWith(player string, now time.Time) bool {
-	for p, a := range r.players {
+	for p, a := range r.present(now) {
 		if p != player && now.Sub(a.seen) < liveShared {
 			return true
 		}
