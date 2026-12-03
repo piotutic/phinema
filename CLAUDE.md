@@ -10,16 +10,17 @@ moved type, a new import between modules. It is the source of truth.
 - Respect the import table in `docs/ARCHITECTURE.md`. Do not add an internal
   import it does not allow; changing the table is a decision to explain.
 - Do not export a new name unless another package needs it. Unexported is the
-  default; each package has a budget in `internal/arch/arch_test.go`, and
-  raising one needs a reason in the commit message.
-- Keep `server` thin: parse the request, call one module method, map the
+  default; each package has a budget in `internal/arch/arch_test.go`.
+- Keep `server` thin: parse the request, call the owning module, map the
   error, write JSON. No business rules, SQL, ffmpeg or torrent logic there.
-- Keep `store` types out of `server`. Test helpers (`internal/testutil`) are
-  for `_test.go` files only.
+- Add no new uses of `store` types in `server` (see B5). Test helpers
+  (`internal/testutil`) are for `_test.go` files only.
 - Web: import a feature only through its `features/<name>/index.ts`;
-  `shared/` never imports `features/` or `app/`. Add nothing at the top of
-  `web/src` or to the legacy folders. Never add a line to
-  `web/scripts/import-baseline.txt`; it only shrinks.
+  `shared/` never imports `features/`, `app/` or legacy code. Add nothing at
+  the top of `web/src` or to the legacy folders.
+- Add a line to `web/scripts/import-baseline.txt` or raise a budget only when
+  the proper fix is a named backlog step not yet landed, and say which in the
+  commit message ("Changing the baseline or a budget" in the doc).
 - Logic comes with tests: Go table tests next to the code, written to fail
   first.
 - Comments say why. Match the surrounding style.
@@ -32,21 +33,22 @@ moved type, a new import between modules. It is the source of truth.
 
 ## Commands
 
-Build the UI first: the server embeds `web/dist`.
+Run from the repository root, in this order (the server embeds `web/dist`):
 
 ```sh
-cd web && pnpm install --frozen-lockfile && pnpm build   # typecheck + build
-cd web && pnpm check                                      # web import rules
-gofmt -l $(git ls-files '*.go')                           # must print nothing
+pnpm -C web install --frozen-lockfile
+pnpm -C web build                    # typecheck + build
+pnpm -C web check                    # web import rules
+gofmt -l $(git ls-files '*.go')      # must print nothing
 go vet ./...
-go test ./...                                             # includes internal/arch
+go test ./...                        # includes internal/arch
 ```
 
 Tests that need ffmpeg and ffprobe skip themselves when those are missing.
-`cd web && pnpm dev:mock` runs the UI against a fake API.
+`pnpm -C web dev:mock` runs the UI against a fake API.
 
 ## Before saying done
 
 Run every command above and read the output. All must pass. If a check
-fails, fix the cause: do not loosen a check or edit the baseline to make it
-pass, and raise a budget only for an interface that must grow, saying why.
+fails, fix the cause; never loosen a check or run `pnpm check --write` to
+make it pass.
