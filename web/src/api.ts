@@ -184,7 +184,7 @@ export type Extraction = {
 };
 
 /** Where the player is and what it has of a track being extracted. */
-export type SubtitleCursor = { at: number; run: string; from: number };
+export type SubtitleCursor = { at: number; run: string; from: number; player: string };
 
 /** A subtitle track, whole, or the cues extracted since a cursor. */
 export type SubtitlePart = {
@@ -195,6 +195,8 @@ export type SubtitlePart = {
   next: number;
   /** Seconds into the file extraction has read. */
   reached: number;
+  /** "queued" behind other extractions, "running", or "done": read to the end. */
+  state: string;
 };
 
 /** GET /api/items/{id}/media. Durations in seconds. */
@@ -406,7 +408,7 @@ export const api = {
   subtitlePart: async (url: string, cursor: SubtitleCursor | null): Promise<SubtitlePart> => {
     let path = url;
     if (cursor) {
-      const q = new URLSearchParams({ at: cursor.at.toFixed(1) });
+      const q = new URLSearchParams({ at: cursor.at.toFixed(1), player: cursor.player });
       if (cursor.run) {
         q.set("run", cursor.run);
         q.set("from", String(cursor.from));
@@ -421,6 +423,7 @@ export const api = {
       run: h.get("X-Subtitles-Run") ?? "",
       next: Number(h.get("X-Subtitles-Next") ?? 0),
       reached: Number(h.get("X-Subtitles-Reached") ?? 0),
+      state: h.get("X-Subtitles-State") ?? "",
     };
   },
 

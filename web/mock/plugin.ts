@@ -172,6 +172,7 @@ export function mockApi(): Plugin {
         res.setHeader("X-Subtitles-Run", "mock");
         res.setHeader("X-Subtitles-Next", "0");
         res.setHeader("X-Subtitles-Reached", "0");
+        res.setHeader("X-Subtitles-State", "running");
         return res.end("");
       }
       res.setHeader("X-Subtitles", "complete");

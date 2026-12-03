@@ -29,7 +29,13 @@ export function SubtitleMenu({ choice, size, setSize }: SubtitleMenuProps) {
             label={<TrackName track={t} all={tracks} />}
             detail={t.source === "file" ? "Subtitle file" : `Embedded · ${codecName(t.codec)}`}
             disabled={!t.ready || !t.supported}
-            note={selected === t.id && choice.loading ? "Loading subtitles…" : noteFor(t)}
+            note={
+              selected === t.id && choice.loading
+                ? choice.queued
+                  ? "Waiting for other videos' subtitles…"
+                  : "Loading subtitles…"
+                : noteFor(t)
+            }
           />
         ))}
       </div>
