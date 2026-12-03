@@ -309,6 +309,7 @@ export function mockApi(): Plugin {
         metadataEnabled: state.metadataOn,
         metadataPending: lib.titles.filter((t) => t.match === "pending").length,
         metadataError: "",
+        libraryNotice: "",
       });
     }],
     ["GET", /^\/api\/settings$/, (_q, res) => send(res, 200, settings.snapshot())],

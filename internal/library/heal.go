@@ -1,7 +1,6 @@
 package library
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -53,7 +52,7 @@ func (l *Library) heal() (int, error) {
 		file, err := ensureBackup(l.store)
 		if err != nil {
 			l.log.Warn("file names not read again: the database could not be backed up first", "error", err)
-			l.setNotice(fmt.Sprintf("Some files are shown as an older Phinema read them: the database could not be backed up before reading them again (%v).", err))
+			l.setNotice(backupNotice)
 			return 0, nil
 		}
 		l.log.Info("reading file names again; the database was backed up first", "backup", file)
@@ -111,6 +110,10 @@ func (l *Library) heal() (int, error) {
 	}
 	return changed, nil
 }
+
+// backupNotice tells the owner why files keep their older readings; the
+// server log has the error.
+const backupNotice = "Library not updated: the database could not be backed up. See the server log."
 
 // ensureBackup is the backup heal needs first; tests make it fail.
 var ensureBackup = (*store.Store).EnsureBackup

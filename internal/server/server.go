@@ -361,7 +361,7 @@ func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"cacheUsed": st.CacheUsed, "cacheLimit": st.CacheLimit,
 		"ffmpeg": st.FFmpeg, "media": st.Media, "conversion": s.conv.Available(),
-		"offline": st.Offline, "version": s.version,
+		"offline": st.Offline, "version": s.version, "libraryNotice": st.Notice,
 		"metadataEnabled": meta.Enabled, "metadataPending": meta.Waiting, "metadataError": meta.Error,
 	})
 }

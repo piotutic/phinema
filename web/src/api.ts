@@ -128,6 +128,8 @@ export type Status = {
   metadataPending: number;
   /** Why lookups stopped (such as a refused key), or "". */
   metadataError: string;
+  /** A problem with the library the owner should know of, or "". */
+  libraryNotice?: string;
 };
 
 /** Whether a browser can play something as it is: "maybe" depends on the browser. */

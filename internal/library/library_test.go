@@ -680,7 +680,7 @@ func TestHealWaitsForABackup(t *testing.T) {
 	if it := must(s.store.Items())[0]; it.Kind != "movie" {
 		t.Errorf("read again without a backup: %+v", it)
 	}
-	if n := s.lib.Status().Notice; !strings.Contains(n, "disk full") {
+	if n := s.lib.Status().Notice; !strings.Contains(n, "backed up") {
 		t.Errorf("notice = %q", n)
 	}
 	s.close()
