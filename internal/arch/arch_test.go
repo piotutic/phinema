@@ -42,11 +42,13 @@ var allowed = map[string][]string{
 	"cmd/devseed": {"internal/engine"},
 }
 
-// budgets caps the exported names of each internal package: package-level
-// constants, variables, types and functions, plus the methods of exported
-// types. They start at what the packages exported when this check was added.
-// Lower a budget when a package narrows. Raising one needs a justification in
-// the commit message: a new exported name has to earn its place.
+// budgets caps the exported names of each internal package. Counted:
+// package-level constants, variables, types and functions, and the methods of
+// exported types. Not counted: exported struct fields and interface methods.
+// They start at what the packages exported when this check was added. Lower a
+// budget when a package narrows. Raise one only as docs/ARCHITECTURE.md
+// ("Changing the baseline or a budget") allows, with the reason in the commit
+// message.
 var budgets = map[string]int{
 	"internal/settings": 49,
 	"internal/store":    51,
@@ -68,39 +70,46 @@ type pkg struct {
 func TestArchitecture(t *testing.T) {
 	module := modulePath(t)
 	pkgs := map[string]*pkg{}
-	for _, dir := range []string{"internal", "cmd"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() && d.Name() == "testdata" {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			// Hidden folders (.git, .github, worktrees), test data and the
+			// web UI's dependencies and build output hold no module code.
+			if rel != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" ||
+				rel == "web/node_modules" || rel == "web/dist") {
 				return filepath.SkipDir
 			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			rel = filepath.ToSlash(rel)
-			name := filepath.ToSlash(filepath.Dir(rel))
-			p := pkgs[name]
-			if p == nil {
-				p = &pkg{imports: map[string][]string{}}
-				pkgs[name] = p
-			}
-			return readFile(path, rel, module, p)
-		})
-		if err != nil {
-			t.Fatal(err)
+			return nil
 		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		name := filepath.ToSlash(filepath.Dir(rel))
+		p := pkgs[name]
+		if p == nil {
+			p = &pkg{imports: map[string][]string{}}
+			pkgs[name] = p
+		}
+		return readFile(path, rel, module, p)
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(pkgs)) {
 		p := pkgs[name]
 		table, listed := allowed[name]
-		if !listed {
+		// Every package under internal/ and cmd/ is in the table; one
+		// elsewhere in the module (web) only once it imports module packages.
+		mustList := strings.HasPrefix(name, "internal/") || strings.HasPrefix(name, "cmd/") || len(p.imports) > 0
+		if !listed && mustList {
 			t.Errorf("%s is not in the import table. Add it to allowed in internal/arch/arch_test.go and to the table in %s, "+
 				"with the packages it may import.", name, doc)
 		}
@@ -109,7 +118,7 @@ func TestArchitecture(t *testing.T) {
 			switch {
 			case imp == "internal/testutil":
 				t.Errorf("%s imports internal/testutil: test helpers belong in _test.go files only (%s, import rules).", files, doc)
-			case listed && !slices.Contains(table, imp):
+			case mustList && !slices.Contains(table, imp):
 				t.Errorf("%s imports %s, which the import table does not allow for %s. Dependencies point one way; "+
 					"see the table in %s before changing it.", files, imp, name, doc)
 			}
@@ -127,8 +136,8 @@ func TestArchitecture(t *testing.T) {
 		if n := len(p.exported); n > budget {
 			slices.Sort(p.exported)
 			t.Errorf("%s exports %d names, over its budget of %d. A new exported name needs a reason: keep it unexported "+
-				"if you can; if the package's interface must grow, raise the budget in internal/arch/arch_test.go and say "+
-				"why in the commit message (%s, principles). Exported now: %s",
+				"if you can. Raise the budget in internal/arch/arch_test.go only as %s (\"Changing the baseline or a "+
+				"budget\") allows, with the reason in the commit message. Exported now: %s",
 				name, n, budget, doc, strings.Join(p.exported, ", "))
 		}
 	}
