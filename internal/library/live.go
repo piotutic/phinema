@@ -125,19 +125,31 @@ func (r *liveRun) ahead() bool {
 	return r.x.Reached() > furthest+liveWindow
 }
 
-// covers says whether the run answers a player at position at.
+// covers says whether the run answers a player at position at; l.mu is
+// held.
 func (r *liveRun) covers(at float64) bool {
 	if r.ctx.Err() != nil || at < r.x.From {
 		return false
 	}
 	select {
 	case <-r.x.Done():
-		// It read to the end, or it failed, which is reported rather
-		// than tried again at once.
-		return true
+		if r.x.Err() != nil || r.readWhole() {
+			// It failed, which is reported rather than tried again at
+			// once, or it read on to the end of the file.
+			return true
+		}
+		// Its input ended early (ffmpeg takes that for the end): it has
+		// nothing past where it read, and a new run starts there.
+		return at <= r.x.Reached()
 	default:
 		return at <= r.x.Reached()+liveAhead
 	}
+}
+
+// readWhole says whether the run's input reached the end of the file
+// without a failed read; l.mu is held.
+func (r *liveRun) readWhole() bool {
+	return r.readEnd && !r.readErr
 }
 
 // sharedWith says whether a player other than player asked for the run in
@@ -212,7 +224,7 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 		r.seen = now
 		r.players[c.Player] = liveAsk{at: at, seen: now}
 	}
-	complete := r.complete
+	complete, whole := r.complete, r.readWhole()
 	l.mu.Unlock()
 
 	if complete {
@@ -225,8 +237,13 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	state := LiveRunning
 	select {
 	case <-r.x.Done():
-		// Not failed, so it read to the end.
-		finished, state = true, LiveDone
+		// Not failed. Done only if its input read on to the end of the
+		// file: one that ended early leaves the rest to a new run, which
+		// the player gets by asking on from past where this one read.
+		finished = true
+		if whole {
+			state = LiveDone
+		}
 	default:
 		if !r.x.Started() {
 			state = LiveQueued

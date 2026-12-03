@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,7 +92,7 @@ func liveStack(t *testing.T, video string, holdFrom, holdTo int64) (*stack, Item
 		held := &heldReader{Stream: f, from: holdFrom, to: holdTo, done: r.Context().Done()}
 		var content io.ReadSeeker = held
 		if run := r.URL.Query().Get("subtitles"); run != "" {
-			held.cut, held.fail = streamCut, streamFail
+			held.cut, held.fail = streamCut.Load(), streamFail.Load()
 			if content, err = s.lib.PaceSubtitles(r.Context(), run, content, f.Size); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
@@ -121,8 +122,9 @@ type heldReader struct {
 	cut, fail int64
 }
 
-// streamCut and streamFail set cut and fail for runs' streams.
-var streamCut, streamFail int64
+// streamCut and streamFail set cut and fail for the runs' streams opened
+// from then on.
+var streamCut, streamFail atomic.Int64
 
 func (h *heldReader) Read(p []byte) (int, error) {
 	if h.cut > 0 && h.pos >= h.cut {
