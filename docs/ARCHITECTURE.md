@@ -36,7 +36,8 @@ Interface: `AddMagnet`, `AddTorrentFile`, `WaitMeta`, `Open`/`OpenCached`,
 `Stats`, `FileRanges`, `Purge`. Exception today: `Client()` (B7).
 
 **media** owns ffprobe and ffmpeg: arguments, timeouts and process limits
-(`Tools`), `Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`. Rule: no
+(`Tools`), `Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`, `Extract`
+(live subtitle extraction) and `ReadCues`. Rule: no
 other package builds an ffmpeg command line. Exception today:
 `library.makeThumb` (B2).
 
@@ -139,6 +140,11 @@ other budgets fall. `pnpm check --write` regenerates the whole baseline, for
 the maintainer after merging branches that moved code; it is never a way to
 make a failure go away.
 
+The budgets were re-measured once, after the fix lanes merged, because those
+lanes added interface other packages use (`library` 59 to 70, `store` 51 to
+57, `media` 44 to 50, `metadata` 44 to 46). From then on the rule above
+applies to every raise.
+
 ## Conventions
 
 - **Names.** Go: packages are short nouns for what they own, files are named
@@ -198,8 +204,10 @@ the table, budgets and baseline in the same commit.
   `Cast []store.Credit`, `Episodes []store.Episode`; `Item` embeds
   `store.Item`. `server.toTitleDetailJSON` groups episodes and files by
   season, and `patchTitle` reads the title to merge a partial update: both
-  are business rules. Move them into `library` (seasons in `TitleDetail`, a
-  `TitlePatch` for `UpdateTitle`). Give `library` its own type only where the
+  are business rules, as are listing a multi-episode file under each episode
+  it covers (`toTitleDetailJSON`) and normalising genres with
+  `metadata.Genres` (`toTitleJSON`). Move them into `library` (seasons in
+  `TitleDetail`, a `TitlePatch` for `UpdateTitle`). Give `library` its own type only where the
   shape or meaning differs from the store type; no mirror types. `server`
   drops `store`.
 - **B6. Media info shaped in library.** `server.toMediaJSON` calls
@@ -221,15 +229,16 @@ the table, budgets and baseline in the same commit.
   server tests reach the fake TMDB through `Options` instead of `NewTMDB`.
   `store`: `TitleKind`. `settings`: `Def`, `Group`, `Key.Def`. `convert`: the
   session states and `Slow*` reasons.
-- **B9. Split long files** without changing behaviour: `library.go` (840
-  lines), `metadata/service.go` (640), `settings.go` (621), `engine.go`
-  (604), `store/titles.go` (596), `server.go` (510).
+- **B9. Split long files** without changing behaviour: `library.go` (917
+  lines), `metadata/service.go` (680), `settings.go` (660), `store/store.go`
+  (659), `store/titles.go` (607), `engine.go` (604), `library/live.go` (548),
+  `server.go` (528).
 
 ### Web
 
 Today: 11 files at the top of `web/src`, plus `pages/`, `components/`,
 `nav/`, `player/` (22 files, no entry point) and `styles/` (all CSS).
-`api.ts` has 38 exports. Concepts with copies: qualities (`player/direct.ts`,
+`api.ts` has 40 exports. Concepts with copies: qualities (`player/direct.ts`,
 `media`, the settings schema), subtitle sizes (`player/prefs.ts`, the
 schema), codec names (`player/labels.ts`, `media.codecName`), and the schema
 itself in `web/mock/settings.ts`. Serve them from the API instead.
