@@ -39,6 +39,10 @@
   font-size: 1.05rem;
   padding: 2rem 0;
 }
+/* Below a paged grid: coming into range adds the next page. */
+.grid-sentinel {
+  height: 1px;
+}
 
 /* Search */
 .search-box {
