@@ -315,6 +315,7 @@ export function Player({ item }: { item: Item }) {
   const streamUrl = new URL(item.streamUrl, window.location.href).href;
   const ahead = bufferedAhead(v.buffered, v.time);
   const selectedTrack = subs.tracks.find((t) => t.id === subs.selected);
+  const subtitleLabel = selectedTrack ? languageName(selectedTrack.language) || "On" : "Off";
   const isShow = Boolean(detail?.seasons?.length);
   const pipAvailable = videoRef.current ? canPip(videoRef.current as WebkitVideo) : false;
   const fsAvailable = videoRef.current ? canFullscreen(videoRef.current as WebkitVideo) : true;
@@ -433,8 +434,8 @@ export function Player({ item }: { item: Item }) {
             <div className="player-tools" onWheel={wheelTools}>
               {isShow && <MenuButton icon="list" label="Episodes" panel="episodes" expanded={panel === "episodes"} onClick={() => togglePanel("episodes")} />}
               {subs.tracks.length > 0 && !failure && (
-                <MenuButton icon="captions" label="Subtitles" panel="subtitles" expanded={panel === "subtitles"} onClick={() => togglePanel("subtitles")}>
-                  {selectedTrack ? languageName(selectedTrack.language) || "On" : "Off"}
+                <MenuButton icon="captions" label={`Subtitles, ${subtitleLabel}`} panel="subtitles" expanded={panel === "subtitles"} onClick={() => togglePanel("subtitles")}>
+                  {subtitleLabel}
                 </MenuButton>
               )}
               {media && media.audio.length > 1 && !failure && (

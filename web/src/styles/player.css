@@ -211,6 +211,12 @@ html:has(.player) body {
     transform 0.18s var(--ease),
     background 0.18s;
 }
+/* A long language name ends in an ellipsis; aria-label and title say it whole. */
+.text-btn-label {
+  max-width: 5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .text-btn:hover,
 .time-btn:hover {
   background: rgba(255, 255, 255, 0.12);
