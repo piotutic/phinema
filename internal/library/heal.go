@@ -9,10 +9,10 @@ import (
 	"github.com/piotutic/phinema/internal/store"
 )
 
-// ParserVersion is the version of the file name parser. Raise it whenever
+// parserVersion is the version of the file name parser. Raise it whenever
 // the parser reads names differently: on start, the files of every torrent
 // read by an older version are read again (see heal).
-const ParserVersion = 1
+const parserVersion = 1
 
 // heal reads the file names of every torrent read by an older parser again,
 // and moves the items whose reading changed to the titles they now belong
@@ -43,14 +43,14 @@ func (l *Library) heal() (int, error) {
 
 	due := 0
 	for _, t := range torrents {
-		if t.ParsedWith < ParserVersion {
+		if t.ParsedWith < parserVersion {
 			due += len(byTorrent[t.InfoHash])
 		}
 	}
 	// Without a copy of the library as it was, nothing is changed: the old
 	// readings still work, and the next start tries again.
 	if due > 0 {
-		file, err := ensureBackup(l.store, "pre-reparse-"+strconv.Itoa(ParserVersion))
+		file, err := ensureBackup(l.store, "pre-reparse-"+strconv.Itoa(parserVersion))
 		if err != nil {
 			l.log.Warn("file names not read again: the database could not be backed up first", "error", err)
 			l.setNotice(backupNotice)
@@ -61,7 +61,7 @@ func (l *Library) heal() (int, error) {
 
 	changed := 0
 	for _, t := range torrents {
-		if t.ParsedWith >= ParserVersion {
+		if t.ParsedWith >= parserVersion {
 			continue
 		}
 		its := byTorrent[t.InfoHash]
@@ -70,7 +70,7 @@ func (l *Library) heal() (int, error) {
 		for i, it := range its {
 			paths[i] = it.Path
 		}
-		parsed := ParseFiles(paths, t.Name, l.knownShow)
+		parsed := parseFiles(paths, t.Name, l.knownShow)
 		var update, renumber []store.Item
 		for i, it := range its {
 			p := parsed[i]
@@ -87,7 +87,7 @@ func (l *Library) heal() (int, error) {
 				renumber = append(renumber, n)
 			}
 		}
-		gone, err := l.store.Reparse(t.InfoHash, update, renumber, ParserVersion, metadata.Normalize, now())
+		gone, err := l.store.Reparse(t.InfoHash, update, renumber, parserVersion, metadata.Normalize, now())
 		if err != nil {
 			return changed, err
 		}

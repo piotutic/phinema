@@ -321,7 +321,7 @@ func (l *Library) adopt(meta engine.Meta) error {
 	if err := l.store.AddItems(itemsFor(meta, now(), l.knownShow), metadata.Normalize); err != nil {
 		return err
 	}
-	if err := l.store.SetParsed(meta.InfoHash, ParserVersion); err != nil {
+	if err := l.store.SetParsed(meta.InfoHash, parserVersion); err != nil {
 		return err
 	}
 	l.meta.Wake()
@@ -336,7 +336,7 @@ func (l *Library) knownShow(name string) bool {
 
 // itemsFor picks the files of a torrent that belong in the library: videos,
 // minus small "sample" clips that sit next to a full-length file. The files
-// are parsed together (see ParseFiles).
+// are parsed together (see parseFiles).
 func itemsFor(meta engine.Meta, addedAt int64, knownShow func(string) bool) []store.Item {
 	var largest int64
 	for _, f := range meta.Files {
@@ -358,7 +358,7 @@ func itemsFor(meta engine.Meta, addedAt int64, knownShow func(string) bool) []st
 	for i, f := range files {
 		paths[i] = f.Path
 	}
-	parsed := ParseFiles(paths, meta.Name, knownShow)
+	parsed := parseFiles(paths, meta.Name, knownShow)
 	items := make([]store.Item, 0, len(files))
 	for i, f := range files {
 		p := parsed[i]
@@ -434,8 +434,8 @@ type ItemPatch struct {
 
 // The highest season and episode a file can be placed at.
 const (
-	MaxSeason  = 999
-	MaxEpisode = 9999
+	maxSeason  = 999
+	maxEpisode = 9999
 )
 
 // EpisodeOf places a file in a show: TitleID is the show's title, Season
@@ -456,8 +456,8 @@ func (l *Library) UpdateItem(id int64, patch ItemPatch) (Item, error) {
 		return Item{}, fmt.Errorf("%w: rename a file or make it an episode, not both", ErrInvalid)
 	}
 	if e := patch.EpisodeOf; e != nil {
-		if e.Season < 0 || e.Season > MaxSeason || e.Episode < 1 || e.Episode > MaxEpisode {
-			return Item{}, fmt.Errorf("%w: season must be from 0 to %d and episode from 1 to %d", ErrInvalid, MaxSeason, MaxEpisode)
+		if e.Season < 0 || e.Season > maxSeason || e.Episode < 1 || e.Episode > maxEpisode {
+			return Item{}, fmt.Errorf("%w: season must be from 0 to %d and episode from 1 to %d", ErrInvalid, maxSeason, maxEpisode)
 		}
 		show, err := l.store.Title(e.TitleID)
 		if err != nil {

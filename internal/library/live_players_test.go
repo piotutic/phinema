@@ -63,7 +63,7 @@ func TestLiveSubtitlesTwoPlayers(t *testing.T) {
 	// Before the start of the first run. It is given nothing of the run
 	// it waits on: no cues, no cursor, and the run "reached" where it is,
 	// so it keeps waiting rather than taking another region's for its own.
-	if got := d.ask(t, 5); got.State != LiveQueued || len(got.Cues) != 0 || got.Run != "" || got.Reached != 5 {
+	if got := d.ask(t, 5); got.State != liveQueued || len(got.Cues) != 0 || got.Run != "" || got.Reached != 5 {
 		t.Errorf("fourth player: state %q, %d bytes of cues, run %q, reached %v; want queued, none, \"\", 5",
 			got.State, len(got.Cues), got.Run, got.Reached)
 	}
@@ -83,7 +83,7 @@ func TestLiveSubtitlesTwoPlayers(t *testing.T) {
 	eventually(t, "the fourth player's run to start", func() bool {
 		a.ask(t, 20)
 		c.ask(t, 200)
-		return d.ask(t, 5).State != LiveQueued
+		return d.ask(t, 5).State != liveQueued
 	})
 }
 
