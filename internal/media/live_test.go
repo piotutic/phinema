@@ -31,28 +31,36 @@ func TestReadCues(t *testing.T) {
 	head := "WEBVTT\n\n00:01.000 --> 00:02.000\nOne\n"
 	two := "\n00:03.000 --> 00:04.000\nTwo\nlines\n"
 	n := int64(len(head))
-	growing := write("growing.vtt", head+"\n00:03.000 --> 00:0")
+	growingBody := head + "\n00:03.000 --> 00:0"
+	growing := write("growing.vtt", growingBody)
 	whole := write("whole.vtt", head+two)
+	size := int64(len(head + two))
 	for _, c := range []struct {
 		name     string
 		path     string
 		from     int64
 		finished bool
+		settled  int64 // the size at the last look
 		want     string
 		wantNext int64
 	}{
-		{"a cue being written is left for later", growing, 0, false, head, n},
-		{"nothing new", growing, n, false, "", n},
-		{"the last cue waits for the next", whole, n, false, "", n},
-		{"or for the end", whole, n, true, two, n + int64(len(two))},
-		{"from the start at the end", whole, 0, true, head + two, n + int64(len(two))},
-		{"a file not written yet", filepath.Join(dir, "none.vtt"), 0, false, "", 0},
-		{"a cursor past the end", whole, 1000, true, "", 1000},
+		{"a cue being written is left for later", growing, 0, false, -1, head, n},
+		{"even when the file has stopped growing", growing, 0, false, int64(len(growingBody)), head, n},
+		{"nothing new", growing, n, false, -1, "", n},
+		{"the last cue waits while the file may be growing", whole, n, false, -1, "", n},
+		{"or until the file has stopped growing", whole, n, false, size, two, size},
+		{"or for the end", whole, n, true, -1, two, size},
+		{"from the start at the end", whole, 0, true, -1, head + two, size},
+		{"a file not written yet", filepath.Join(dir, "none.vtt"), 0, false, -1, "", 0},
+		{"a cursor past the end", whole, 1000, true, -1, "", 1000},
 	} {
-		got, next, err := ReadCues(c.path, c.from, c.finished)
+		got, next, _, err := ReadCues(c.path, c.from, c.finished, c.settled)
 		if err != nil || string(got) != c.want || next != c.wantNext {
 			t.Errorf("%s: %q, %d, %v; want %q, %d", c.name, got, next, err, c.want, c.wantNext)
 		}
+	}
+	if _, _, got, _ := ReadCues(whole, 0, false, -1); got != size {
+		t.Errorf("size = %d, want %d", got, size)
 	}
 }
 
@@ -163,7 +171,7 @@ func TestExtractProgressively(t *testing.T) {
 
 	var got string
 	waitFor(t, "the first cues and progress", func() bool {
-		b, _, err := ReadCues(out, 0, false)
+		b, _, _, err := ReadCues(out, 0, false, -1)
 		got = string(b)
 		return err == nil && strings.Contains(got, "00:02.100 --> 00:02.900\nLine 2") && x.Reached() > 2
 	})
@@ -188,7 +196,7 @@ func TestExtractProgressively(t *testing.T) {
 	if err := x.Err(); err != nil {
 		t.Fatal(err)
 	}
-	all, _, _ := ReadCues(out, 0, true)
+	all, _, _, _ := ReadCues(out, 0, true, -1)
 	if !strings.HasPrefix(string(all), "WEBVTT") || !strings.Contains(string(all), "00:19.100 --> 00:19.900\nLine 19") {
 		t.Errorf("finished file: %q", all)
 	}
@@ -215,7 +223,7 @@ func TestExtractFrom(t *testing.T) {
 	if err := x.Err(); err != nil {
 		t.Fatal(err)
 	}
-	got, _, _ := ReadCues(out, 0, true)
+	got, _, _, _ := ReadCues(out, 0, true, -1)
 	if !strings.Contains(string(got), "00:12.100 --> 00:12.900\nLine 12") || !strings.Contains(string(got), "Line 19") {
 		t.Errorf("cues from 12 s: %q", got)
 	}

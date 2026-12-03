@@ -176,34 +176,39 @@ func (t *Tools) extract1(ctx context.Context, x *Extraction, args []string) erro
 const maxCueRead = 8 << 20
 
 // ReadCues returns the cues of a WebVTT file that an Extraction may still
-// be writing, from byte offset from, and the offset to ask from next time.
-// Unless the run has finished, the last cue is left for a later call, as it
-// may still be being written. A file that does not exist yet has nothing in
-// it.
-func ReadCues(path string, from int64, finished bool) ([]byte, int64, error) {
+// be writing, from byte offset from, the offset to ask from next time, and
+// the size of the file as read, to pass as settled to the next call.
+//
+// ffmpeg writes each cue whole, in one write, but a reader may still catch
+// a write half done. So a cue is handed out once the next one has begun
+// (ffmpeg starts every cue with a blank line), once the run has finished,
+// or once the file ends with a line break and has not grown since the last
+// look (settled is the size then; -1 for none). The last of these means a
+// line after a long silence comes at the next look, not with the next line.
+// A file that does not exist yet has nothing in it.
+func ReadCues(path string, from int64, finished bool, settled int64) ([]byte, int64, int64, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, from, nil
+		return nil, from, -1, nil
 	}
 	if err != nil {
-		return nil, from, err
+		return nil, from, -1, err
 	}
 	defer f.Close()
 	if _, err := f.Seek(from, io.SeekStart); err != nil {
-		return nil, from, err
+		return nil, from, -1, err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxCueRead))
 	if err != nil {
-		return nil, from, err
+		return nil, from, -1, err
 	}
-	if finished {
-		return data, from + int64(len(data)), nil
+	size := from + int64(len(data))
+	if finished || (size == settled && bytes.HasSuffix(data, []byte("\n"))) {
+		return data, size, size, nil
 	}
-	// ffmpeg starts every cue with a blank line, so a cue is known to be
-	// whole once the next one has begun.
 	end := bytes.LastIndex(data, []byte("\n\n"))
 	if end < 0 {
-		return nil, from, nil
+		return nil, from, size, nil
 	}
-	return data[:end+1], from + int64(end+1), nil
+	return data[:end+1], from + int64(end+1), size, nil
 }

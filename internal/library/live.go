@@ -89,6 +89,7 @@ type liveRun struct {
 	// Guarded by Library.mu.
 	seen     time.Time          // the last ask
 	players  map[string]liveAsk // each player's last ask
+	sizes    map[int]int64      // each file's size at the last look (see media.ReadCues)
 	complete bool               // its files have become the item's subtitle files
 }
 
@@ -322,10 +323,19 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	}
 	// A run from the start that has just finished may have moved its
 	// files already; the next ask gets the whole track.
-	cues, next, err := media.ReadCues(r.outs[stream], from, finished)
+	l.mu.Lock()
+	settled, ok := r.sizes[stream]
+	l.mu.Unlock()
+	if !ok {
+		settled = -1
+	}
+	cues, next, size, err := media.ReadCues(r.outs[stream], from, finished, settled)
 	if err != nil {
 		return SubtitleText{}, err
 	}
+	l.mu.Lock()
+	r.sizes[stream] = size
+	l.mu.Unlock()
 	return SubtitleText{Cues: cues, Run: r.id, Next: next, Reached: r.x.Reached(), State: state}, nil
 }
 
@@ -462,7 +472,7 @@ func (l *Library) startLive(it store.Item, info media.Info, url string, from flo
 	}
 	r := &liveRun{
 		id: id, x: x, outs: outs, ctx: ctx, stop: cancel, done: make(chan struct{}), duration: info.Duration,
-		seen: time.Now(), players: map[string]liveAsk{},
+		seen: time.Now(), players: map[string]liveAsk{}, sizes: map[int]int64{},
 	}
 	l.live[it.ID] = append(l.live[it.ID], r)
 	l.wg.Add(1)
