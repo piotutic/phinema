@@ -4,7 +4,6 @@ import { Icon } from "../components/Icons";
 import { ErrorState } from "../components/States";
 import { formatSize, peersText, percent, plural, timeAgo } from "../format";
 import { dropTorrent, refreshLibrary, useLibrary } from "../library";
-import { focusElement } from "../nav/focus";
 import { useStatus } from "../status";
 import { toast } from "../toast";
 import { openAdd } from "../ui";
@@ -214,7 +213,9 @@ function useFollowFocus() {
     // Only when the commit dropped focus to <body>; anything else was on purpose.
     if (!id || (document.activeElement && document.activeElement !== document.body)) return;
     const el = ref.current?.querySelector<HTMLElement>(`[data-nav-id="${CSS.escape(id)}"]`);
-    if (el) focusElement(el);
+    // Without scrolling: a row that shares in bursts would drag the page
+    // between sections each time it moves.
+    el?.focus({ preventScroll: true });
   });
   return ref;
 }
