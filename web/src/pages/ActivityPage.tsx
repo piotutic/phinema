@@ -17,6 +17,10 @@ const sectionList: [Exclude<Section, "empty">, string][] = [
   ["done", "On disk"],
 ];
 
+// The open torrents outlive the page, so Back from a file finds its torrent
+// still open and focus can return to the file's row.
+let openTorrents: ReadonlySet<string> = new Set();
+
 /** What the server is doing: torrents fetching details, transferring, the cache. */
 export function ActivityPage() {
   const { library, error } = useLibrary();
@@ -28,14 +32,21 @@ export function ActivityPage() {
     [library, titles, activity],
   );
   const follow = useFollowFocus();
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [open, setOpen] = useState(openTorrents);
   const toggle = useCallback((infoHash: string) => {
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(infoHash)) next.add(infoHash);
-      return next;
-    });
+    const next = new Set(openTorrents);
+    if (!next.delete(infoHash)) next.add(infoHash);
+    openTorrents = next;
+    setOpen(next);
   }, []);
+  // Forget torrents that were removed.
+  useEffect(() => {
+    if (!library) return;
+    const hashes = new Set(library.items.map((i) => i.infoHash));
+    if ([...openTorrents].every((h) => hashes.has(h))) return;
+    openTorrents = new Set([...openTorrents].filter((h) => hashes.has(h)));
+    setOpen(openTorrents);
+  }, [library]);
 
   if (!library) return error ? <ErrorState message={error} /> : <div className="page" aria-busy="true" />;
 
