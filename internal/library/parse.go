@@ -297,10 +297,12 @@ func clean(s string) string {
 // "Show S02", "Show.Season.2".
 var seasonDirRe = regexp.MustCompile(`(?i)^(?:(.*?\S)[ ._-]+)?(?:(?:season|series)[ ._-]?(\d+)|s(\d{1,2}))$`)
 
-// Words of a bonus video rather than an episode, and folders of them.
+// The name of a bonus video rather than an episode ("Deleted Scenes 2"), as
+// a whole: "Trailer Park" is an episode. And the folders of bonus videos;
+// "Specials" is not one, its videos are episodes of season 0.
 var (
-	extrasRe       = regexp.MustCompile(`(?i)\b(making[ ._-]of|deleted[ ._-]scenes?|behind[ ._-]the[ ._-]scenes|featurettes?|trailers?|interviews?|bloopers?|sample)\b`)
-	extrasFolderRe = regexp.MustCompile(`(?i)^(extras|featurettes|bonus)$`)
+	extrasRe       = regexp.MustCompile(`(?i)^(making[ ._-]of|deleted[ ._-]scenes?|behind[ ._-]the[ ._-]scenes|featurettes?|trailers?|interviews?|bloopers?|sample)([ ._-]*\d+)?$`)
+	extrasFolderRe = regexp.MustCompile(`(?i)^(extras|featurettes|bonus|behind[ ._-]the[ ._-]scenes)$`)
 )
 
 // seasonEpisode reads "Season 2/03 - Name" as episode 3 of season 2 of the
@@ -319,7 +321,7 @@ func seasonEpisode(filePath, base, torrentName string) (Parsed, bool) {
 	}
 	season, _ := strconv.Atoi(m[2] + m[3])
 	n, rest, ok := leadingIndex(base, true)
-	if !ok || n == 0 || extrasRe.MatchString(rest) {
+	if !ok || n == 0 || extrasRe.MatchString(strings.TrimSpace(rest)) {
 		return Parsed{}, false
 	}
 	for _, part := range strings.Split(dir, "/") {
