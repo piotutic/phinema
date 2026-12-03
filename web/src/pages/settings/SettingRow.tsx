@@ -85,7 +85,7 @@ export function SettingRow({ setting: s, save }: RowProps) {
     <div className={error ? "setting-row invalid" : "setting-row"} ref={rowRef} aria-busy={busy || undefined}>
       <div className="setting-text">
         <label className="setting-label" htmlFor={s.locked || s.type === "bool" || s.type === "enum" ? undefined : id}>
-          {s.label}
+          <span id={`${id}-label`}>{s.label}</span>
           {s.pendingRestart && <span className="tag tag-accent">Restart to apply</span>}
         </label>
         {s.help && (
@@ -198,6 +198,8 @@ function TextControl({ setting: s, id, describedBy, busy, commit }: ControlProps
           value={draft}
           placeholder={s.default === "" ? "None" : undefined}
           list={suggestions ? listId : undefined}
+          aria-labelledby={`${id}-label`}
+          aria-label={s.label}
           aria-invalid={localError ? true : undefined}
           aria-describedby={describedBy}
           onChange={(e) => {
