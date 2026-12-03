@@ -51,6 +51,15 @@ func TestParseDoubleEpisodes(t *testing.T) {
 		{"Pioneer.One.S01E03-1080p.mkv", "Pioneer One", 1, 3, 0},
 		{"Pioneer.One.S01E05-E03.mkv", "Pioneer One", 1, 5, 0},
 		{"Pioneer.One.S01E05.mkv", "Pioneer One", 1, 5, 0},
+		{"Pioneer.One.S01E01-E04.mkv", "Pioneer One", 1, 1, 4},
+		// Not double episodes: too long a range, a different digit width,
+		// a codec number or a copy's number.
+		{"Pioneer.One.S01E01-264.mkv", "Pioneer One", 1, 1, 0},
+		{"Pioneer.One.S01E01E99.mkv", "Pioneer One", 1, 1, 0},
+		{"Pioneer.One.S01E01-100.mkv", "Pioneer One", 1, 1, 0},
+		{"Pioneer.One.S01E01-E05.mkv", "Pioneer One", 1, 1, 0},
+		{"Pioneer.One.S01E01-2.mkv", "Pioneer One", 1, 1, 0},
+		{"Pioneer.One.S01E01-02x264.mkv", "Pioneer One", 1, 1, 0},
 	}
 	for _, c := range cases {
 		got := ParseName(c.path, "")

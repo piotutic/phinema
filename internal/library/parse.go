@@ -34,6 +34,9 @@ type compactTag struct {
 	season, episode int
 }
 
+// maxDoubleSpan is how many episodes a file of several may run past its first.
+const maxDoubleSpan = 3
+
 var (
 	// An episode tag, S01E02, with an optional last episode of a double
 	// episode (S01E01E02, S01E01-E02, S01E01-02), or 1x02.
@@ -185,7 +188,9 @@ func parse(name string) Parsed {
 		}
 		p.Kind = "episode"
 		p.Season, p.Episode = atoi(season), atoi(episode)
-		if e := atoi(end); e != nil && *e > *p.Episode {
+		// A last episode is believed only when it is written like the first
+		// and close after it: "S01E01-264" is a codec, "S01E01-2" a copy.
+		if e := atoi(end); e != nil && *e > *p.Episode && *e-*p.Episode <= maxDoubleSpan && len(end) == len(episode) {
 			p.EpisodeEnd = e
 		}
 		cut = m[0]
