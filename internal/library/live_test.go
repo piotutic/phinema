@@ -25,6 +25,14 @@ import (
 // "Line 1"… in stream 1 and "Ligne 0"… in stream 2.
 func liveVideo(t *testing.T, ffmpeg string, n, rate int) string {
 	t.Helper()
+	return liveVideoAs(t, ffmpeg, n, rate, "mkv")
+}
+
+// liveVideoAs is liveVideo in a container: "mkv", with SubRip subtitles,
+// or "mp4", with MPEG-4 timed text (mov_text).
+func liveVideoAs(t *testing.T, ffmpeg string, n, rate int, container string) string {
+	t.Helper()
+	codec := map[string]string{"mkv": "srt", "mp4": "mov_text"}[container]
 	dir := t.TempDir()
 	srt := func(name, word string) string {
 		var b strings.Builder
@@ -38,10 +46,10 @@ func liveVideo(t *testing.T, ffmpeg string, n, rate int) string {
 		return p
 	}
 	en, fr := srt("en.srt", "Line"), srt("fr.srt", "Ligne")
-	video := filepath.Join(dir, "Big.Buck.Bunny.2008.mkv")
+	video := filepath.Join(dir, "Big.Buck.Bunny.2008."+container)
 	out, err := exec.Command(ffmpeg, "-loglevel", "error",
 		"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=duration=%d:size=160x90:rate=%d", n, rate), "-i", en, "-i", fr,
-		"-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-g", strconv.Itoa(rate), "-pix_fmt", "yuv420p", "-c:s", "srt",
+		"-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-g", strconv.Itoa(rate), "-pix_fmt", "yuv420p", "-c:s", codec,
 		"-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=fre", "-y", video).CombinedOutput()
 	if err != nil {
 		t.Skipf("ffmpeg could not make a test video: %v: %s", err, out)
