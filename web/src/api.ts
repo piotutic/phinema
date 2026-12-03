@@ -303,7 +303,15 @@ export type ItemPatch = {
   episodeOf?: { titleId: number; season: number; episode: number };
 };
 
-type RequestOptions = { method?: string; body?: BodyInit; contentType?: string; keepalive?: boolean; signal?: AbortSignal };
+type RequestOptions = {
+  method?: string;
+  body?: BodyInit;
+  contentType?: string;
+  keepalive?: boolean;
+  signal?: AbortSignal;
+  /** Makes the request conditional; a 304 answer is then returned, not thrown. */
+  ifNoneMatch?: string;
+};
 
 /** A failed request. `fields` holds per-setting messages from PATCH /api/settings. */
 export class ApiError extends Error {
@@ -320,6 +328,7 @@ export class ApiError extends Error {
 async function request(path: string, opts: RequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {};
   if (opts.contentType) headers["Content-Type"] = opts.contentType;
+  if (opts.ifNoneMatch) headers["If-None-Match"] = opts.ifNoneMatch;
   let res: Response;
   try {
     res = await fetch(path, {
@@ -333,7 +342,7 @@ async function request(path: string, opts: RequestOptions = {}): Promise<Respons
     if (opts.signal?.aborted) throw err;
     throw new ApiError("Cannot reach the Phinema server.");
   }
-  if (!res.ok) throw await apiError(res);
+  if (!res.ok && !(opts.ifNoneMatch && res.status === 304)) throw await apiError(res);
   return res;
 }
 
@@ -366,6 +375,16 @@ const enc = encodeURIComponent;
 
 export const api = {
   library: () => json<Library>("/api/library"),
+
+  /**
+   * The library, or null while it still has the ETag given: an unchanged
+   * library costs a 304 and no parsing.
+   */
+  libraryIfChanged: async (etag: string | null): Promise<{ library: Library; etag: string | null } | null> => {
+    const res = await request("/api/library", { ifNoneMatch: etag ?? undefined });
+    if (res.status === 304) return null;
+    return { library: (await res.json()) as Library, etag: res.headers.get("ETag") };
+  },
 
   addMagnet: (magnet: string) =>
     json<AddResult>("/api/torrents", { method: "POST", ...jsonBody({ magnet }) }),

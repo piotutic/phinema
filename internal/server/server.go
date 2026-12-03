@@ -113,8 +113,8 @@ func New(opts Options) http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 	mux.HandleFunc("GET /stream/{hash}/{index}", s.stream)
-	mux.Handle("/", http.FileServerFS(s.static))
-	return s.guard.wrap(mux)
+	mux.Handle("/", staticFiles(s.static))
+	return s.guard.wrap(compress(mux))
 }
 
 // JSON shapes. These are the API contract the web UI is written against.
@@ -211,7 +211,8 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 	for _, t := range titles {
 		out.Titles = append(out.Titles, toTitleJSON(t))
 	}
-	writeJSON(w, http.StatusOK, out)
+	// The UI polls this every few seconds and sends back the ETag.
+	s.writeTaggedJSON(w, r, out)
 }
 
 // addTorrent accepts either JSON {"magnet": "..."} or a raw .torrent file
