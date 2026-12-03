@@ -113,7 +113,7 @@ func New(opts Options) http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 	mux.HandleFunc("GET /stream/{hash}/{index}", s.stream)
-	mux.Handle("/", http.FileServerFS(s.static))
+	mux.Handle("/", staticFiles(s.static))
 	return s.guard.wrap(compress(mux))
 }
 
