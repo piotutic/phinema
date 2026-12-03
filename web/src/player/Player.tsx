@@ -486,7 +486,7 @@ export function Player({ item }: { item: Item }) {
         {compat.kind === "silent" && !conversionOn && !silentClosed && !failure && (
           <p className="player-note warn-note" role="alert">
             <Icon name="alert" />
-            <span>
+            <span title={`No sound in this browser. ${compat.reason}`}>
               <b>No sound in this browser.</b> {compat.reason}
             </span>
             <button type="button" className="link-button" onClick={() => setPanel("link")} data-panel-toggle="link">
