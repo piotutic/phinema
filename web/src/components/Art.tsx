@@ -21,18 +21,22 @@ type Props = {
  */
 export function Art({ sources, name, kicker, label = true, className = "" }: Props) {
   const [failed, setFailed] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState<string | null>(null);
   const source = sources.find((s): s is { url: string; kind: ArtSource["kind"] } => Boolean(s.url) && !failed.includes(s.url ?? ""));
   const style = { "--h": titleHue(name) } as CSSProperties;
 
   if (source) {
+    // The title's gradient holds the place until the image fades in.
     return (
-      <div className={`art ${className}`} style={style}>
+      <div className={`art art-image ${className}`} style={style}>
         <img
           key={source.url}
+          className={loaded === source.url ? "loaded" : undefined}
           src={source.url}
           alt=""
           loading="lazy"
           decoding="async"
+          onLoad={() => setLoaded(source.url)}
           onError={() => setFailed((f) => [...f, source.url])}
         />
         {label && source.kind === "frame" && <ArtLabel name={name} kicker={kicker} />}
