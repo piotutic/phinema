@@ -127,11 +127,11 @@ func TestMediaWithoutFFmpeg(t *testing.T) {
 	if _, err := s.lib.Media(ctx, id); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("media: %v", err)
 	}
-	if _, err := s.lib.Subtitle(ctx, id, "s1"); !errors.Is(err, ErrUnavailable) {
+	if _, err := s.lib.Subtitle(ctx, id, "s1", Cursor{}); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("subtitle: %v", err)
 	}
-	if _, err := s.lib.ExtractSubtitles(ctx, id); !errors.Is(err, ErrUnavailable) {
-		t.Errorf("extract: %v", err)
+	if _, err := s.lib.Subtitle(ctx, id, "e2", Cursor{}); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("embedded subtitle: %v", err)
 	}
 	if _, err := s.lib.Preview(ctx, id, 10); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("preview: %v", err)

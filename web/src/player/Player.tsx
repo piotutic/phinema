@@ -45,7 +45,7 @@ export function Player({ item }: { item: Item }) {
   const title = useLibraryTitle(item.titleId);
   const detail = useTitleDetail(item.kind === "episode" ? item.titleId : null);
   const [settings, setSubtitleSize] = usePlaybackSettings();
-  const { media, settled: mediaSettled, prepareSubtitles } = useMediaInfo(item.id);
+  const { media, settled: mediaSettled } = useMediaInfo(item.id);
   const stats = useStats(item.id);
   const [timeline] = useState(newTimeline);
   const [v, act] = useVideo(videoRef, timeline, media?.duration ?? 0);
@@ -68,7 +68,7 @@ export function Player({ item }: { item: Item }) {
   const converting = source.state.target?.kind === "session";
   const conversionOn = status?.conversion === true;
 
-  const subs = useSubtitleChoice(media, settings.subtitleLanguage);
+  const subs = useSubtitleChoice(media, settings.subtitleLanguage, videoRef, timeline);
   const nativeAudio = useAudioTracks(videoRef, media?.audio ?? [], settings.audioLanguage);
   const cast = useCast(videoRef);
 
@@ -525,9 +525,6 @@ export function Player({ item }: { item: Item }) {
         <Panel name="subtitles" title="Subtitles" onClose={closePanel} fallbackFocus={surfaceFocus}>
           <SubtitleMenu
             choice={subs}
-            extraction={media?.subtitleExtraction ?? null}
-            prepare={prepareSubtitles}
-            fileSize={item.size}
             size={settings.subtitleSize}
             setSize={setSubtitleSize}
           />

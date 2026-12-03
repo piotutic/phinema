@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -123,11 +124,12 @@ func toMediaJSON(id int64, m library.MediaInfo) mediaJSON {
 			Language: nonEmpty(a.Language), Title: a.Title, Default: a.Default, Direct: toHintJSON(media.AudioHint(a)),
 		})
 	}
-	extracted := m.Extraction != nil && m.Extraction.State == library.ExtractReady
 	for _, s := range m.Subtitles {
+		// Embedded text tracks are extracted as they are asked for, so they
+		// are ready at once (see getSubtitle).
 		sj := subtitleJSON{
 			ID: "e" + strconv.Itoa(s.Index), Source: "embedded", Index: &s.Index, Codec: s.Codec, Kind: s.Kind,
-			Supported: s.Kind == media.Text, Ready: s.Kind == media.Text && extracted,
+			Supported: s.Kind == media.Text, Ready: s.Kind == media.Text,
 			Language: nonEmpty(s.Language), Title: s.Title,
 			Default: s.Default, Forced: s.Forced, HearingImpaired: s.HearingImpaired,
 		}
@@ -177,45 +179,75 @@ func (s *Server) getMedia(w http.ResponseWriter, r *http.Request) {
 
 // getSubtitle serves a subtitle track as WebVTT. The text comes from the
 // torrent, so it is served with a fixed type, no sniffing and a sandbox.
+//
+// An embedded text track that has not been extracted whole is extracted
+// while it is asked for (see library/live.go), and served in parts. The
+// player asks every few seconds with ?at= its playback position in seconds,
+// player= a name of its own (so players far apart in one video each keep
+// their run) and, after the first answer, run= and from= copied from the
+// last answer's
+// X-Subtitles-Run and X-Subtitles-Next headers; each answer has the cues
+// extracted since the last. Such an answer says "X-Subtitles: partial", and
+// X-Subtitles-Reached says how far into the file, in seconds, extraction
+// has read, and X-Subtitles-State whether it is "queued" (waiting for other
+// extractions), "running" or "done" (it read to the end: nothing more comes
+// unless the player moves back). A whole track says "X-Subtitles: complete".
 func (s *Server) getSubtitle(w http.ResponseWriter, r *http.Request) {
 	id, ok := itemID(w, r)
 	if !ok {
 		return
 	}
-	file, err := s.lib.Subtitle(r.Context(), id, r.PathValue("track"))
+	var c library.Cursor
+	q := r.URL.Query()
+	if v := q.Get("at"); v != "" {
+		at, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(at >= 0) || math.IsInf(at, 1) {
+			writeError(w, http.StatusBadRequest, "at must be a time in seconds")
+			return
+		}
+		c.At = at
+	}
+	if v := q.Get("from"); v != "" {
+		from, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || from < 0 {
+			writeError(w, http.StatusBadRequest, "from must be a byte offset")
+			return
+		}
+		c.From = from
+	}
+	c.Run, c.Player = q.Get("run"), q.Get("player")
+	if len(c.Run) > 64 || len(c.Player) > 64 {
+		writeError(w, http.StatusBadRequest, "run and player are short names")
+		return
+	}
+	text, err := s.lib.Subtitle(r.Context(), id, r.PathValue("track"), c)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	f, err := os.Open(file)
+	h := w.Header()
+	h.Set("Content-Type", "text/vtt; charset=utf-8")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox")
+	if text.File == "" {
+		h.Set("Cache-Control", "no-store")
+		h.Set("X-Subtitles", "partial")
+		h.Set("X-Subtitles-Run", text.Run)
+		h.Set("X-Subtitles-Next", strconv.FormatInt(text.Next, 10))
+		h.Set("X-Subtitles-Reached", strconv.FormatFloat(text.Reached, 'f', 1, 64))
+		h.Set("X-Subtitles-State", text.State)
+		_, _ = w.Write(text.Cues)
+		return
+	}
+	f, err := os.Open(text.File)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	defer f.Close()
-	h := w.Header()
-	h.Set("Content-Type", "text/vtt; charset=utf-8")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "sandbox")
 	h.Set("Cache-Control", "private, max-age=86400")
+	h.Set("X-Subtitles", "complete")
 	http.ServeContent(w, r, "", time.Time{}, f)
-}
-
-func (s *Server) extractSubtitles(w http.ResponseWriter, r *http.Request) {
-	id, ok := itemID(w, r)
-	if !ok {
-		return
-	}
-	e, err := s.lib.ExtractSubtitles(r.Context(), id)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	status := http.StatusAccepted
-	if e.State == library.ExtractReady {
-		status = http.StatusOK
-	}
-	writeJSON(w, status, toExtractionJSON(e))
 }
 
 func (s *Server) getItemStats(w http.ResponseWriter, r *http.Request) {
