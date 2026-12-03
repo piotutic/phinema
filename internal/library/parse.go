@@ -80,8 +80,9 @@ var (
 //
 // A number that looks like a year (19xx, 20xx) is never an episode, and
 // neither is episode 0 or season 0. A resolution or codec number (720, 1080,
-// 264...) is one only when an episode name follows it, and no number is when
-// release details follow it instead of a name. knownShow may be nil.
+// 264...) is one only when an episode name follows it. Release details after
+// a number ("Show - 101 - 1080p") are not an episode name: such a file counts
+// on the torrent's evidence, but not on knownShow alone. knownShow may be nil.
 //
 // A running number in front of the names ("01 Name", "02 Name") is left out
 // of the titles when the files are numbered in sequence from 0 or 1, as in a
