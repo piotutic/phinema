@@ -282,11 +282,21 @@ func (s *Server) patchItem(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Title  *string `json:"title"`
 		Pinned *bool   `json:"pinned"`
+		// EpisodeOf is {"titleId": 12, "season": 1, "episode": 2}.
+		EpisodeOf *struct {
+			TitleID int64 `json:"titleId"`
+			Season  int   `json:"season"`
+			Episode int   `json:"episode"`
+		} `json:"episodeOf"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	it, err := s.lib.UpdateItem(id, library.ItemPatch{Title: req.Title, Pinned: req.Pinned})
+	patch := library.ItemPatch{Title: req.Title, Pinned: req.Pinned}
+	if e := req.EpisodeOf; e != nil {
+		patch.EpisodeOf = &library.EpisodeOf{TitleID: e.TitleID, Season: e.Season, Episode: e.Episode}
+	}
+	it, err := s.lib.UpdateItem(id, patch)
 	if err != nil {
 		s.fail(w, err)
 		return

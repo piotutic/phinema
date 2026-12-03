@@ -289,6 +289,26 @@
 .edit-name .btn {
   height: 2.75rem;
 }
+.episode-of {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.episode-of > .field {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+.episode-of .picker {
+  width: 100%;
+  justify-content: space-between;
+}
+.episode-of-numbers {
+  grid-template-columns: 7rem 7rem;
+  margin-bottom: 0;
+}
+.episode-of .btn.primary {
+  height: 2.75rem;
+}
 
 @media (max-width: 700px) {
   .modal {

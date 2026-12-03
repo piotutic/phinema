@@ -294,7 +294,12 @@ export type SettingsGroup = { id: string; label: string; settings: Setting[] };
 export type Settings = { groups: SettingsGroup[] };
 /** New values by key; null resets a key to its default. */
 export type SettingsPatch = Record<string, SettingValue | null>;
-export type ItemPatch = { title?: string; pinned?: boolean };
+export type ItemPatch = {
+  title?: string;
+  pinned?: boolean;
+  /** Makes the file an episode of a show in the library. */
+  episodeOf?: { titleId: number; season: number; episode: number };
+};
 
 type RequestOptions = { method?: string; body?: BodyInit; contentType?: string; keepalive?: boolean; signal?: AbortSignal };
 

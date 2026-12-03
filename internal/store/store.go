@@ -497,6 +497,35 @@ func (s *Store) RetitleItem(id int64, name string, nameKey func(string) string, 
 	return gone, tx.Commit()
 }
 
+// SetEpisode makes an item an episode of a show: it takes the show's name
+// and year and the given season and episode, and counts as set by the user
+// from then on. ErrNotFound means the item or the show does not exist. A
+// title left without items is deleted; its id is returned in gone.
+func (s *Store) SetEpisode(id, showID int64, season, episode int, now int64) (gone []int64, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`
+		UPDATE items SET kind = 'episode', season = ?1, episode = ?2, episode_end = NULL, user_set = 1,
+			title = (SELECT local_title FROM titles WHERE id = ?3),
+			year = (SELECT local_year FROM titles WHERE id = ?3),
+			title_id = ?3
+		WHERE id = ?4 AND EXISTS (SELECT 1 FROM titles WHERE id = ?3 AND kind = ?5)`,
+		season, episode, showID, id, Show)
+	if err != nil {
+		return nil, err
+	}
+	if err := mustAffect(res); err != nil {
+		return nil, err
+	}
+	if gone, err = pruneTitles(tx); err != nil {
+		return nil, err
+	}
+	return gone, tx.Commit()
+}
+
 // DeleteItem removes one item and reports how many items its torrent has
 // left. When it was the last item of its title, the title goes too and its id
 // is returned in gone.

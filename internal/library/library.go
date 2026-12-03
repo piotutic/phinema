@@ -418,13 +418,45 @@ func withStats(it store.Item, stats map[string]engine.Stats, next map[int64]int6
 type ItemPatch struct {
 	Title  *string
 	Pinned *bool
+	// EpisodeOf makes the item an episode of a show in the library.
+	EpisodeOf *EpisodeOf
 }
 
-// UpdateItem changes whether an item is kept, or renames it. A file's name
-// says which title it belongs to, so a renamed item moves to the title of
-// that name (and its year, for a movie), which is created and looked up when
-// there is none; the title it leaves is deleted when it was its last item.
+// EpisodeOf places a file in a show: TitleID is the show's title, Season
+// may be 0 for specials, and Episode starts at 1.
+type EpisodeOf struct {
+	TitleID         int64
+	Season, Episode int
+}
+
+// UpdateItem changes whether an item is kept, renames it, or makes it an
+// episode of a show. A file's name says which title it belongs to, so a
+// renamed item moves to the title of that name (and its year, for a movie),
+// which is created and looked up when there is none; the title it leaves is
+// deleted when it was its last item. The same goes for the title an item
+// leaves for a show.
 func (l *Library) UpdateItem(id int64, patch ItemPatch) (Item, error) {
+	if patch.Title != nil && patch.EpisodeOf != nil {
+		return Item{}, fmt.Errorf("%w: rename a file or make it an episode, not both", ErrInvalid)
+	}
+	if e := patch.EpisodeOf; e != nil {
+		if e.Season < 0 || e.Season > 999 || e.Episode < 1 || e.Episode > 9999 {
+			return Item{}, fmt.Errorf("%w: season must be 0 or more and episode 1 or more", ErrInvalid)
+		}
+		show, err := l.store.Title(e.TitleID)
+		if err != nil {
+			return Item{}, mapErr(err)
+		}
+		if show.Kind != store.Show {
+			return Item{}, fmt.Errorf("%w: %q is not a show", ErrInvalid, show.Title)
+		}
+		gone, err := l.store.SetEpisode(id, e.TitleID, e.Season, e.Episode, now())
+		if err != nil {
+			return Item{}, mapErr(err)
+		}
+		l.meta.Forget(gone...)
+		l.meta.Wake()
+	}
 	if patch.Title != nil {
 		title := strings.TrimSpace(*patch.Title)
 		if title == "" {

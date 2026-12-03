@@ -319,6 +319,40 @@ func TestReparse(t *testing.T) {
 	}
 }
 
+// TestSetEpisode makes a film's file an episode of a show.
+func TestSetEpisode(t *testing.T) {
+	s := openStore(t)
+	show := add(t, s, "a", "Pioneer One", ip(2010), "episode", ip(1), ip(1))
+	film := add(t, s, "b", "Pioneer One - 102 - Quarantine", nil, "movie", nil, nil)
+	var id int64
+	for _, it := range must(s.Items()) {
+		if it.InfoHash == "b" {
+			id = it.ID
+		}
+	}
+	gone, err := s.SetEpisode(id, show, 1, 2, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gone) != 1 || gone[0] != film {
+		t.Errorf("gone = %v, want [%d]", gone, film)
+	}
+	it := must(s.Item(id))
+	if it.TitleID != show || it.Kind != "episode" || it.Title != "Pioneer One" || *it.Year != 2010 ||
+		*it.Season != 1 || *it.Episode != 2 || it.EpisodeEnd != nil || !it.UserSet {
+		t.Errorf("item = %+v", it)
+	}
+	if ti := must(s.Title(show)); ti.AvailableCount != 2 {
+		t.Errorf("show = %+v", ti)
+	}
+	if _, err := s.SetEpisode(id, 9999, 1, 1, 5); !errors.Is(err, ErrNotFound) {
+		t.Errorf("to a missing show: %v", err)
+	}
+	if _, err := s.SetEpisode(9999, show, 1, 1, 5); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a missing item: %v", err)
+	}
+}
+
 func TestRetitleAndDeleteRemoveEmptyTitles(t *testing.T) {
 	s := openStore(t)
 	old := add(t, s, "a", "Big Buck Bunny", ip(2008), "movie", nil, nil)

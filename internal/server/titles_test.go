@@ -307,6 +307,64 @@ func TestDeleteTitle(t *testing.T) {
 	}
 }
 
+// TestItemEpisodeOf makes a file read as a film an episode of a show.
+func TestItemEpisodeOf(t *testing.T) {
+	seed := testutil.Seed(t, "pack", map[string][]byte{
+		"Pioneer.One.S01E01.mp4":         testutil.RandomBytes(1, 300_000),
+		"Pioneer One Quarantine Cut.mp4": testutil.RandomBytes(2, 300_000),
+		"Sintel.2010.mp4":                testutil.RandomBytes(3, 300_000),
+	})
+	a := newApp(t)
+	if status, _, body := a.do("POST", "/api/torrents", "application/x-bittorrent", seed.TorrentFile); status != http.StatusCreated {
+		t.Fatalf("add: %d %s", status, body)
+	}
+	lib := a.library()
+	show, sintel := titleOf(t, lib, "Pioneer One"), titleOf(t, lib, "Sintel")
+	var stray int
+	for _, it := range lib.Items {
+		if strings.HasSuffix(it["path"].(string), "Quarantine Cut.mp4") {
+			stray = id(it["id"])
+		}
+	}
+	patch := func(item int, body string) (int, map[string]any) {
+		t.Helper()
+		status, _, raw := a.do("PATCH", fmt.Sprintf("/api/items/%d", item), "application/json", []byte(body))
+		var out map[string]any
+		json.Unmarshal(raw, &out)
+		return status, out
+	}
+
+	body := fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 2}}`, id(show["id"]))
+	status, it := patch(stray, body)
+	if status != http.StatusOK || it["kind"] != "episode" || it["season"] != 1.0 || it["episode"] != 2.0 ||
+		it["titleId"] != show["id"] || it["title"] != "Pioneer One" {
+		t.Fatalf("PATCH: %d %v", status, it)
+	}
+	lib = a.library()
+	if len(lib.Titles) != 2 {
+		t.Errorf("the film's title is left: %v", lib.Titles)
+	}
+	if s := titleOf(t, lib, "Pioneer One"); s["availableEpisodeCount"] != 2.0 {
+		t.Errorf("show = %v", s)
+	}
+
+	for _, c := range []struct {
+		item   int
+		body   string
+		status int
+	}{
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 1}}`, id(sintel["id"])), http.StatusBadRequest},
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 0}}`, id(show["id"])), http.StatusBadRequest},
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": -1, "episode": 1}}`, id(show["id"])), http.StatusBadRequest},
+		{stray, `{"episodeOf": {"titleId": 9999, "season": 1, "episode": 1}}`, http.StatusNotFound},
+		{9999, body, http.StatusNotFound},
+	} {
+		if status, out := patch(c.item, c.body); status != c.status {
+			t.Errorf("PATCH %d %s: %d %v, want %d", c.item, c.body, status, out, c.status)
+		}
+	}
+}
+
 // TestDoubleEpisode checks that a file of two episodes says so and is listed
 // under both.
 func TestDoubleEpisode(t *testing.T) {
