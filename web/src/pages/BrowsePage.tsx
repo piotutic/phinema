@@ -83,11 +83,12 @@ function PagedGrid({ titles, byTitle }: { titles: Title[]; byTitle: Map<number, 
   const { hash, depth } = useLocation();
   const key = entryKey(hash, depth);
   const [count, setCount] = useState(() => shownCounts.get(key) ?? PAGE);
-  const [countKey, setCountKey] = useState(key);
-  // A new sort or genre starts again from the first page.
-  if (countKey !== key) {
-    setCountKey(key);
-    setCount(shownCounts.get(key) ?? PAGE);
+  const [at, setAt] = useState({ key, depth });
+  if (at.key !== key) {
+    setAt({ key, depth });
+    // A new sort or genre replaces the entry and starts from the first page;
+    // moving to another entry (Back) shows what it showed before.
+    setCount(at.depth === depth ? PAGE : (shownCounts.get(key) ?? PAGE));
   }
   const sentinel = useRef<HTMLDivElement>(null);
   const more = count < titles.length;
