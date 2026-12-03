@@ -475,7 +475,7 @@ export function Player({ item }: { item: Item }) {
       <div className={`player-lower${visible ? " raised" : ""}`}>
       <div className="player-notes" aria-live="polite">
         {resumedAt !== null && !failure && (
-          <p className="player-note">
+          <p className="player-note resume-note">
             Resumed at {formatClock(resumedAt)}
             <span aria-hidden="true"> · </span>
             <button type="button" className="link-button" onClick={startOver}>

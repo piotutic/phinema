@@ -1041,6 +1041,30 @@ html:has(.player) body {
   .player-lower.raised {
     bottom: calc(var(--controls-h) + 0.5rem);
   }
+  /* Room for one line of notes or a subtitle cue below the centre buttons,
+     not both: notes give way while a line shows (a warning comes back
+     after it), the resume note gives way to a warning, and the warning
+     keeps to one line. Only a note's buttons take taps. */
+  .player-lower:has(.subtitles) .player-notes,
+  .player-notes:has(.warn-note) .resume-note {
+    display: none;
+  }
+  .warn-note {
+    max-width: 100%;
+  }
+  .warn-note > span {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .player-notes,
+  .player-note {
+    pointer-events: none;
+  }
+  .player-note button {
+    pointer-events: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
