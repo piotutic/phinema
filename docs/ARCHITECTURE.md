@@ -141,7 +141,7 @@ the maintainer after merging branches that moved code; it is never a way to
 make a failure go away.
 
 The budgets were re-measured once, after the fix lanes merged, because those
-lanes added interface other packages use (`library` 59 to 70, `store` 51 to
+lanes added interface other packages use (`library` 59 to 63, `store` 51 to
 57, `media` 44 to 50, `metadata` 44 to 46). From then on the rule above
 applies to every raise.
 
