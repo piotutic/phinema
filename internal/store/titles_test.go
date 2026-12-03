@@ -225,6 +225,39 @@ func TestGrouping(t *testing.T) {
 	}
 }
 
+// TestDoubleEpisodeCounts checks that a file of two episodes keeps its last
+// episode and counts as both.
+func TestDoubleEpisodeCounts(t *testing.T) {
+	s := openStore(t)
+	if err := s.AddTorrent(Torrent{InfoHash: "p", AddedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	err := s.AddItems([]Item{
+		{InfoHash: "p", FileIndex: 0, Path: "a.mkv", Size: 1, Title: "Pioneer One", Kind: "episode",
+			Season: ip(1), Episode: ip(1), EpisodeEnd: ip(2), AddedAt: 1},
+		{InfoHash: "p", FileIndex: 1, Path: "b.mkv", Size: 1, Title: "Pioneer One", Kind: "episode",
+			Season: ip(1), Episode: ip(3), AddedAt: 1},
+	}, nameKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := must(s.Items())
+	byIndex := map[int]Item{}
+	for _, it := range items {
+		byIndex[it.FileIndex] = it
+	}
+	if e := byIndex[0].EpisodeEnd; e == nil || *e != 2 {
+		t.Errorf("end episode = %v, want 2", e)
+	}
+	if byIndex[1].EpisodeEnd != nil {
+		t.Errorf("single episode has an end: %v", *byIndex[1].EpisodeEnd)
+	}
+	show := must(s.Title(byIndex[0].TitleID))
+	if show.EpisodeCount != 3 || show.AvailableCount != 3 || show.ItemCount != 2 {
+		t.Errorf("show = %+v", show)
+	}
+}
+
 func TestRetitleAndDeleteRemoveEmptyTitles(t *testing.T) {
 	s := openStore(t)
 	old := add(t, s, "a", "Big Buck Bunny", ip(2008), "movie", nil, nil)

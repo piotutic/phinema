@@ -38,6 +38,31 @@ func TestParseName(t *testing.T) {
 	}
 }
 
+func TestParseDoubleEpisodes(t *testing.T) {
+	cases := []struct {
+		path                 string
+		title                string
+		season, episode, end int // end 0 = a single episode
+	}{
+		{"Pioneer.One.S01E01E02.720p.mkv", "Pioneer One", 1, 1, 2},
+		{"Pioneer One S01E01E02 Arrival (1080p x265 10bit).mkv", "Pioneer One", 1, 1, 2},
+		{"Pioneer One - S07E25-E26 - Finale.mkv", "Pioneer One", 7, 25, 26},
+		{"Pioneer.One.S01E01-02.mkv", "Pioneer One", 1, 1, 2},
+		{"Pioneer.One.S01E03-1080p.mkv", "Pioneer One", 1, 3, 0},
+		{"Pioneer.One.S01E05-E03.mkv", "Pioneer One", 1, 5, 0},
+		{"Pioneer.One.S01E05.mkv", "Pioneer One", 1, 5, 0},
+	}
+	for _, c := range cases {
+		got := ParseName(c.path, "")
+		if got.Title != c.title || got.Kind != "episode" || deref(got.Season) != c.season ||
+			deref(got.Episode) != c.episode || deref(got.EpisodeEnd) != c.end {
+			t.Errorf("ParseName(%q) = {%q %s S%dE%d-%d}, want {%q S%dE%d-%d}", c.path,
+				got.Title, got.Kind, deref(got.Season), deref(got.Episode), deref(got.EpisodeEnd),
+				c.title, c.season, c.episode, c.end)
+		}
+	}
+}
+
 func TestParseFiles(t *testing.T) {
 	type want struct {
 		title           string

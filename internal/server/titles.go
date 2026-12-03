@@ -145,11 +145,18 @@ func toTitleDetailJSON(d library.TitleDetail) titleDetailJSON {
 		if it.Season == nil || it.Episode == nil {
 			continue
 		}
-		k := key{*it.Season, *it.Episode}
-		if eps[k] == nil {
-			eps[k] = &episodeJSON{Episode: k.episode, ItemIDs: []int64{}}
+		// A file of several episodes is listed under each of them.
+		last := *it.Episode
+		if it.EpisodeEnd != nil {
+			last = max(last, *it.EpisodeEnd)
 		}
-		eps[k].ItemIDs = append(eps[k].ItemIDs, it.ID)
+		for n := *it.Episode; n <= last; n++ {
+			k := key{*it.Season, n}
+			if eps[k] == nil {
+				eps[k] = &episodeJSON{Episode: k.episode, ItemIDs: []int64{}}
+			}
+			eps[k].ItemIDs = append(eps[k].ItemIDs, it.ID)
+		}
 	}
 	keys := slices.SortedFunc(maps.Keys(eps), func(a, b key) int {
 		if a.season != b.season {

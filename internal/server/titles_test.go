@@ -306,3 +306,49 @@ func TestDeleteTitle(t *testing.T) {
 		}
 	}
 }
+
+// TestDoubleEpisode checks that a file of two episodes says so and is listed
+// under both.
+func TestDoubleEpisode(t *testing.T) {
+	seed := testutil.Seed(t, "Pioneer One", map[string][]byte{
+		"Pioneer.One.S01E01E02.mp4": testutil.RandomBytes(1, 300_000),
+		"Pioneer.One.S01E03.mp4":    testutil.RandomBytes(2, 300_000),
+	})
+	a := newApp(t)
+	if status, _, body := a.do("POST", "/api/torrents", "application/x-bittorrent", seed.TorrentFile); status != http.StatusCreated {
+		t.Fatalf("add: %d %s", status, body)
+	}
+	lib := a.library()
+	items := map[string]map[string]any{}
+	for _, it := range lib.Items {
+		items[strings.TrimPrefix(it["path"].(string), "Pioneer One/")] = it
+	}
+	double, single := items["Pioneer.One.S01E01E02.mp4"], items["Pioneer.One.S01E03.mp4"]
+	if double["kind"] != "episode" || double["episode"] != 1.0 || double["episodeEnd"] != 2.0 {
+		t.Errorf("double = %v", double)
+	}
+	if _, has := single["episodeEnd"]; has {
+		t.Errorf("single episode has an end: %v", single)
+	}
+	show := titleOf(t, lib, "Pioneer One")
+	if show["availableEpisodeCount"] != 3.0 || show["episodeCount"] != 3.0 {
+		t.Errorf("show = %v", show)
+	}
+	var detail struct {
+		Seasons []struct {
+			Episodes []struct {
+				Episode int
+				ItemIDs []int
+			}
+		}
+	}
+	a.getJSON(fmt.Sprintf("/api/titles/%d", id(show["id"])), &detail)
+	if len(detail.Seasons) != 1 || len(detail.Seasons[0].Episodes) != 3 {
+		t.Fatalf("detail = %+v", detail)
+	}
+	for _, e := range detail.Seasons[0].Episodes[:2] {
+		if len(e.ItemIDs) != 1 || e.ItemIDs[0] != id(double["id"]) {
+			t.Errorf("episode %d lists %v, want the double episode", e.Episode, e.ItemIDs)
+		}
+	}
+}

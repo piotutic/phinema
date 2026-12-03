@@ -146,6 +146,8 @@ type itemJSON struct {
 	TitleID   *int64        `json:"titleId"`
 	// NextID is the next episode of the same show in the library.
 	NextID *int64 `json:"nextId"`
+	// EpisodeEnd is the last episode of a file holding several.
+	EpisodeEnd *int `json:"episodeEnd,omitempty"`
 }
 
 type pendingJSON struct {
@@ -176,6 +178,7 @@ func toItemJSON(it library.Item) itemJSON {
 	if it.Next != 0 {
 		out.NextID = &it.Next
 	}
+	out.EpisodeEnd = it.EpisodeEnd
 	return out
 }
 

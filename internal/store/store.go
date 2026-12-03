@@ -116,6 +116,8 @@ CREATE TABLE media (
 	probed_at INTEGER NOT NULL,
 	subs_at   INTEGER NOT NULL DEFAULT 0
 );`,
+	// 4: the last episode of a file holding several, such as S01E01E02.
+	`ALTER TABLE items ADD COLUMN episode_end INTEGER;`,
 }
 
 // migrate applies the steps a database has not had yet, each in its own
@@ -177,7 +179,9 @@ type Item struct {
 	Kind      string
 	Season    *int
 	Episode   *int
-	Pinned    bool
+	// EpisodeEnd is the last episode of a file holding several; nil for one.
+	EpisodeEnd *int
+	Pinned     bool
 	// TitleID is the title the item belongs to; 0 only for items stored
 	// before titles existed, until the library assigns them one.
 	TitleID int64
@@ -314,10 +318,10 @@ func (s *Store) AddItems(items []Item, nameKey func(string) string) error {
 			return err
 		}
 		_, err = tx.Exec(`
-			INSERT INTO items (infohash, file_index, path, size, title, year, kind, season, episode, title_id, added_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			INSERT INTO items (infohash, file_index, path, size, title, year, kind, season, episode, episode_end, title_id, added_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			it.InfoHash, it.FileIndex, it.Path, it.Size, it.Title, it.Year, it.Kind,
-			it.Season, it.Episode, titleID, it.AddedAt)
+			it.Season, it.Episode, it.EpisodeEnd, titleID, it.AddedAt)
 		if err != nil {
 			return err
 		}
@@ -351,7 +355,7 @@ func (s *Store) AssignTitles(nameKey func(string) string, now int64) (int, error
 
 const itemQuery = `
 	SELECT i.id, i.infohash, i.file_index, i.path, i.size, i.title, i.year, i.kind,
-	       i.season, i.episode, i.pinned, COALESCE(i.title_id, 0), i.thumb_at, i.added_at,
+	       i.season, i.episode, i.episode_end, i.pinned, COALESCE(i.title_id, 0), i.thumb_at, i.added_at,
 	       p.position, p.duration, p.updated_at
 	FROM items i LEFT JOIN progress p ON p.item_id = i.id `
 
@@ -383,15 +387,16 @@ func (s *Store) items(where string, args ...any) ([]Item, error) {
 		var (
 			it                Item
 			year, season, ep  sql.NullInt64
+			epEnd             sql.NullInt64
 			pos, dur          sql.NullFloat64
 			progressUpdatedAt sql.NullInt64
 		)
 		if err := rows.Scan(&it.ID, &it.InfoHash, &it.FileIndex, &it.Path, &it.Size, &it.Title,
-			&year, &it.Kind, &season, &ep, &it.Pinned, &it.TitleID, &it.ThumbAt, &it.AddedAt,
+			&year, &it.Kind, &season, &ep, &epEnd, &it.Pinned, &it.TitleID, &it.ThumbAt, &it.AddedAt,
 			&pos, &dur, &progressUpdatedAt); err != nil {
 			return nil, err
 		}
-		it.Year, it.Season, it.Episode = intPtr(year), intPtr(season), intPtr(ep)
+		it.Year, it.Season, it.Episode, it.EpisodeEnd = intPtr(year), intPtr(season), intPtr(ep), intPtr(epEnd)
 		if pos.Valid {
 			it.Progress = &Progress{Position: pos.Float64, Duration: dur.Float64, UpdatedAt: progressUpdatedAt.Int64}
 		}

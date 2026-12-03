@@ -312,16 +312,16 @@ func (s *Store) countTitles(ts []Title, where string, args []any) error {
 		filter = "AND title_id = ?"
 	}
 
-	rows, err := s.db.Query(`SELECT title_id, season, episode, added_at FROM items WHERE title_id IS NOT NULL `+filter, args...)
+	rows, err := s.db.Query(`SELECT title_id, season, episode, episode_end, added_at FROM items WHERE title_id IS NOT NULL `+filter, args...)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var (
 			titleID, addedAt int64
-			season, ep       sql.NullInt64
+			season, ep, end  sql.NullInt64
 		)
-		if err := rows.Scan(&titleID, &season, &ep, &addedAt); err != nil {
+		if err := rows.Scan(&titleID, &season, &ep, &end, &addedAt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -332,7 +332,11 @@ func (s *Store) countTitles(ts []Title, where string, args []any) error {
 		t.ItemCount++
 		t.AddedAt = max(t.AddedAt, addedAt)
 		if season.Valid && ep.Valid {
-			known[episodeKey{titleID, int(season.Int64), int(ep.Int64)}] = true
+			// A file of several episodes has each of them.
+			last := max(ep.Int64, end.Int64)
+			for n := ep.Int64; n <= last; n++ {
+				known[episodeKey{titleID, int(season.Int64), int(n)}] = true
+			}
 		}
 	}
 	rows.Close()

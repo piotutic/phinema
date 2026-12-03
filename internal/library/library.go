@@ -345,7 +345,7 @@ func itemsFor(meta engine.Meta, addedAt int64, knownShow func(string) bool) []st
 		items = append(items, store.Item{
 			InfoHash: meta.InfoHash, FileIndex: f.Index, Path: f.Path, Size: f.Size,
 			Title: p.Title, Year: p.Year, Kind: p.Kind, Season: p.Season, Episode: p.Episode,
-			AddedAt: addedAt,
+			EpisodeEnd: p.EpisodeEnd, AddedAt: addedAt,
 		})
 	}
 	return items

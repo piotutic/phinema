@@ -16,6 +16,9 @@ type Parsed struct {
 	Kind    string // "movie" or "episode"
 	Season  *int
 	Episode *int
+	// EpisodeEnd is the last episode of a file holding several (S01E01E02);
+	// nil for a single episode.
+	EpisodeEnd *int
 
 	// compact is a season and episode written as one number between dashes
 	// ("Show - 101 - Pilot"), which a name alone does not settle: see
@@ -31,7 +34,9 @@ type compactTag struct {
 }
 
 var (
-	episodeRe = regexp.MustCompile(`(?i)\bs(\d{1,2})[ ._-]?e(\d{1,3})\b|\b(\d{1,2})x(\d{2,3})\b`)
+	// An episode tag, S01E02, with an optional last episode of a double
+	// episode (S01E01E02, S01E01-E02, S01E01-02), or 1x02.
+	episodeRe = regexp.MustCompile(`(?i)\bs(\d{1,2})[ ._-]?e(\d{1,3})(?:-?e(\d{1,3})|-(\d{1,3}))?\b|\b(\d{1,2})x(\d{2,3})\b`)
 	yearRe    = regexp.MustCompile(`\b(19\d{2}|20\d{2})\b`)
 	// Tokens that mark the end of the title and the start of release details.
 	junkRe = regexp.MustCompile(`(?i)\b(\d{3,4}p|4k|uhd|hdr|x26[45]|h ?26[45]|hevc|avc|av1|xvid|divx|` +
@@ -126,12 +131,15 @@ func parse(name string) Parsed {
 	// Cut at the earliest marker: episode tag, year, or release details.
 	cut := len(name)
 	if m := episodeRe.FindStringSubmatchIndex(name); m != nil {
-		season, episode := group(name, m, 1), group(name, m, 2)
+		season, episode, end := group(name, m, 1), group(name, m, 2), group(name, m, 3)+group(name, m, 4)
 		if season == "" {
-			season, episode = group(name, m, 3), group(name, m, 4)
+			season, episode = group(name, m, 5), group(name, m, 6)
 		}
 		p.Kind = "episode"
 		p.Season, p.Episode = atoi(season), atoi(episode)
+		if e := atoi(end); e != nil && *e > *p.Episode {
+			p.EpisodeEnd = e
+		}
 		cut = m[0]
 	} else {
 		p.compact = parseCompact(name)

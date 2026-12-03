@@ -19,10 +19,11 @@ export function itemsByTitle(lib: Library): Map<number, Item[]> {
 const byEpisode = (a: Item, b: Item) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0);
 const lastUpdate = (i: Item) => i.progress?.updatedAt ?? 0;
 
+/** S1:E2, or S1:E1–2 for a file of several episodes. */
 export function episodeCode(item: Item): string {
-  if (item.season != null && item.episode != null) return `S${item.season}:E${item.episode}`;
-  if (item.episode != null) return `E${item.episode}`;
-  return "";
+  if (item.episode == null) return "";
+  const range = item.episodeEnd != null && item.episodeEnd > item.episode ? `${item.episode}–${item.episodeEnd}` : String(item.episode);
+  return item.season != null ? `S${item.season}:E${range}` : `E${range}`;
 }
 
 export type PlayTarget = { item: Item; resume: boolean; label: string };

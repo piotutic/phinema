@@ -12,6 +12,8 @@ export type Item = {
   kind: "movie" | "episode";
   season: number | null;
   episode: number | null;
+  /** The last episode of a file holding several, such as S01E01E02. */
+  episodeEnd?: number;
   path: string;
   size: number;
   cached: number;
