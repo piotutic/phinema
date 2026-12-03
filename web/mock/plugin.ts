@@ -140,7 +140,7 @@ export function mockApi(): Plugin {
       if (of && typeof of === "object") {
         const show = state.titles.find((t) => t.id === of.titleId && t.kind === "show");
         if (!show) return notFound(res);
-        if (!(of.season >= 0) || !(of.episode >= 1)) return send(res, 400, { error: "season must be 0 or more and episode 1 or more" });
+        if (!(of.season >= 0 && of.season <= 999) || !(of.episode >= 1 && of.episode <= 9999)) return send(res, 400, { error: "season must be from 0 to 999 and episode from 1 to 9999" });
         const left = it.titleId;
         Object.assign(it, { kind: "episode", titleId: show.id, season: of.season, episode: of.episode, localTitle: show.localTitle });
         if (!state.items.some((i) => i.titleId === left)) state.titles = state.titles.filter((t) => t.id !== left);

@@ -302,9 +302,8 @@
   width: 100%;
   justify-content: space-between;
 }
-.episode-of-numbers {
-  grid-template-columns: 7rem 7rem;
-  margin-bottom: 0;
+.episode-of-number {
+  width: 7rem;
 }
 .episode-of .btn.primary {
   height: 2.75rem;

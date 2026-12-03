@@ -44,6 +44,13 @@ export function FixMatchDialog({ detail, onChange, onClose, returnTo }: Props) {
     try {
       await api.updateItem(itemId, { episodeOf: { titleId: show.id, season, episode } });
       void refreshLibrary();
+      if (show.id === detail.id) {
+        // Renumbered in place: this page shows it.
+        onChange(await api.title(detail.id));
+        toast(`Moved to S${season}:E${episode}`);
+        onClose();
+        return;
+      }
       toast(`Added to ${show.title}`);
       onClose();
       navigate(href.title(show.id), { replace: detail.items.length <= 1 });
@@ -254,6 +261,10 @@ function EditName({ detail, onSave }: { detail: TitleDetail; onSave: (title: str
 
 const fileName = (path: string) => path.split("/").pop() ?? path;
 
+// The highest season and episode the server accepts.
+const maxSeason = 999;
+const maxEpisode = 9999;
+
 function EpisodeOf({
   detail,
   onSave,
@@ -262,10 +273,14 @@ function EpisodeOf({
   onSave: (itemId: number, show: Title, season: number, episode: number) => Promise<void>;
 }) {
   const { library } = useLibrary();
-  const shows = (library?.titles ?? []).filter((t) => t.kind === "show" && t.id !== detail.id).sort((a, b) => a.title.localeCompare(b.title));
+  // The show itself is listed too, to fix a misnumbered episode in place.
+  const shows = (library?.titles ?? []).filter((t) => t.kind === "show").sort((a, b) => a.title.localeCompare(b.title));
   // A show whose name starts the parsed one is the likely home of the file.
   const name = detail.localTitle.toLowerCase();
-  const guess = shows.find((s) => name.startsWith(s.localTitle.toLowerCase()) || name.startsWith(s.title.toLowerCase())) ?? shows[0];
+  const guess =
+    shows.find((s) => s.id === detail.id) ??
+    shows.find((s) => name.startsWith(s.localTitle.toLowerCase()) || name.startsWith(s.title.toLowerCase())) ??
+    shows[0];
   const first = detail.items[0];
   const [itemId, setItemId] = useState(first ? String(first.id) : "");
   const [showId, setShowId] = useState<string | null>(null);
@@ -276,15 +291,31 @@ function EpisodeOf({
 
   if (!show || !first) return <p className="dialog-note">There is no show in the library to add this file to.</p>;
 
+  // Another file that already is this episode is listed next to it; say so.
+  const s = Number(season);
+  const ep = Number(episode);
+  const taken =
+    season.trim() !== "" &&
+    episode.trim() !== "" &&
+    (library?.items ?? []).some(
+      (i) => i.titleId === show.id && String(i.id) !== itemId && i.season === s && i.episode != null && i.episode <= ep && ep <= (i.episodeEnd ?? i.episode),
+    );
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const s = Number(season);
-    const ep = Number(episode);
-    if (!season.trim() || !Number.isInteger(s) || s < 0) return setError("Enter a season such as 1, or 0 for specials.");
-    if (!episode.trim() || !Number.isInteger(ep) || ep < 1) return setError("Enter an episode number such as 3.");
+    if (!season.trim() || !Number.isInteger(s) || s < 0 || s > maxSeason) return setError(`Enter a season from 0 (specials) to ${maxSeason}.`);
+    if (!episode.trim() || !Number.isInteger(ep) || ep < 1 || ep > maxEpisode) return setError(`Enter an episode from 1 to ${maxEpisode}.`);
     void onSave(Number(itemId), show, s, ep);
   };
-  const digits = (set: (v: string) => void) => (e: { target: HTMLInputElement }) => set(e.target.value.replace(/\D/g, "").slice(0, 4));
+  // A file that already is an episode starts from its numbers.
+  const pickFile = (id: string) => {
+    const it = detail.items.find((i) => String(i.id) === id);
+    setItemId(id);
+    if (it?.season != null) setSeason(String(it.season));
+    if (it?.episode != null) setEpisode(String(it.episode));
+  };
+  const digits = (set: (v: string) => void, max: number) => (e: { target: HTMLInputElement }) =>
+    set(e.target.value.replace(/\D/g, "").slice(0, String(max).length));
 
   return (
     <form className="episode-of" onSubmit={submit} noValidate>
@@ -292,7 +323,7 @@ function EpisodeOf({
       {detail.items.length > 1 && (
         <div className="field">
           <span className="field-label">File</span>
-          <Picker label="File" value={itemId} onChange={setItemId} options={detail.items.map((it) => ({ value: String(it.id), label: fileName(it.path) }))} />
+          <Picker label="File" value={itemId} onChange={pickFile} options={detail.items.map((it) => ({ value: String(it.id), label: fileName(it.path) }))} />
         </div>
       )}
       <div className="field">
@@ -304,16 +335,20 @@ function EpisodeOf({
           options={shows.map((s) => ({ value: String(s.id), label: s.year ? `${s.title} (${s.year})` : s.title }))}
         />
       </div>
-      <div className="field-row episode-of-numbers">
-        <label className="field">
-          <span className="field-label">Season</span>
-          <input className="input" inputMode="numeric" value={season} onChange={digits(setSeason)} />
-        </label>
-        <label className="field">
-          <span className="field-label">Episode</span>
-          <input className="input" inputMode="numeric" value={episode} onChange={digits(setEpisode)} />
-        </label>
-      </div>
+      {/* One above the other, so Down goes show, season, episode, save. */}
+      <label className="field episode-of-number">
+        <span className="field-label">Season</span>
+        <input className="input" inputMode="numeric" value={season} onChange={digits(setSeason, maxSeason)} />
+      </label>
+      <label className="field episode-of-number">
+        <span className="field-label">Episode</span>
+        <input className="input" inputMode="numeric" value={episode} onChange={digits(setEpisode, maxEpisode)} />
+      </label>
+      {taken && (
+        <p className="dialog-note" role="status">
+          Another file already is this episode. Both will be listed under it.
+        </p>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}

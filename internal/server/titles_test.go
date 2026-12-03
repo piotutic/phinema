@@ -371,10 +371,21 @@ func TestItemEpisodeOf(t *testing.T) {
 		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": -1, "episode": 1}}`, id(show["id"])), http.StatusBadRequest},
 		{stray, `{"episodeOf": {"titleId": 9999, "season": 1, "episode": 1}}`, http.StatusNotFound},
 		{9999, body, http.StatusNotFound},
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1000, "episode": 1}}`, id(show["id"])), http.StatusBadRequest},
+		{stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 10000}}`, id(show["id"])), http.StatusBadRequest},
 	} {
 		if status, out := patch(c.item, c.body); status != c.status {
 			t.Errorf("PATCH %d %s: %d %v, want %d", c.item, c.body, status, out, c.status)
 		}
+	}
+	if _, out := patch(stray, fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1000, "episode": 1}}`, id(show["id"]))); out["error"] != "season must be from 0 to 999 and episode from 1 to 9999" {
+		t.Errorf("limit error = %v", out)
+	}
+
+	// A misnumbered episode is fixed within its own show.
+	body = fmt.Sprintf(`{"episodeOf": {"titleId": %d, "season": 1, "episode": 5}}`, id(show["id"]))
+	if status, it := patch(stray, body); status != http.StatusOK || it["episode"] != 5.0 || it["titleId"] != show["id"] {
+		t.Errorf("renumbering in place: %d %v", status, it)
 	}
 }
 

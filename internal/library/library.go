@@ -422,6 +422,12 @@ type ItemPatch struct {
 	EpisodeOf *EpisodeOf
 }
 
+// The highest season and episode a file can be placed at.
+const (
+	MaxSeason  = 999
+	MaxEpisode = 9999
+)
+
 // EpisodeOf places a file in a show: TitleID is the show's title, Season
 // may be 0 for specials, and Episode starts at 1.
 type EpisodeOf struct {
@@ -440,8 +446,8 @@ func (l *Library) UpdateItem(id int64, patch ItemPatch) (Item, error) {
 		return Item{}, fmt.Errorf("%w: rename a file or make it an episode, not both", ErrInvalid)
 	}
 	if e := patch.EpisodeOf; e != nil {
-		if e.Season < 0 || e.Season > 999 || e.Episode < 1 || e.Episode > 9999 {
-			return Item{}, fmt.Errorf("%w: season must be 0 or more and episode 1 or more", ErrInvalid)
+		if e.Season < 0 || e.Season > MaxSeason || e.Episode < 1 || e.Episode > MaxEpisode {
+			return Item{}, fmt.Errorf("%w: season must be from 0 to %d and episode from 1 to %d", ErrInvalid, MaxSeason, MaxEpisode)
 		}
 		show, err := l.store.Title(e.TitleID)
 		if err != nil {
