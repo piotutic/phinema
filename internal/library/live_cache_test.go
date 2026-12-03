@@ -8,25 +8,6 @@ import (
 	"testing"
 )
 
-func TestWholeEnough(t *testing.T) {
-	for _, c := range []struct {
-		reached, duration float64
-		want              bool
-	}{
-		{19.8, 20, true},
-		{5.833, 6.023, true}, // the last packets start before the stated end
-		{3, 6, false},
-		{9.9, 20, false},
-		{7180, 7200, true},
-		{7150, 7200, false}, // within 2 % but 50 s short
-		{100, 0, true},      // length unknown
-	} {
-		if got := wholeEnough(c.reached, c.duration); got != c.want {
-			t.Errorf("wholeEnough(%v, %v) = %v", c.reached, c.duration, got)
-		}
-	}
-}
-
 // TestStopSubtitles checks that stopping extraction, which the server does
 // before it closes its streams, stops every run, keeps nothing and refuses
 // new runs.

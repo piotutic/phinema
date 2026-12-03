@@ -86,9 +86,10 @@ func (t *Tools) Extract(ctx context.Context, url string, from float64, clock int
 		streams = append(streams, s)
 	}
 	sort.Ints(streams)
-	// -xerror: a stream that ends early (the server shutting down, a read
-	// error) must fail the run, not pass for the end of the file.
-	args := []string{"-nostdin", "-nostats", "-loglevel", "error", "-xerror",
+	// No -xerror: one malformed subtitle event would end the whole run.
+	// ffmpeg ends cleanly when its input ends early, so whether the file
+	// was read to its end is the caller's to check.
+	args := []string{"-nostdin", "-nostats", "-loglevel", "error",
 		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats}
 	at := strconv.FormatFloat(from, 'f', 3, 64)
 	if from > 0 {

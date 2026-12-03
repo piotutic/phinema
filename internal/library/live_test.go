@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -87,9 +88,11 @@ func liveStack(t *testing.T, video string, holdFrom, holdTo int64) (*stack, Item
 			return
 		}
 		defer f.Close()
-		var content io.ReadSeeker = &heldReader{Stream: f, from: holdFrom, to: holdTo, done: r.Context().Done()}
+		held := &heldReader{Stream: f, from: holdFrom, to: holdTo, done: r.Context().Done()}
+		var content io.ReadSeeker = held
 		if run := r.URL.Query().Get("subtitles"); run != "" {
-			if content, err = s.lib.PaceSubtitles(r.Context(), run, content); err != nil {
+			held.cut, held.fail = streamCut, streamFail
+			if content, err = s.lib.PaceSubtitles(r.Context(), run, content, f.Size); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
@@ -113,9 +116,24 @@ type heldReader struct {
 	pos      int64
 	from, to int64
 	done     <-chan struct{}
+	// For runs' streams only: the stream ends early at cut, or fails at
+	// fail (when not 0).
+	cut, fail int64
 }
 
+// streamCut and streamFail set cut and fail for runs' streams.
+var streamCut, streamFail int64
+
 func (h *heldReader) Read(p []byte) (int, error) {
+	if h.cut > 0 && h.pos >= h.cut {
+		return 0, io.EOF
+	}
+	if h.fail > 0 && h.pos >= h.fail {
+		return 0, errors.New("the disk failed")
+	}
+	if limit := max(h.cut, h.fail); limit > 0 && h.pos+int64(len(p)) > limit {
+		p = p[:limit-h.pos]
+	}
 	if h.pos >= h.from && h.pos < h.to {
 		<-h.done
 		return 0, io.ErrUnexpectedEOF

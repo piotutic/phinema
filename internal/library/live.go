@@ -77,19 +77,21 @@ const (
 
 // liveRun is one extraction run of an item.
 type liveRun struct {
-	id       string // never reused, so a cursor cannot mix two runs' files
-	x        *media.Extraction
-	outs     map[int]string // stream index to the file being written
-	ctx      context.Context
-	stop     context.CancelFunc
-	done     chan struct{} // closed once the run has ended and been cleaned up
-	duration float64       // the video's length in seconds; 0 when unknown
+	id   string // never reused, so a cursor cannot mix two runs' files
+	x    *media.Extraction
+	outs map[int]string // stream index to the file being written
+	ctx  context.Context
+	stop context.CancelFunc
+	done chan struct{} // closed once the run has ended and been cleaned up
 
 	// Guarded by Library.mu.
 	seen     time.Time          // the last ask
 	players  map[string]liveAsk // each player's last ask
 	sizes    map[int]int64      // each file's size at the last look (see media.ReadCues)
 	complete bool               // its files have become the item's subtitle files
+	// readEnd and readErr are what its input saw (see pacedRun): a read
+	// that reached the end of the file, and a read that failed.
+	readEnd, readErr bool
 }
 
 // liveAsk is a player's last ask of a run.
@@ -134,27 +136,16 @@ func (r *liveRun) sharedWith(player string, now time.Time) bool {
 	return false
 }
 
-// failed reports a run that ended with an error of its own, or that ended
-// without error well before the end of the video, which is a stream cut
-// short that ffmpeg did not notice.
+// failed reports a run whose ffmpeg ended with an error without being
+// stopped. A run whose ffmpeg ended cleanly has not failed, even if its
+// input ended early; it is only not kept (see watchLive).
 func (r *liveRun) failed() bool {
 	select {
 	case <-r.x.Done():
-		if r.ctx.Err() != nil {
-			return false
-		}
-		return r.x.Err() != nil || !wholeEnough(r.x.Reached(), r.duration)
+		return r.ctx.Err() == nil && r.x.Err() != nil
 	default:
 		return false
 	}
-}
-
-// wholeEnough says whether a run that read to reached seconds has read a
-// video of the given length to its end: within 2 % and within 30 s, give
-// or take 2 s. Reached is where the last packet read starts, which can be a
-// little before the stated length (a last frame, audio that runs longer).
-func wholeEnough(reached, duration float64) bool {
-	return duration <= 0 || reached+2 >= max(duration*0.98, duration-30)
 }
 
 // StopSubtitles stops every extraction run and refuses new ones. The server
@@ -246,14 +237,16 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 
 // PaceSubtitles wraps the stream a run reads (the run named by the
 // stream URL's subtitles= parameter) so that its reads wait while the run
-// is too far ahead of its players. ctx is the reading request's.
-func (l *Library) PaceSubtitles(ctx context.Context, run string, r io.ReadSeeker) (io.ReadSeeker, error) {
+// is too far ahead of its players, and so that the run learns whether its
+// input reached the end of the file. ctx is the reading request's, size the
+// file's.
+func (l *Library) PaceSubtitles(ctx context.Context, run string, r io.ReadSeeker, size int64) (io.ReadSeeker, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, runs := range l.live {
 		for _, lr := range runs {
 			if lr.id == run {
-				return &pacedRun{ReadSeeker: r, l: l, r: lr, ctx: ctx}, nil
+				return &pacedRun{ReadSeeker: r, l: l, r: lr, ctx: ctx, size: size}, nil
 			}
 		}
 	}
@@ -263,12 +256,25 @@ func (l *Library) PaceSubtitles(ctx context.Context, run string, r io.ReadSeeker
 // livePace is how often a held read looks again.
 const livePace = 250 * time.Millisecond
 
-// pacedRun is a run's input: reads wait while the run is ahead.
+// pacedRun is a run's input: reads wait while the run is ahead. It also
+// notes on the run a read that reaches the end of the file, and a read that
+// fails while the request is still wanted (ffmpeg drops requests when it
+// seeks; reads then fail for that reason alone).
 type pacedRun struct {
 	io.ReadSeeker
-	l   *Library
-	r   *liveRun
-	ctx context.Context
+	l    *Library
+	r    *liveRun
+	ctx  context.Context
+	size int64
+	pos  int64
+}
+
+func (p *pacedRun) Seek(off int64, whence int) (int64, error) {
+	pos, err := p.ReadSeeker.Seek(off, whence)
+	if err == nil {
+		p.pos = pos
+	}
+	return pos, err
 }
 
 func (p *pacedRun) Read(b []byte) (int, error) {
@@ -290,7 +296,17 @@ func (p *pacedRun) Read(b []byte) (int, error) {
 		case <-t.C:
 		}
 	}
-	return p.ReadSeeker.Read(b)
+	n, err := p.ReadSeeker.Read(b)
+	p.pos += int64(n)
+	failed := err != nil && err != io.EOF && p.ctx.Err() == nil && p.r.ctx.Err() == nil
+	end := p.pos >= p.size && (err == nil || err == io.EOF)
+	if failed || end {
+		p.l.mu.Lock()
+		p.r.readErr = p.r.readErr || failed
+		p.r.readEnd = p.r.readEnd || end
+		p.l.mu.Unlock()
+	}
+	return n, err
 }
 
 // liveRunFor returns the run that answers an ask from position at, starting
@@ -376,7 +392,7 @@ func (l *Library) startLive(it store.Item, info media.Info, url string, from flo
 		return nil, err
 	}
 	r := &liveRun{
-		id: id, x: x, outs: outs, ctx: ctx, stop: cancel, done: make(chan struct{}), duration: info.Duration,
+		id: id, x: x, outs: outs, ctx: ctx, stop: cancel, done: make(chan struct{}),
 		seen: time.Now(), players: map[string]liveAsk{}, sizes: map[int]int64{},
 	}
 	l.live[it.ID] = append(l.live[it.ID], r)
@@ -398,16 +414,23 @@ func (l *Library) watchLive(item int64, r *liveRun) {
 		select {
 		case <-exited:
 			exited = nil
-			// Only a run from the start that read to the end, and was not
-			// stopped, has everything: anything else must not be kept, or
-			// it would be served as whole for good.
+			// Only a run from the start whose ffmpeg ended cleanly, that
+			// was not stopped, and whose input reached the end of the file
+			// without a failed read has everything: anything else must not
+			// be kept, or it would be served as whole for good. ffmpeg
+			// takes a stream that ends early for the end of the file, so
+			// its own verdict is not enough.
+			l.mu.Lock()
+			readEnd, readErr, off := r.readEnd, r.readErr, l.liveOff
+			l.mu.Unlock()
 			switch err := r.x.Err(); {
-			case r.ctx.Err() != nil || l.ctx.Err() != nil:
+			case r.ctx.Err() != nil || l.ctx.Err() != nil || off:
 			case err != nil:
 				l.log.Warn("subtitle extraction failed", "item", item, "error", err)
-			case !wholeEnough(r.x.Reached(), r.duration):
-				l.log.Warn("subtitle extraction ended early", "item", item, "reached", r.x.Reached(), "duration", r.duration)
-			case r.x.From == 0:
+			case r.x.From != 0:
+			case !readEnd || readErr:
+				l.log.Warn("subtitle extraction did not read the whole file", "item", item, "readEnd", readEnd, "readErr", readErr)
+			default:
 				l.keepLive(item, r)
 				r.stop()
 			}

@@ -61,6 +61,78 @@ func wholeTrack(t *testing.T, s *stack, id int64, track string) string {
 	return string(data)
 }
 
+// TestLiveSubtitlesLongerThanVideo checks that a run is kept, and never
+// reported failed, when the sound goes on after the picture and the
+// subtitles end: the run's progress stops short of the file's length.
+func TestLiveSubtitlesLongerThanVideo(t *testing.T) {
+	video := makeVideo(t, "Pioneer.One.2010.mkv", cues("Line", 0, 50),
+		"-f", "lavfi", "-i", "testsrc2=duration=60:size=160x90:rate=5", "-f", "lavfi", "-i", "sine=duration=75",
+		"-i", "IN.SRT", "-map", "0", "-map", "1", "-map", "2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-c:s", "srt")
+	s, it := liveStack(t, video, 0, 0)
+	if got := wholeTrack(t, s, it.ID, "e2"); !strings.Contains(got, "00:50.100 --> 00:50.900\nLine 50") {
+		t.Fatalf("whole track: %q", got)
+	}
+	if m, err := s.lib.Media(context.Background(), it.ID); err != nil || m.Extraction.State != ExtractReady {
+		t.Errorf("extraction: %+v, %v", m.Extraction, err)
+	}
+}
+
+// notKept asks for a track from the start until its run has ended, and
+// checks that nothing was kept as the whole track.
+func notKept(t *testing.T, s *stack, id int64) {
+	t.Helper()
+	a := &asker{lib: s.lib, id: id, track: "e1"}
+	eventually(t, "the run to end", func() bool {
+		got, err := s.lib.Subtitle(context.Background(), id, "e1", Cursor{Run: a.run, From: a.next})
+		if err != nil {
+			return true // failed: not kept either
+		}
+		if got.File != "" {
+			t.Fatal("a run that did not read the whole file was kept")
+		}
+		a.run, a.next = got.Run, got.Next
+		return got.State == LiveDone
+	})
+	if _, err := os.Stat(s.lib.subtitleFile(id, "e1")); !os.IsNotExist(err) {
+		t.Errorf("subtitle file: %v", err)
+	}
+	if m, _ := s.lib.Media(context.Background(), id); m.Extraction.State == ExtractReady {
+		t.Error("reported extracted")
+	}
+}
+
+// TestLiveSubtitlesCutShortNotKept checks that a run whose stream ended
+// early, as when the server goes away, is not kept, though ffmpeg ends
+// without error.
+func TestLiveSubtitlesCutShortNotKept(t *testing.T) {
+	ffmpeg, _ := exec.LookPath("ffmpeg")
+	video := liveVideo(t, ffmpeg, 20, 5)
+	st, err := os.Stat(video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamCut = st.Size() / 2
+	t.Cleanup(func() { streamCut = 0 })
+	s, it := liveStack(t, video, 0, 0)
+	notKept(t, s, it.ID)
+}
+
+// TestLiveSubtitlesReadErrorNotKept checks that a run whose stream failed
+// part-way is not kept.
+func TestLiveSubtitlesReadErrorNotKept(t *testing.T) {
+	ffmpeg, _ := exec.LookPath("ffmpeg")
+	video := liveVideo(t, ffmpeg, 20, 5)
+	st, err := os.Stat(video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamFail = st.Size() / 2
+	t.Cleanup(func() { streamFail = 0 })
+	s, it := liveStack(t, video, 0, 0)
+	notKept(t, s, it.ID)
+}
+
 // TestLiveSubtitlesForcedOnlyKept checks that a long video whose only text
 // track has cues near the start only is extracted once, kept, and served
 // whole from then on without another run.
