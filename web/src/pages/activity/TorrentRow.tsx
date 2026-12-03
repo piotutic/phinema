@@ -4,7 +4,7 @@ import { Icon } from "../../components/Icons";
 import { episodeCode } from "../../derive";
 import { formatRate, formatSize, peersText, percent, plural } from "../../format";
 import { href } from "../../router";
-import type { Torrent } from "./torrents";
+import { isActive, type Torrent } from "./torrents";
 
 /** A span, so it can sit inside a button. */
 export function Meter({ value, label, over }: { value: number; label: string; over?: boolean }) {
@@ -72,7 +72,7 @@ export function TorrentRow({ torrent, open, onToggle }: { torrent: Torrent; open
         </span>
         {!quiet && (
           <span className="activity-stats">
-            <span className={torrent.section === "active" ? undefined : "muted"}>{state}</span>
+            <span className={isActive(transfer) ? undefined : "muted"}>{state}</span>
             {transfer && transfer.downloadRate > 0 && (
               <span aria-label={`Download ${formatRate(transfer.downloadRate)}`}>↓ {formatRate(transfer.downloadRate)}</span>
             )}

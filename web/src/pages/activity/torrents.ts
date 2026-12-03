@@ -25,8 +25,36 @@ export type Torrent = {
 
 export type Sections = Record<Section, Torrent[]>;
 
+/** How long a torrent stays Active after it was last seen doing something. */
+export const ACTIVE_HOLD_MS = 15_000;
+
+/**
+ * The loaded torrents to list as Active. A state comes from a one-second rate
+ * sample, so a torrent that shares now and then would flap between sections
+ * every poll; one seen active stays so until it has been quiet for
+ * ACTIVE_HOLD_MS. `seen` (info hash to when it was last active) is updated.
+ */
+export function holdActive(transfers: Iterable<Transfer>, seen: Map<string, number>, now: number): Set<string> {
+  const loaded = new Set<string>();
+  for (const t of transfers) {
+    loaded.add(t.infoHash);
+    if (isActive(t)) seen.set(t.infoHash, now);
+  }
+  const out = new Set<string>();
+  for (const [hash, at] of seen) {
+    if (now - at >= ACTIVE_HOLD_MS) seen.delete(hash);
+    else if (loaded.has(hash)) out.add(hash);
+  }
+  return out;
+}
+
 /** Groups library files by torrent and sorts them into sections. */
-export function torrentSections(items: Item[], titles: Map<number, Title>, transfers: Map<string, Transfer>): Sections {
+export function torrentSections(
+  items: Item[],
+  titles: Map<number, Title>,
+  transfers: Map<string, Transfer>,
+  active: ReadonlySet<string>,
+): Sections {
   const byHash = new Map<string, Item[]>();
   for (const it of items) {
     const files = byHash.get(it.infoHash);
@@ -35,7 +63,7 @@ export function torrentSections(items: Item[], titles: Map<number, Title>, trans
   }
   const out: Sections = { active: [], partial: [], done: [], empty: [] };
   for (const [infoHash, files] of byHash) {
-    const t = toTorrent(infoHash, files, titles, transfers.get(infoHash));
+    const t = toTorrent(infoHash, files, titles, transfers.get(infoHash), active.has(infoHash));
     out[t.section].push(t);
   }
   // By name: rates change every poll, and rows that swap places lose the eye (and the remote).
@@ -45,7 +73,13 @@ export function torrentSections(items: Item[], titles: Map<number, Title>, trans
   return out;
 }
 
-function toTorrent(infoHash: string, files: Item[], titles: Map<number, Title>, transfer: Transfer | undefined): Torrent {
+function toTorrent(
+  infoHash: string,
+  files: Item[],
+  titles: Map<number, Title>,
+  transfer: Transfer | undefined,
+  active: boolean,
+): Torrent {
   const items = [...files].sort(
     (a, b) =>
       (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.path.localeCompare(b.path),
@@ -68,7 +102,7 @@ function toTorrent(infoHash: string, files: Item[], titles: Map<number, Title>, 
     transfer,
     section: "empty",
   };
-  t.section = isActive(transfer) ? "active" : size > 0 && cached >= size ? "done" : cached > 0 ? "partial" : "empty";
+  t.section = active ? "active" : size > 0 && cached >= size ? "done" : cached > 0 ? "partial" : "empty";
   return t;
 }
 

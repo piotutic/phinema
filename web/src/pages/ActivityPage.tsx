@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { api, errorText, type Pending, type Transfer } from "../api";
 import { Icon } from "../components/Icons";
 import { ErrorState } from "../components/States";
 import { formatSize, peersText, percent, plural, timeAgo } from "../format";
 import { dropTorrent, refreshLibrary, useLibrary } from "../library";
+import { focusElement } from "../nav/focus";
 import { useStatus } from "../status";
 import { toast } from "../toast";
 import { openAdd } from "../ui";
 import { Meter, TorrentRow } from "./activity/TorrentRow";
-import { torrentSections, type Section } from "./activity/torrents";
+import { holdActive, torrentSections, type Section } from "./activity/torrents";
 
 const sectionList: [Exclude<Section, "empty">, string][] = [
   ["active", "Active"],
@@ -21,8 +22,12 @@ export function ActivityPage() {
   const { library, error } = useLibrary();
   const status = useStatus();
   const titles = useMemo(() => new Map((library?.titles ?? []).map((t) => [t.id, t])), [library]);
-  const transfers = useTransfers();
-  const sections = useMemo(() => torrentSections(library?.items ?? [], titles, transfers), [library, titles, transfers]);
+  const activity = useActivity();
+  const sections = useMemo(
+    () => torrentSections(library?.items ?? [], titles, activity.transfers, activity.active),
+    [library, titles, activity],
+  );
+  const follow = useFollowFocus();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = useCallback((infoHash: string) => {
     setOpen((prev) => {
@@ -39,7 +44,7 @@ export function ActivityPage() {
   const empty = sections.empty.length;
 
   return (
-    <div className="page page-narrow">
+    <div className="page page-narrow" {...follow}>
       <header className="page-head">
         <h1>Activity</h1>
         <button type="button" className="btn small" onClick={openAdd}>
@@ -137,9 +142,17 @@ function PendingRow({ pending }: { pending: Pending }) {
 
 const ACTIVITY_MS = 2000;
 
-/** GET /api/activity every two seconds while the page is open and visible, by info hash. */
-function useTransfers(): Map<string, Transfer> {
-  const [byHash, setByHash] = useState(() => new Map<string, Transfer>());
+type Activity = { transfers: Map<string, Transfer>; active: ReadonlySet<string> };
+
+// When each torrent was last seen active, across visits to the page.
+const lastActive = new Map<string, number>();
+
+/**
+ * GET /api/activity every two seconds while the page is open and visible:
+ * loaded torrents by info hash, and which of them count as active.
+ */
+function useActivity(): Activity {
+  const [activity, setActivity] = useState<Activity>(() => ({ transfers: new Map(), active: new Set() }));
   useEffect(() => {
     let timer = 0;
     let stopped = false;
@@ -147,7 +160,8 @@ function useTransfers(): Map<string, Transfer> {
       if (!document.hidden) {
         try {
           const { torrents } = await api.activity();
-          if (!stopped) setByHash(new Map(torrents.map((t) => [t.infoHash, t])));
+          const active = holdActive(torrents, lastActive, Date.now());
+          if (!stopped) setActivity({ transfers: new Map(torrents.map((t) => [t.infoHash, t])), active });
         } catch {
           // The library poll already says when the server cannot be reached.
         }
@@ -160,5 +174,32 @@ function useTransfers(): Map<string, Transfer> {
       window.clearTimeout(timer);
     };
   }, []);
-  return byHash;
+  return activity;
+}
+
+/**
+ * Keeps focus on a row when it moves to another section: React then mounts
+ * it anew, and the old element takes focus with it to <body>.
+ */
+function useFollowFocus() {
+  const ref = useRef<HTMLDivElement>(null);
+  const focused = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = focused.current;
+    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
+    const el = ref.current?.querySelector<HTMLElement>(`[data-nav-id="${CSS.escape(id)}"]`);
+    if (el) focusElement(el);
+  });
+  const onFocus = (e: FocusEvent) => {
+    focused.current = e.target instanceof HTMLElement ? (e.target.closest<HTMLElement>("[data-nav-id]")?.dataset.navId ?? null) : null;
+  };
+  const onBlur = (e: FocusEvent) => {
+    // Focus moved elsewhere on purpose; a removed element has no successor.
+    if (e.relatedTarget && !ref.current?.contains(e.relatedTarget as Node)) focused.current = null;
+  };
+  // A click on the page's background leaves focus on <body> on purpose.
+  const onPointerDown = () => {
+    focused.current = null;
+  };
+  return { ref, onFocus, onBlur, onPointerDown };
 }
