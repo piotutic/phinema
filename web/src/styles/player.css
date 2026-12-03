@@ -450,7 +450,7 @@ html:has(.player) body {
 .player:not(.idle) .player-loading {
   top: calc(50% + 8rem);
 }
-.player-empty .player-loading {
+.player.player-empty .player-loading {
   top: 50%;
 }
 .player-loading .spinner {
@@ -612,6 +612,17 @@ html:has(.player) body {
   width: 2.6rem;
   height: 2.6rem;
   color: var(--accent);
+}
+.player-failure .actions {
+  justify-content: center;
+  margin-top: 0.4rem;
+}
+/* Nothing to play: no video behind Back, so it needs its own backdrop. */
+.player-empty .player-top .round-btn {
+  background: rgba(255, 255, 255, 0.12);
+}
+.player-empty .player-top .round-btn:focus-visible {
+  background: var(--focus);
 }
 
 /* Panels: menus above the control row, the episodes list at the side. */
