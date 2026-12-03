@@ -163,8 +163,33 @@
   gap: 0.35rem;
   margin-top: 0.5rem;
 }
+.player-row > *,
+.player-tools > * {
+  flex: none;
+}
 .player-row-gap {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* The menus and extras: never wider than the room the row leaves them; on
+   a narrow screen they scroll sideways under the finger (and to the focused
+   one by keys) while Fullscreen, outside them, always shows. The padding
+   leaves room for a focused button's ring, which the scrolling would clip. */
+.player-tools {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  margin: -0.3rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.player-tools::-webkit-scrollbar {
+  display: none;
 }
 .text-btn {
   height: 3rem;
@@ -806,6 +831,24 @@
   white-space: nowrap;
 }
 
+/* Below a TV or a wide window, menus with an icon show only the icon. */
+@media (max-width: 1099px) {
+  .text-btn.has-icon {
+    width: 3rem;
+    padding: 0;
+    justify-content: center;
+  }
+  .text-btn .icon + .text-btn-label {
+    display: none;
+  }
+}
+/* Narrow, or a finger: the mute button alone, the keys still set volume. */
+@media (max-width: 899px), (pointer: coarse) {
+  .volume-slider {
+    display: none;
+  }
+}
+
 /* Phones */
 @media (max-width: 700px) {
   .player-top {
@@ -844,8 +887,12 @@
   .time-btn {
     height: 2.75rem;
   }
-  .player-row .round-btn {
+  .player-row .round-btn,
+  .text-btn.has-icon {
     width: 2.75rem;
+  }
+  .player-tools {
+    gap: 0;
   }
   .text-btn {
     padding: 0 0.6rem;
@@ -857,8 +904,7 @@
   /* The centre has these; the row keeps what it alone offers. */
   .player-row [data-nav-id="player:play-small"],
   .player-row [data-nav-id="player:previous"],
-  .player-row [data-nav-id="player:next"],
-  .text-btn .icon + .text-btn-label {
+  .player-row [data-nav-id="player:next"] {
     display: none;
   }
   .next-card {

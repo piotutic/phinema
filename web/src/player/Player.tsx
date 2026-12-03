@@ -424,27 +424,30 @@ export function Player({ item }: { item: Item }) {
               </>
             )}
             <span className="player-row-gap" />
-            {isShow && <MenuButton icon="list" label="Episodes" panel="episodes" expanded={panel === "episodes"} onClick={() => togglePanel("episodes")} />}
-            {subs.tracks.length > 0 && !failure && (
-              <MenuButton icon="captions" label="Subtitles" panel="subtitles" expanded={panel === "subtitles"} onClick={() => togglePanel("subtitles")}>
-                {selectedTrack ? languageName(selectedTrack.language) || "On" : "Off"}
-              </MenuButton>
-            )}
-            {media && media.audio.length > 1 && !failure && (
-              <MenuButton icon="audio" label="Audio" panel="audio" expanded={panel === "audio"} onClick={() => togglePanel("audio")} />
-            )}
-            {conversionOn && choices.length > 1 && !failure && (
-              <MenuButton label={`Quality, ${choices.find((o) => o.value === quality)?.label ?? "Original"}`} panel="quality" expanded={panel === "quality"} onClick={() => togglePanel("quality")}>
-                {quality === "original" ? "Original" : quality}
-              </MenuButton>
-            )}
-            {!failure && (
-              <MenuButton label={`Speed, ${speedLabel(v.rate)}`} panel="speed" expanded={panel === "speed"} onClick={() => togglePanel("speed")}>
-                {v.rate}×
-              </MenuButton>
-            )}
-            {pipAvailable && !failure && <RoundButton icon="pip" label={pip ? "Exit picture in picture" : "Picture in picture"} pressed={pip} onClick={() => videoRef.current && togglePip(videoRef.current as WebkitVideo)} navId="player:pip" />}
-            {cast.available && !failure && <RoundButton icon="cast" label="Play on another screen" onClick={cast.prompt} navId="player:cast" />}
+            {/* Scrolls sideways where the row is too narrow for all of it; Fullscreen stays outside. */}
+            <div className="player-tools">
+              {isShow && <MenuButton icon="list" label="Episodes" panel="episodes" expanded={panel === "episodes"} onClick={() => togglePanel("episodes")} />}
+              {subs.tracks.length > 0 && !failure && (
+                <MenuButton icon="captions" label="Subtitles" panel="subtitles" expanded={panel === "subtitles"} onClick={() => togglePanel("subtitles")}>
+                  {selectedTrack ? languageName(selectedTrack.language) || "On" : "Off"}
+                </MenuButton>
+              )}
+              {media && media.audio.length > 1 && !failure && (
+                <MenuButton icon="audio" label="Audio" panel="audio" expanded={panel === "audio"} onClick={() => togglePanel("audio")} />
+              )}
+              {conversionOn && choices.length > 1 && !failure && (
+                <MenuButton label={`Quality, ${choices.find((o) => o.value === quality)?.label ?? "Original"}`} panel="quality" expanded={panel === "quality"} onClick={() => togglePanel("quality")}>
+                  {quality === "original" ? "Original" : quality}
+                </MenuButton>
+              )}
+              {!failure && (
+                <MenuButton label={`Speed, ${speedLabel(v.rate)}`} panel="speed" expanded={panel === "speed"} onClick={() => togglePanel("speed")}>
+                  {v.rate}×
+                </MenuButton>
+              )}
+              {pipAvailable && !failure && <RoundButton icon="pip" label={pip ? "Exit picture in picture" : "Picture in picture"} pressed={pip} onClick={() => videoRef.current && togglePip(videoRef.current as WebkitVideo)} navId="player:pip" />}
+              {cast.available && !failure && <RoundButton icon="cast" label="Play on another screen" onClick={cast.prompt} navId="player:cast" />}
+            </div>
             {fsAvailable && <RoundButton icon={fullscreen ? "fullscreenExit" : "fullscreen"} label={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={doFullscreen} navId="player:fullscreen" />}
           </div>
         </div>
