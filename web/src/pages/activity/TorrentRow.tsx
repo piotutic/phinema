@@ -2,7 +2,7 @@ import { memo, useState, type CSSProperties } from "react";
 import type { Item, TransferState } from "../../api";
 import { Icon } from "../../components/Icons";
 import { episodeCode } from "../../derive";
-import { formatRate, formatSize, peersText, percent, plural, titleHue } from "../../format";
+import { fileName, formatRate, formatSize, peersText, percent, plural, titleHue } from "../../format";
 import { href } from "../../router";
 import { isActive, type Torrent } from "./torrents";
 
@@ -142,7 +142,7 @@ export const TorrentRow = memo(function TorrentRow({ torrent, open, onToggle }: 
 /** A file of an open torrent, linking where the title or player is. */
 function FileRow({ item, mixed }: { item: Item; mixed: boolean }) {
   const code = episodeCode(item);
-  const file = item.path.split("/").pop() ?? item.path;
+  const file = fileName(item.path);
   // Within one title the episode code (or file name) is what tells files apart.
   const label = mixed ? (code ? `${item.title} · ${code}` : item.title) : code || file;
   const done = item.cached >= item.size;
