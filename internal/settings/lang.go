@@ -34,6 +34,19 @@ var tmdbLanguage = languageRules{
 	shape:  regexp.MustCompile(`^[a-z]{2}(-[A-Z]{2})?$`),
 }
 
+// notAssigned lists the two-letter codes the language database counts as
+// countries that are not officially assigned in ISO 3166-1 today: reserved
+// (AC, EZ, UK, UN…), withdrawn (SU, YU, ZR…) and user-assigned (XK).
+// Every other code it reports as a country is one of the 249 assigned ones.
+var notAssigned = map[string]bool{
+	"AC": true, "AN": true, "BU": true, "CP": true, "CQ": true, "CS": true,
+	"CT": true, "DD": true, "DG": true, "DY": true, "EA": true, "EZ": true,
+	"FQ": true, "FX": true, "HV": true, "IC": true, "JT": true, "MI": true,
+	"NH": true, "NQ": true, "NT": true, "PC": true, "PU": true, "PZ": true,
+	"RH": true, "SU": true, "TA": true, "TP": true, "UK": true, "UN": true,
+	"VD": true, "WK": true, "XK": true, "YD": true, "YU": true, "ZR": true,
+}
+
 // parse returns the canonical form of a tag (pt-br becomes pt-BR, deu de),
 // or a message saying what is wrong with it.
 func (r languageRules) parse(s string) (string, string) {
@@ -69,7 +82,8 @@ func (r languageRules) parse(s string) (string, string) {
 		region, err := language.ParseRegion(sub)
 		// A two-letter region is an ISO 3166-1 country; three digits a
 		// UN M.49 area, where the setting takes them.
-		known := err == nil && (region.IsCountry() || numeric && r.m49 && region.IsGroup())
+		country := region.IsCountry() && !notAssigned[region.String()]
+		known := err == nil && (country || numeric && r.m49 && region.IsGroup())
 		if !known {
 			if numeric && !r.m49 {
 				return "", bad
