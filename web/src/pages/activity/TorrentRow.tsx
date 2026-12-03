@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { memo, useState, type CSSProperties } from "react";
 import type { Item, TransferState } from "../../api";
 import { Icon } from "../../components/Icons";
 import { episodeCode } from "../../derive";
@@ -49,8 +49,35 @@ function Thumb({ urls, name }: { urls: (string | null | undefined)[]; name: stri
   );
 }
 
+type RowProps = { torrent: Torrent; open: boolean; onToggle: (infoHash: string) => void };
+
+/** Everything a row shows, so a poll that changed nothing on it skips it. */
+function sameRow(a: RowProps, b: RowProps): boolean {
+  if (a.open !== b.open || a.onToggle !== b.onToggle) return false;
+  const [x, y] = [a.torrent, b.torrent];
+  if (x === y) return true;
+  const [s, t] = [x.transfer, y.transfer];
+  return (
+    x.name === y.name &&
+    x.size === y.size &&
+    x.cached === y.cached &&
+    x.peers === y.peers &&
+    x.pinned === y.pinned &&
+    x.title === y.title &&
+    x.items.length === y.items.length &&
+    x.items.every((it, i) => it === y.items[i]) &&
+    (s === t ||
+      (s !== undefined &&
+        t !== undefined &&
+        s.state === t.state &&
+        s.streaming === t.streaming &&
+        s.downloadRate === t.downloadRate &&
+        s.uploadRate === t.uploadRate))
+  );
+}
+
 /** One torrent; its files are listed (and rendered) only while it is open. */
-export function TorrentRow({ torrent, open, onToggle }: { torrent: Torrent; open: boolean; onToggle: (infoHash: string) => void }) {
+export const TorrentRow = memo(function TorrentRow({ torrent, open, onToggle }: RowProps) {
   const { infoHash, name, items, title, size, cached, transfer, peers } = torrent;
   const first = items[0];
   const done = size > 0 && cached >= size;
@@ -110,7 +137,7 @@ export function TorrentRow({ torrent, open, onToggle }: { torrent: Torrent; open
       )}
     </li>
   );
-}
+}, sameRow);
 
 /** A file of an open torrent, linking where the title or player is. */
 function FileRow({ item, mixed }: { item: Item; mixed: boolean }) {
