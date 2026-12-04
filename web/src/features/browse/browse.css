@@ -1,0 +1,6 @@
+/* Browse: a paged grid of movies or shows. */
+
+/* Below a paged grid: coming into range adds the next page. */
+.grid-sentinel {
+  height: 1px;
+}

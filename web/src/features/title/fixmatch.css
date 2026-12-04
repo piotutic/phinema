@@ -1,0 +1,111 @@
+/* Fix match: the dialog that corrects a title's match, its name, or makes
+   its file an episode of a show. */
+
+.modal-body > .segmented {
+  margin-bottom: 1rem;
+}
+.match-search {
+  display: flex;
+  gap: 0.6rem;
+}
+.input-year {
+  width: 6rem;
+  flex: none;
+}
+.match-search .btn {
+  height: 2.75rem;
+}
+.candidates {
+  margin-top: 1rem;
+}
+.candidates ul {
+  display: grid;
+  gap: 0.35rem;
+}
+.candidate {
+  display: flex;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.55rem;
+  border-radius: 0.8rem;
+  text-align: left;
+  transition:
+    background 0.15s,
+    transform 0.18s var(--ease);
+}
+.candidate:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.candidate:focus-visible {
+  background: var(--surface-2);
+  transform: scale(1.015);
+}
+.candidate-poster {
+  position: relative;
+  flex: none;
+  width: 4.2rem;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.45rem;
+  overflow: hidden;
+}
+.candidate-poster .art-name {
+  font-size: 0.7rem;
+}
+.candidate-poster .art-kicker {
+  display: none;
+}
+.candidate-poster .art-label {
+  padding: 0.4rem;
+}
+.candidate-text {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.candidate-text b {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.candidate-overview {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.edit-name .btn {
+  height: 2.75rem;
+}
+.episode-of {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.episode-of > .field {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+.episode-of .picker {
+  width: 100%;
+  justify-content: space-between;
+}
+.episode-of-number {
+  width: 7rem;
+}
+.episode-of .btn.primary {
+  height: 2.75rem;
+}
+
+@media (max-width: 700px) {
+  .match-search {
+    flex-wrap: wrap;
+  }
+  .match-search .input:first-of-type {
+    flex: 1 1 100%;
+  }
+}

@@ -1,0 +1,2 @@
+/* The search feature's styles; app/main.tsx loads them in cascade order. */
+@import "./search.css";

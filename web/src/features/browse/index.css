@@ -1,0 +1,2 @@
+/* The browse feature's styles; app/main.tsx loads them in cascade order. */
+@import "./browse.css";
