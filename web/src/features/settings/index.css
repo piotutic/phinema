@@ -1,0 +1,2 @@
+/* The settings feature's styles; app/main.tsx loads them in cascade order. */
+@import "./settings.css";

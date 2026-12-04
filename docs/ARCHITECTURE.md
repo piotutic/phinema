@@ -49,7 +49,8 @@ how a failed thumbnail is logged.
 
 **metadata** owns matching titles to TMDB and their images: the TMDB client
 (rate limit, retries, what may be fetched), scoring, the background worker,
-the image files. Interface: `Service` and `Normalize`.
+the image files. Interface: `Service`, `Normalize`, `Genres` and the image
+roles (`Poster`, `Backdrop`, `Still`, `Profile`).
 
 **convert** owns HLS conversion sessions: folders, pacing against the
 player, reaping, the concurrency limit. Interface: `Manager`. It reads items
@@ -110,6 +111,7 @@ web/src/
   features/<name>/  home, browse, search, title, activity, settings, player, add
     index.ts        the feature's only public surface
     <name>.css      its styles, beside the code that uses them
+    index.css       imports them; app/main.tsx loads it
   shared/
     api/            server calls and types, one file per domain, and the polls
     ui/             components used by more than one feature, with their CSS
@@ -128,6 +130,11 @@ web/src/
 - Nothing new at the top of `web/src` or in the legacy folders.
 - The URL helpers live in `shared/nav/router.ts` because every feature
   links; `app/App.tsx` only maps routes to screens.
+- All CSS loads from `app/main.tsx`, a feature's through its `index.css`.
+  The order of those imports is the cascade order, which rules of equal
+  specificity rely on: keep it as it is, and put a new file after the rules it
+  refines. The list is not "shared first": title and settings load before
+  the shared dialogs, and moving them needs its own cascade proof.
 
 `pnpm check` enforces these for `app/`, `features/` and `shared/`, fails on a
 relative import that names no file, and holds the legacy layout to
@@ -171,19 +178,20 @@ applies to every raise.
 `settings.Get` where it is used; for a live one call `settings.Watch` in that
 module's constructor (`library.New`, cache limit) or in `cmd/phinema/main.go`
 (the engine's rates). The API and Settings page need no code. Add it to
-`web/mock/settings.ts`, and to `read` in `player/prefs.ts` if the player
-uses it.
+`web/mock/settings.ts`, and to `read` in `features/player/prefs.ts` if the
+player uses it.
 
 **Add an endpoint.** Put the work in the owning module, with a test.
 Register the route in `server.New`; the handler goes in the server file for
 its resource, its JSON type beside it: parse, call the owning module, map
-errors with `s.fail`, write JSON. Add the call to `web/src/api.ts` (later
-`shared/api/<domain>.ts`) and a fake to `web/mock/plugin.ts`.
+errors with `s.fail`, write JSON. Add the call to the `api` object of
+`web/src/shared/api/<domain>.ts` and a fake to `web/mock/plugin.ts`.
 
 **Add a page.** Add the route to `Route`, `parseHash` and `href` in
-`router.ts`; create `features/<name>/index.ts` exporting the page; render it
-in `Screen` and `titleFor` in `App.tsx`, and link it from `Rail.tsx`. Before
-W1-W3 land, each legacy import of the new feature needs a baseline line.
+`shared/nav/router.ts`; create `features/<name>/index.ts` exporting the
+page; render it in `Screen` and `titleFor` in `app/App.tsx`, and link it
+from `app/Rail.tsx`. Its styles go in `features/<name>/<name>.css`, imported
+by its `index.css`, which `app/main.tsx` imports after the CSS it refines.
 
 ## Backlog: where things are today and what moves
 
@@ -194,49 +202,12 @@ the table, budgets and baseline in the same commit.
 
 Nothing left: B1-B9 have landed. `convert/convert.go` (425 lines) and
 `metadata/tmdb.go` (445) are each one concept, the conversion manager and
-the TMDB client, and stay whole.
+the TMDB client, and stay whole; `store/titles.go` (408) sits at the line.
 
 ### Web
 
-Today: 11 files at the top of `web/src`, plus `pages/`, `components/`,
-`nav/`, `player/` (22 files, no entry point) and `styles/` (all CSS).
-`api.ts` has 40 exports. Concepts with copies: qualities (`player/direct.ts`,
-`media`, the settings schema), subtitle sizes (`player/prefs.ts`, the
-schema), codec names (`player/labels.ts`, `media.codecName`), and the schema
+The layout above is in place and the web baseline is empty. Concepts with
+copies: qualities (`features/player/direct.ts`, `media`, the settings
+schema), subtitle sizes (`features/player/prefs.ts`, the schema), codec
+names (`features/player/labels.ts`, `media.codecName`), and the schema
 itself in `web/mock/settings.ts`. Serve them from the API instead.
-
-Moves, in order. `shared/` may not import legacy code, so each step only
-moves code whose imports have moved already; in this order no step needs a
-new baseline line. Each runs `pnpm check --prune`.
-
-- **W1. shared/nav.** `nav/*` and `router.ts`.
-- **W2. shared/api, shared/lib.** `api.ts` splits into `shared/api/client.ts`
-  (`request`, `ApiError`, `errorText`), `library.ts` (items, titles,
-  torrents, matching, progress), `playback.ts` (media info, subtitles,
-  sessions, stats, `previewUrl`), `activity.ts`, `settings.ts`, `status.ts`
-  (with the `status.ts` poll). `library.ts` becomes `shared/api/useLibrary.ts`;
-  `format.ts` becomes `shared/lib/format.ts`, with `fraction`, `isWatched`,
-  `isInProgress` in `shared/lib/progress.ts`; `derive.ts` becomes
-  `shared/lib/titles.ts`. Update the `src/api` imports in `web/mock/*`.
-- **W3. shared/ui.** `components/Icons`, `Art` (with `titleHue`), `Cards`,
-  `Controls`, `CopyLink`, `Dialog`, `ErrorState` and `GridSkeleton` from
-  `States.tsx`; `toast.ts` and `Toasts` from `App.tsx`. CSS: `cards.css`,
-  `controls.css`, `dialogs.css` (minus Add and Fix match), the full-page
-  states of `shell.css`.
-- **W4. features/add.** `components/AddDialog.tsx`, `ui.ts`, the Add part of
-  `dialogs.css`, the drop target of `shell.css`.
-- **W5. features/home.** `HomePage.tsx`, `EmptyLibrary` and `HomeSkeleton`,
-  `continueWatching`, `home.css`.
-- **W6-W9. features/browse, search, activity, settings**, one step each:
-  `BrowsePage.tsx`; `SearchPage.tsx` with `searchTitles`; `ActivityPage.tsx`;
-  `SettingsPage.tsx` with `pages/settings/SettingRow.tsx` and `settings.css`.
-  `pages.css` splits by its sections.
-- **W10. features/title.** `TitlePage.tsx`, `pages/title/*`, `detail.css`,
-  the Fix match part of `dialogs.css`.
-- **W11. features/player.** `player/*`, `PlayerPage.tsx`, `hls-light.d.ts`,
-  `player.css`.
-- **W12. app/.** `main.tsx` (update `index.html`), `App.tsx`, `Rail.tsx`,
-  `NotFoundPage.tsx`, `base.css`, the rest of `shell.css`. `styles/index.css`
-  goes; check the cascade, since CSS then loads in import order.
-
-After W12 the baseline is empty.

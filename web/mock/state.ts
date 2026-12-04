@@ -1,5 +1,5 @@
-// In-memory library behind the mock API. Shapes come from src/api.ts, so the
-// mock cannot drift from the types the UI is written against.
+// In-memory library behind the mock API. Shapes come from src/shared/api, so
+// the mock cannot drift from the types the UI is written against.
 
 import type {
   CastMember,
@@ -11,7 +11,7 @@ import type {
   Season,
   Title,
   TitleDetail,
-} from "../src/api";
+} from "../src/shared/api/library";
 import { catalog, type CatalogEntry } from "./catalog.ts";
 import type { MediaSource } from "./media.ts";
 

@@ -1,0 +1,80 @@
+// Views of the library the screens share: what to play next, what is in
+// progress, genre and sort helpers.
+
+import type { Item, Library, Title } from "../api/library";
+import { isInProgress, isWatched } from "./progress";
+import type { SortKey } from "../nav/router";
+
+export function itemsByTitle(lib: Library): Map<number, Item[]> {
+  const map = new Map<number, Item[]>();
+  for (const it of lib.items) {
+    if (it.titleId == null) continue;
+    const list = map.get(it.titleId);
+    if (list) list.push(it);
+    else map.set(it.titleId, [it]);
+  }
+  return map;
+}
+
+const byEpisode = (a: Item, b: Item) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0);
+/** When the item's progress was last saved; 0 if never. */
+export const lastUpdate = (i: Item) => i.progress?.updatedAt ?? 0;
+
+/** S1:E2, or S1:E1–2 for a file of several episodes. */
+export function episodeCode(item: Item): string {
+  if (item.episode == null) return "";
+  const range = item.episodeEnd != null && item.episodeEnd > item.episode ? `${item.episode}–${item.episodeEnd}` : String(item.episode);
+  return item.season != null ? `S${item.season}:E${range}` : `E${range}`;
+}
+
+export type PlayTarget = { item: Item; resume: boolean; label: string };
+
+/** What Play does for a title: resume, the next episode, or the start. */
+export function playTarget(title: Pick<Title, "kind">, items: Item[]): PlayTarget | null {
+  if (items.length === 0) return null;
+  const inProgress = items.filter(isInProgress).sort((a, b) => lastUpdate(b) - lastUpdate(a))[0];
+  if (title.kind === "movie") {
+    if (inProgress) return { item: inProgress, resume: true, label: "Resume" };
+    // Prefer the version with the most already on disk.
+    const best = [...items].sort((a, b) => fraction2(b) - fraction2(a) || a.addedAt - b.addedAt)[0];
+    return best ? { item: best, resume: false, label: "Play" } : null;
+  }
+  const eps = [...items].sort(byEpisode);
+  if (inProgress) return { item: inProgress, resume: true, label: `Resume ${episodeCode(inProgress)}` };
+  const watched = eps.filter(isWatched).sort((a, b) => lastUpdate(b) - lastUpdate(a))[0];
+  // After a file of several episodes comes the one after its last.
+  const last = watched && { ...watched, episode: Math.max(watched.episode ?? 0, watched.episodeEnd ?? 0) };
+  const after = last ? eps.find((e) => byEpisode(e, last) > 0) : undefined;
+  const item = after ?? eps[0];
+  if (!item) return null;
+  const code = episodeCode(item);
+  return { item, resume: false, label: code ? `Play ${code}` : "Play" };
+}
+
+const fraction2 = (i: Item) => (i.size > 0 ? i.cached / i.size : 0);
+
+/** Genres with how many titles carry them, most common first. */
+export function genreCounts(titles: Title[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const t of titles) for (const g of t.genres) counts.set(g, (counts.get(g) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
+export function sortTitles(titles: Title[], sort: SortKey): Title[] {
+  const list = [...titles];
+  switch (sort) {
+    case "recent":
+      return list.sort((a, b) => b.addedAt - a.addedAt);
+    case "az":
+      return list.sort((a, b) => collator.compare(sortName(a.title), sortName(b.title)));
+    case "year":
+      return list.sort((a, b) => (b.year ?? -1) - (a.year ?? -1) || collator.compare(a.title, b.title));
+    case "rating":
+      return list.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || collator.compare(a.title, b.title));
+  }
+}
+
+/** "The General" sorts under G. */
+const sortName = (s: string) => s.replace(/^(the|a|an)\s+/i, "");

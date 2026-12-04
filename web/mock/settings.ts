@@ -1,7 +1,7 @@
 // The settings schema as the Go server declares it, with a locked setting, a
 // saved one waiting for a restart and a stored secret.
 
-import type { Setting, Settings, SettingValue } from "../src/api";
+import type { Setting, Settings, SettingValue } from "../src/shared/api/settings";
 
 type Def = Omit<Setting, "source" | "locked" | "value" | "set"> & { group: string; pattern?: RegExp };
 
