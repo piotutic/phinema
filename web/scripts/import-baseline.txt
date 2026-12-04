@@ -7,15 +7,12 @@
 entry App.tsx -> components/Rail.tsx
 entry App.tsx -> pages/NotFoundPage.tsx
 entry App.tsx -> pages/PlayerPage.tsx
-entry App.tsx -> pages/SettingsPage.tsx
 entry App.tsx -> pages/TitlePage.tsx
 entry pages/PlayerPage.tsx -> player/Player.tsx
 file components/Rail.tsx
 file pages/NotFoundPage.tsx
 file pages/PlayerPage.tsx
-file pages/SettingsPage.tsx
 file pages/TitlePage.tsx
-file pages/settings/SettingRow.tsx
 file pages/title/Episodes.tsx
 file pages/title/Extras.tsx
 file pages/title/FixMatch.tsx
@@ -48,7 +45,6 @@ file styles/dialogs.css
 file styles/index.css
 file styles/pages.css
 file styles/player.css
-file styles/settings.css
 file styles/shell.css
 root App.tsx
 root components/

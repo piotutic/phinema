@@ -11,7 +11,7 @@ import { HomePage } from "./features/home";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlayerPage } from "./pages/PlayerPage";
 import { SearchPage } from "./features/search";
-import { SettingsPage } from "./pages/SettingsPage";
+import { SettingsPage } from "./features/settings";
 import { TitlePage } from "./pages/TitlePage";
 import { entryKey, useLocation, type Route } from "./shared/nav/router";
 import { useStatus } from "./shared/api/status";

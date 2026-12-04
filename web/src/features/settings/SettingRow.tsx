@@ -3,8 +3,8 @@ import type { Setting, SettingValue } from "../../shared/api/settings";
 import { Picker, Segmented, Switch } from "../../shared/ui/Controls";
 import { Icon } from "../../shared/ui/Icons";
 import { focusables, focusElement } from "../../shared/nav/focus";
-import type { Save } from "../SettingsPage";
-import { suggestionsFor } from "../../features/settings";
+import type { Save } from "./SettingsPage";
+import { suggestionsFor } from "./languages";
 
 /** A value for reading, not editing. */
 export function displayValue(s: Setting, v: SettingValue | undefined): string {

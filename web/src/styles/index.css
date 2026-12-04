@@ -11,7 +11,7 @@
 @import "../features/search/index.css";
 @import "../features/activity/index.css";
 @import "./detail.css";
-@import "./settings.css";
+@import "../features/settings/index.css";
 @import "../shared/ui/dialogs.css";
 @import "../features/add/index.css";
 @import "./dialogs.css";

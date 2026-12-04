@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, errorText } from "../shared/api/client";
-import { api, type Setting, type Settings, type SettingsPatch } from "../shared/api/settings";
-import type { Status } from "../shared/api/status";
-import { Icon } from "../shared/ui/Icons";
-import { ErrorState } from "../shared/ui/States";
-import { formatSize, percent, plural } from "../shared/lib/format";
-import { refreshStatus, useStatus } from "../shared/api/status";
-import { SettingRow, displayValue } from "./settings/SettingRow";
+import { ApiError, errorText } from "../../shared/api/client";
+import { api, type Setting, type Settings, type SettingsPatch } from "../../shared/api/settings";
+import type { Status } from "../../shared/api/status";
+import { Icon } from "../../shared/ui/Icons";
+import { ErrorState } from "../../shared/ui/States";
+import { formatSize, percent, plural } from "../../shared/lib/format";
+import { refreshStatus, useStatus } from "../../shared/api/status";
+import { SettingRow, displayValue } from "./SettingRow";
 
 // Drawn from the schema GET /api/settings sends: one section per group, one
 // row per setting. Settings only the environment can set, and facts about
