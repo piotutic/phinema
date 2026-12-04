@@ -192,10 +192,9 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B9. Split long files** without changing behaviour: `library.go` (917
-  lines), `metadata/service.go` (680), `settings.go` (660), `store/store.go`
-  (659), `store/titles.go` (607), `engine.go` (604), `library/live.go` (548),
-  `server.go` (528).
+Nothing left: B1-B9 have landed. `convert/convert.go` (425 lines) and
+`metadata/tmdb.go` (445) are each one concept, the conversion manager and
+the TMDB client, and stay whole.
 
 ### Web
 
