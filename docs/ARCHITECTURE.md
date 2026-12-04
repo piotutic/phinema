@@ -49,7 +49,8 @@ how a failed thumbnail is logged.
 
 **metadata** owns matching titles to TMDB and their images: the TMDB client
 (rate limit, retries, what may be fetched), scoring, the background worker,
-the image files. Interface: `Service` and `Normalize`.
+the image files. Interface: `Service`, `Normalize`, `Genres` and the image
+roles (`Poster`, `Backdrop`, `Still`, `Profile`).
 
 **convert** owns HLS conversion sessions: folders, pacing against the
 player, reaping, the concurrency limit. Interface: `Manager`. It reads items
@@ -131,8 +132,9 @@ web/src/
   links; `app/App.tsx` only maps routes to screens.
 - All CSS loads from `app/main.tsx`, a feature's through its `index.css`.
   The order of those imports is the cascade order, which rules of equal
-  specificity rely on: keep it, and put a new file after the rules it
-  refines (a feature's after the shared ones it uses).
+  specificity rely on: keep it as it is, and put a new file after the rules it
+  refines. The list is not "shared first": title and settings load before
+  the shared dialogs, and moving them needs its own cascade proof.
 
 `pnpm check` enforces these for `app/`, `features/` and `shared/`, fails on a
 relative import that names no file, and holds the legacy layout to
@@ -200,7 +202,7 @@ the table, budgets and baseline in the same commit.
 
 Nothing left: B1-B9 have landed. `convert/convert.go` (425 lines) and
 `metadata/tmdb.go` (445) are each one concept, the conversion manager and
-the TMDB client, and stay whole.
+the TMDB client, and stay whole; `store/titles.go` (408) sits at the line.
 
 ### Web
 
