@@ -3,7 +3,7 @@
 // conversion session, another track means another session.
 
 import { useEffect, useState, type RefObject } from "react";
-import type { AudioStream } from "../shared/api/playback";
+import type { AudioStream } from "../../shared/api/playback";
 import { sameLanguage } from "./labels";
 
 /** A track the browser offers to switch. */

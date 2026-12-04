@@ -3,8 +3,8 @@
 // and live in localStorage.
 
 import { useEffect, useState } from "react";
-import type { Quality } from "../shared/api/playback";
-import { api, type Settings } from "../shared/api/settings";
+import type { Quality } from "../../shared/api/playback";
+import { api, type Settings } from "../../shared/api/settings";
 import { qualities } from "./direct";
 
 export type SubtitleSize = "small" | "medium" | "large" | "huge";

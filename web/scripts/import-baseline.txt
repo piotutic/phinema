@@ -6,42 +6,14 @@
 
 entry App.tsx -> components/Rail.tsx
 entry App.tsx -> pages/NotFoundPage.tsx
-entry App.tsx -> pages/PlayerPage.tsx
-entry pages/PlayerPage.tsx -> player/Player.tsx
 file components/Rail.tsx
 file pages/NotFoundPage.tsx
-file pages/PlayerPage.tsx
-file player/Panel.tsx
-file player/Player.tsx
-file player/SeekBar.tsx
-file player/Shortcuts.tsx
-file player/Subtitles.tsx
-file player/audioTracks.ts
-file player/controls.tsx
-file player/data.ts
-file player/direct.ts
-file player/episodes.tsx
-file player/input.ts
-file player/labels.ts
-file player/menus.tsx
-file player/platform.ts
-file player/playback.ts
-file player/prefs.ts
-file player/session.ts
-file player/source.ts
-file player/timeline.ts
-file player/useSource.ts
-file player/useVideo.ts
-file player/vtt.ts
 file styles/base.css
 file styles/index.css
 file styles/pages.css
-file styles/player.css
 file styles/shell.css
 root App.tsx
 root components/
-root hls-light.d.ts
 root main.tsx
 root pages/
-root player/
 root styles/

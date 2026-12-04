@@ -164,8 +164,8 @@ applies to every raise.
 `settings.Get` where it is used; for a live one call `settings.Watch` in that
 module's constructor (`library.New`, cache limit) or in `cmd/phinema/main.go`
 (the engine's rates). The API and Settings page need no code. Add it to
-`web/mock/settings.ts`, and to `read` in `player/prefs.ts` if the player
-uses it.
+`web/mock/settings.ts`, and to `read` in `features/player/prefs.ts` if the
+player uses it.
 
 **Add an endpoint.** Put the work in the owning module, with a test.
 Register the route in `server.New`; the handler goes in the server file for
@@ -236,11 +236,12 @@ the table, budgets and baseline in the same commit.
 
 ### Web
 
-Today: 3 files at the top of `web/src`, plus `pages/`, `components/`,
-`player/` (22 files, no entry point) and `styles/` (the CSS not yet in
-`shared/ui` or a feature). Concepts with copies: qualities (`player/direct.ts`, `media`,
-the settings schema), subtitle sizes (`player/prefs.ts`, the schema), codec
-names (`player/labels.ts`, `media.codecName`), and the schema itself in
+Today: `App.tsx` and `main.tsx` at the top of `web/src`, plus `pages/`
+(`NotFoundPage.tsx`), `components/` (`Rail.tsx`) and `styles/` (the CSS not
+yet in `shared/ui` or a feature). Concepts with copies: qualities
+(`features/player/direct.ts`, `media`, the settings schema), subtitle sizes
+(`features/player/prefs.ts`, the schema), codec names
+(`features/player/labels.ts`, `media.codecName`), and the schema itself in
 `web/mock/settings.ts`. Serve them from the API instead.
 
 Moves, in order. `shared/` may not import legacy code, so each step only
@@ -250,8 +251,6 @@ new baseline line. Each runs `pnpm check --prune`. Until W12,
 `index.css`, at the place its rules held before, so the cascade keeps its
 order.
 
-- **W11. features/player.** `player/*`, `PlayerPage.tsx`, `hls-light.d.ts`,
-  `player.css`.
 - **W12. app/.** `main.tsx` (update `index.html`), `App.tsx`, `Rail.tsx`,
   `NotFoundPage.tsx`, `base.css`, the rest of `shell.css`. `styles/index.css`
   goes; check the cascade, since CSS then loads in import order.

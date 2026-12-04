@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { formatClock } from "../shared/lib/format";
+import { formatClock } from "../../shared/lib/format";
 
 type Props = {
   time: number;

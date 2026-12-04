@@ -2,7 +2,7 @@
 // and when leaving, always in the file's own time.
 
 import { useEffect, type RefObject } from "react";
-import { api } from "../shared/api/library";
+import { api } from "../../shared/api/library";
 import { fileDuration, fileTime, type Timeline } from "./timeline";
 
 const REPORT_EVERY_MS = 5000;

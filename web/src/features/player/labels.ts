@@ -1,7 +1,7 @@
 // Words for what media info describes: languages, tracks, speeds, and why a
 // file will not play here.
 
-import type { AudioStream, ConversionSession, MediaInfo, SubtitleTrack } from "../shared/api/playback";
+import type { AudioStream, ConversionSession, MediaInfo, SubtitleTrack } from "../../shared/api/playback";
 import type { Target } from "./direct";
 
 let names: Intl.DisplayNames | null = null;

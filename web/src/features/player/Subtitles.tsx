@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { api, type MediaInfo, type SubtitleTrack } from "../shared/api/playback";
+import { api, type MediaInfo, type SubtitleTrack } from "../../shared/api/playback";
 import { sameLanguage } from "./labels";
 import type { SubtitleSize } from "./prefs";
 import { TIMELINE_EVENT, fileTime, type Timeline } from "./timeline";

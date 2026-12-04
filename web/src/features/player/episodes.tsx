@@ -2,11 +2,11 @@
 // what Previous and Next lead to.
 
 import { useState } from "react";
-import type { Item, Season, TitleDetail } from "../shared/api/library";
-import { Art } from "../shared/ui/Art";
-import { Icon } from "../shared/ui/Icons";
-import { episodeCode } from "../shared/lib/titles";
-import { fraction, isWatched } from "../shared/lib/progress";
+import type { Item, Season, TitleDetail } from "../../shared/api/library";
+import { Art } from "../../shared/ui/Art";
+import { Icon } from "../../shared/ui/Icons";
+import { episodeCode } from "../../shared/lib/titles";
+import { fraction, isWatched } from "../../shared/lib/progress";
 
 export type EpisodeRef = { item: Item; name: string };
 

@@ -3,8 +3,8 @@
 // the show's episodes. Every poll stops when the player closes.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api as libraryApi, type TitleDetail } from "../shared/api/library";
-import { api, type ItemStats, type MediaInfo } from "../shared/api/playback";
+import { api as libraryApi, type TitleDetail } from "../../shared/api/library";
+import { api, type ItemStats, type MediaInfo } from "../../shared/api/playback";
 
 const STATS_MS = 1000;
 

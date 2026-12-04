@@ -9,7 +9,7 @@ import { ActivityPage } from "./features/activity";
 import { BrowsePage } from "./features/browse";
 import { HomePage } from "./features/home";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { PlayerPage } from "./pages/PlayerPage";
+import { PlayerPage } from "./features/player";
 import { SearchPage } from "./features/search";
 import { SettingsPage } from "./features/settings";
 import { TitlePage } from "./features/title";

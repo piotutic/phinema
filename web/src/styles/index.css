@@ -14,4 +14,4 @@
 @import "../features/settings/index.css";
 @import "../shared/ui/dialogs.css";
 @import "../features/add/index.css";
-@import "./player.css";
+@import "../features/player/index.css";

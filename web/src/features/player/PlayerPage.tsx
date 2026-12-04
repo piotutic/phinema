@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, errorText } from "../shared/api/client";
-import { api, type Item } from "../shared/api/library";
-import { Icon } from "../shared/ui/Icons";
-import { focusElement } from "../shared/nav/focus";
-import { Player } from "../player/Player";
-import { goBack, href } from "../shared/nav/router";
+import { ApiError, errorText } from "../../shared/api/client";
+import { api, type Item } from "../../shared/api/library";
+import { Icon } from "../../shared/ui/Icons";
+import { focusElement } from "../../shared/nav/focus";
+import { Player } from "./Player";
+import { goBack, href } from "../../shared/nav/router";
 
 type LoadError = { text: string; gone: boolean };
 
