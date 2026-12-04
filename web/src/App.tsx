@@ -6,7 +6,7 @@ import { useLibrary } from "./shared/api/useLibrary";
 import { restoreFocus } from "./shared/nav/focus";
 import { installRemote } from "./shared/nav/keys";
 import { ActivityPage } from "./pages/ActivityPage";
-import { BrowsePage } from "./pages/BrowsePage";
+import { BrowsePage } from "./features/browse";
 import { HomePage } from "./features/home";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlayerPage } from "./pages/PlayerPage";

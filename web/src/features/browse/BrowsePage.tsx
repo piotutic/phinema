@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Item, Title } from "../shared/api/library";
-import { TitleCard } from "../shared/ui/Cards";
-import { Picker, Segmented } from "../shared/ui/Controls";
-import { ErrorState, GridSkeleton } from "../shared/ui/States";
-import { genreCounts, itemsByTitle, sortTitles } from "../shared/lib/titles";
-import { plural } from "../shared/lib/format";
-import { useLibrary } from "../shared/api/useLibrary";
-import { entryKey, href, navigate, useLocation, type BrowseKind, type SortKey } from "../shared/nav/router";
+import type { Item, Title } from "../../shared/api/library";
+import { TitleCard } from "../../shared/ui/Cards";
+import { Picker, Segmented } from "../../shared/ui/Controls";
+import { ErrorState, GridSkeleton } from "../../shared/ui/States";
+import { genreCounts, itemsByTitle, sortTitles } from "../../shared/lib/titles";
+import { plural } from "../../shared/lib/format";
+import { useLibrary } from "../../shared/api/useLibrary";
+import { entryKey, href, navigate, useLocation, type BrowseKind, type SortKey } from "../../shared/nav/router";
 
 const sortOptions: { value: SortKey; label: string }[] = [
   { value: "recent", label: "Recently added" },

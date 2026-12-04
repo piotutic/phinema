@@ -1,4 +1,5 @@
-/* Browse, search and activity pages. */
+/* The page layout browse, search, activity and settings share, and the
+   search and activity pages. */
 
 .page {
   padding: 3.2rem var(--pad) 5rem;
@@ -38,10 +39,6 @@
   color: var(--muted);
   font-size: 1.05rem;
   padding: 2rem 0;
-}
-/* Below a paged grid: coming into range adds the next page. */
-.grid-sentinel {
-  height: 1px;
 }
 
 /* Search */

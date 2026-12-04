@@ -7,6 +7,7 @@
 @import "../shared/ui/cards.css";
 @import "../features/home/index.css";
 @import "./pages.css";
+@import "../features/browse/index.css";
 @import "./detail.css";
 @import "./settings.css";
 @import "../shared/ui/dialogs.css";
