@@ -7,7 +7,7 @@ import { restoreFocus } from "./shared/nav/focus";
 import { installRemote } from "./shared/nav/keys";
 import { ActivityPage } from "./pages/ActivityPage";
 import { BrowsePage } from "./pages/BrowsePage";
-import { HomePage } from "./pages/HomePage";
+import { HomePage } from "./features/home";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlayerPage } from "./pages/PlayerPage";
 import { SearchPage } from "./pages/SearchPage";

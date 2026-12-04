@@ -17,7 +17,8 @@ export function itemsByTitle(lib: Library): Map<number, Item[]> {
 }
 
 const byEpisode = (a: Item, b: Item) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0);
-const lastUpdate = (i: Item) => i.progress?.updatedAt ?? 0;
+/** When the item's progress was last saved; 0 if never. */
+export const lastUpdate = (i: Item) => i.progress?.updatedAt ?? 0;
 
 /** S1:E2, or S1:E1–2 for a file of several episodes. */
 export function episodeCode(item: Item): string {
@@ -51,23 +52,6 @@ export function playTarget(title: Pick<Title, "kind">, items: Item[]): PlayTarge
 }
 
 const fraction2 = (i: Item) => (i.size > 0 ? i.cached / i.size : 0);
-
-export type ResumeEntry = { item: Item; title: Title | undefined };
-
-/** Items in progress, newest first, one per title. */
-export function continueWatching(lib: Library): ResumeEntry[] {
-  const titles = new Map(lib.titles.map((t) => [t.id, t]));
-  const seen = new Set<number>();
-  const out: ResumeEntry[] = [];
-  for (const item of lib.items.filter(isInProgress).sort((a, b) => lastUpdate(b) - lastUpdate(a))) {
-    if (item.titleId != null) {
-      if (seen.has(item.titleId)) continue;
-      seen.add(item.titleId);
-    }
-    out.push({ item, title: item.titleId == null ? undefined : titles.get(item.titleId) });
-  }
-  return out;
-}
 
 /** Genres with how many titles carry them, most common first. */
 export function genreCounts(titles: Title[]): [string, number][] {

@@ -1,7 +1,7 @@
-import { href } from "../shared/nav/router";
-import { openAdd } from "../features/add";
-import { Icon } from "../shared/ui/Icons";
-import { plural } from "../shared/lib/format";
+import { href } from "../../shared/nav/router";
+import { openAdd } from "../add";
+import { Icon } from "../../shared/ui/Icons";
+import { plural } from "../../shared/lib/format";
 
 /** First run: nothing added yet (or only torrents still fetching details). */
 export function EmptyLibrary({ pending }: { pending: number }) {

@@ -5,7 +5,7 @@
 @import "../shared/ui/toasts.css";
 @import "../shared/ui/states.css";
 @import "../shared/ui/cards.css";
-@import "./home.css";
+@import "../features/home/index.css";
 @import "./pages.css";
 @import "./detail.css";
 @import "./settings.css";

@@ -250,8 +250,6 @@ new baseline line. Each runs `pnpm check --prune`. Until W12,
 `index.css`, at the place its rules held before, so the cascade keeps its
 order.
 
-- **W5. features/home.** `HomePage.tsx`, `EmptyLibrary` and `HomeSkeleton`,
-  `continueWatching`, `home.css`.
 - **W6-W9. features/browse, search, activity, settings**, one step each:
   `BrowsePage.tsx`; `SearchPage.tsx` with `searchTitles`; `ActivityPage.tsx`;
   `SettingsPage.tsx` with `pages/settings/SettingRow.tsx` and `settings.css`.
