@@ -92,7 +92,7 @@ func TestLiveSubtitlesTwoPlayers(t *testing.T) {
 func TestLiveSubtitlesDeletedItem(t *testing.T) {
 	ffmpeg, _ := exec.LookPath("ffmpeg")
 	s, it := liveStack(t, liveVideo(t, ffmpeg, 20, 5), 0, 0)
-	m, err := s.lib.Media(t.Context(), it.ID)
+	m, err := s.lib.mediaOf(t.Context(), it.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

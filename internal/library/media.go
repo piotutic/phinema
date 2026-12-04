@@ -30,14 +30,101 @@ const (
 )
 
 // MediaInfo is what is known about an item's file: its streams, whether a
-// browser can play it directly, the subtitle files that come with it, and
-// the state of the extraction of its embedded subtitles.
+// browser can play the file and each stream directly, its subtitle tracks,
+// and the state of the extraction of its embedded subtitles.
 type MediaInfo struct {
-	media.Info
-	Direct   media.Direct
-	Sidecars []media.Sidecar
+	// Container, Duration and Bitrate are as in media.Info.
+	Container string
+	Duration  float64
+	Bitrate   int64
+	// Video is the main video stream; nil when there is none.
+	Video *Video
+	Audio []Audio
+	// Subtitles are the embedded subtitle streams, then the subtitle files
+	// that come with the video.
+	Subtitles []Subtitle
+	Direct    media.Direct
 	// Extraction is nil when the file has no embedded text subtitles.
 	Extraction *Extraction
+}
+
+// Video is a video stream and whether browsers play it.
+type Video struct {
+	media.Video
+	Direct media.Hint
+}
+
+// Audio is an audio stream and whether browsers play it.
+type Audio struct {
+	media.Audio
+	Direct media.Hint
+}
+
+// Subtitle is a subtitle track: a stream of the video, or a subtitle file in
+// the torrent.
+type Subtitle struct {
+	// ID names the track for Subtitle: "e" and the stream index, or "s" and
+	// the file index.
+	ID string
+	// File says the track is a subtitle file, not a stream.
+	File bool
+	// Index is a stream's index in the video; nil for a file.
+	Index *int
+	// FileIndex and Path are a file's index and path in the torrent; nil
+	// and "" for a stream.
+	FileIndex *int
+	Path      string
+	// Codec is ffprobe's name for the format ("subrip", "webvtt", "ass" for
+	// files).
+	Codec string
+	// Kind is media.Text, media.Image or media.Unknown.
+	Kind string
+	// Supported says Subtitle can serve the track as WebVTT.
+	Supported       bool
+	Language        string
+	Title           string
+	Default         bool
+	Forced          bool
+	HearingImpaired bool
+}
+
+// sidecarCodecs names subtitle file formats as ffprobe names the codecs.
+var sidecarCodecs = map[string]string{"srt": "subrip", "vtt": "webvtt", "ass": "ass"}
+
+// probed is what Media learns of an item's file, before it is shaped.
+type probed struct {
+	media.Info
+	sidecars   []media.Sidecar
+	extraction *Extraction
+}
+
+// shape turns what was probed into a MediaInfo.
+func (p probed) shape() MediaInfo {
+	out := MediaInfo{
+		Container: p.Container, Duration: p.Duration, Bitrate: p.Bitrate,
+		Audio: []Audio{}, Subtitles: []Subtitle{}, Direct: media.DirectPlay(p.Info), Extraction: p.extraction,
+	}
+	if v := p.Video; v != nil {
+		out.Video = &Video{Video: *v, Direct: media.VideoHint(*v)}
+	}
+	for _, a := range p.Audio {
+		out.Audio = append(out.Audio, Audio{Audio: a, Direct: media.AudioHint(a)})
+	}
+	for _, s := range p.Subtitles {
+		out.Subtitles = append(out.Subtitles, Subtitle{
+			ID: "e" + strconv.Itoa(s.Index), Index: &s.Index, Codec: s.Codec, Kind: s.Kind,
+			Supported: s.Kind == media.Text, Language: s.Language, Title: s.Title,
+			Default: s.Default, Forced: s.Forced, HearingImpaired: s.HearingImpaired,
+		})
+	}
+	for _, s := range p.sidecars {
+		out.Subtitles = append(out.Subtitles, Subtitle{
+			ID: "s" + strconv.Itoa(s.FileIndex), File: true, FileIndex: &s.FileIndex, Path: s.Path,
+			Codec: sidecarCodecs[s.Format], Kind: media.Text, Supported: true,
+			Language: s.Language, Title: s.Title, Forced: s.Forced, HearingImpaired: s.HearingImpaired,
+		})
+	}
+	return out
 }
 
 // Extraction states.
@@ -67,33 +154,42 @@ type probeFail struct {
 // probe reads the file's header (and for some files its end) through the
 // torrent, so it may wait for peers.
 func (l *Library) Media(ctx context.Context, id int64) (MediaInfo, error) {
+	p, err := l.mediaOf(ctx, id)
+	if err != nil {
+		return MediaInfo{}, err
+	}
+	return p.shape(), nil
+}
+
+// mediaOf is Media before the result is shaped.
+func (l *Library) mediaOf(ctx context.Context, id int64) (probed, error) {
 	it, err := l.store.Item(id)
 	if err != nil {
-		return MediaInfo{}, mapErr(err)
+		return probed{}, mapErr(err)
 	}
 	m, err := l.probe(ctx, it)
 	if err != nil {
-		return MediaInfo{}, mapErr(err)
+		return probed{}, mapErr(err)
 	}
 	info, err := media.Parse(m.Probe, it.Path)
 	if err != nil {
-		return MediaInfo{}, mapErr(err)
+		return probed{}, mapErr(err)
 	}
 	t, err := l.store.Torrent(it.InfoHash)
 	if err != nil {
-		return MediaInfo{}, mapErr(err)
+		return probed{}, mapErr(err)
 	}
 	files, err := engine.ParseFiles(t.MetaInfo)
 	if err != nil {
-		return MediaInfo{}, mapErr(err)
+		return probed{}, mapErr(err)
 	}
 	list := make([]media.File, len(files))
 	for i, f := range files {
 		list[i] = media.File{Index: f.Index, Path: f.Path, Video: f.Video}
 	}
-	out := MediaInfo{Info: info, Direct: media.DirectPlay(info), Sidecars: media.Sidecars(it.Path, list)}
+	out := probed{Info: info, sidecars: media.Sidecars(it.Path, list)}
 	if len(textTracks(info)) > 0 {
-		out.Extraction = l.extractionState(it, m, info.Duration)
+		out.extraction = l.extractionState(it, m, info.Duration)
 	}
 	return out, nil
 }
@@ -144,7 +240,7 @@ func (l *Library) probe(ctx context.Context, it store.Item) (store.Media, error)
 // ConvertSource returns an item's media info, probing it first if need be,
 // and the loopback URL a conversion reads the item's file from.
 func (l *Library) ConvertSource(ctx context.Context, id int64) (media.Info, string, error) {
-	m, err := l.Media(ctx, id)
+	m, err := l.mediaOf(ctx, id)
 	if err != nil {
 		return media.Info{}, "", mapErr(err)
 	}
@@ -239,7 +335,7 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string, c Cursor
 		return SubtitleText{}, ErrNotFound
 	}
 	n, _ := strconv.Atoi(m[2])
-	info, err := l.Media(ctx, id)
+	info, err := l.mediaOf(ctx, id)
 	if err != nil {
 		return SubtitleText{}, mapErr(err)
 	}
@@ -266,7 +362,7 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string, c Cursor
 		return SubtitleText{}, ErrNotFound
 	}
 
-	for _, s := range info.Sidecars {
+	for _, s := range info.sidecars {
 		if s.FileIndex != n {
 			continue
 		}

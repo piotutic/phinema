@@ -55,12 +55,10 @@ alone ties `store`, `engine`, `media` and `metadata` together.
 
 **server** is the HTTP layer: routes, JSON shapes, the stream endpoint, the
 host and origin guard, the embedded UI. Rule: a handler turns the request
-into a call to the owning module and the result into JSON. Exceptions today:
-media handlers that decide things themselves (B6).
+into a call to the owning module and the result into JSON.
 
 **testutil** holds test torrents, seeders and a fake TMDB. **cmd/phinema**
-wires every module; rule: it is the only package that knows them all
-(exception today: `server` imports five of the seven others, B6). **cmd/devseed**
+wires every module; rule: it is the only package that knows them all. **cmd/devseed**
 seeds a local file for offline development.
 
 ### Import table
@@ -76,7 +74,7 @@ an architecture decision: say why in the commit.
 | `metadata` | `settings`, `store` |
 | `convert` | `media`, `settings` |
 | `library` | `engine`, `media`, `metadata`, `settings`, `store` |
-| `server` | `convert`, `library`, `media`, `metadata`, `settings` (target: `convert`, `library`, `metadata`, `settings`) |
+| `server` | `convert`, `library`, `metadata`, `settings` |
 | `testutil` | `engine` |
 | `cmd/phinema` | all of the above except `testutil`, and `web` |
 | `cmd/devseed` | `engine` |
@@ -188,12 +186,6 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B6. Media info shaped in library.** `server.toMediaJSON` calls
-  `media.VideoHint`/`AudioHint`, tests `media.Text`, builds track ids
-  (`"e"+index`, `"s"+fileIndex`, parsed by `library.trackRe`) and maps
-  sidecar formats to codecs (`sidecarCodecs`). Let `library.MediaInfo` carry
-  per-stream verdicts and one subtitle list with ids and codecs; `Transfer`
-  stops embedding `engine.Stats`. `server` drops `media`.
 - **B7. engine without the torrent library in its interface.**
   `Engine.Client()` serves `testutil` and `cmd/devseed`, which verify data,
   read the port and connect peers. Replace it with those three operations.

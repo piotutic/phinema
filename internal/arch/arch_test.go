@@ -34,7 +34,7 @@ var allowed = map[string][]string{
 	"internal/metadata": {"internal/settings", "internal/store"},
 	"internal/convert":  {"internal/media", "internal/settings"},
 	"internal/library":  {"internal/engine", "internal/media", "internal/metadata", "internal/settings", "internal/store"},
-	"internal/server":   {"internal/convert", "internal/library", "internal/media", "internal/metadata", "internal/settings"},
+	"internal/server":   {"internal/convert", "internal/library", "internal/metadata", "internal/settings"},
 	"internal/testutil": {"internal/engine"},
 	"cmd/phinema": {"internal/convert", "internal/engine", "internal/library", "internal/media",
 		"internal/metadata", "internal/server", "internal/settings", "internal/store", "web"},
@@ -55,7 +55,7 @@ var budgets = map[string]int{
 	"internal/media":    53,
 	"internal/metadata": 46,
 	"internal/convert":  25,
-	"internal/library":  67,
+	"internal/library":  70,
 	"internal/server":   3,
 	"internal/testutil": 21,
 }
