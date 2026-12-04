@@ -1,0 +1,23 @@
+{
+  "torrents": [
+    {
+      "completed": 0,
+      "downloadRate": 0,
+      "infoHash": "c457d84c40568521572ffc67454539c39af00c61",
+      "itemIds": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "name": "pack",
+      "peers": 0,
+      "seeders": 0,
+      "size": 1500000,
+      "state": "idle",
+      "streaming": false,
+      "uploadRate": 0
+    }
+  ]
+}

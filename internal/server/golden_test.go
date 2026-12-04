@@ -114,6 +114,9 @@ func TestGoldenTitles(t *testing.T) {
 	golden(t, "library", status, http.StatusOK, body)
 	status, _, body = a.do("GET", fmt.Sprintf("/api/items/%d", watched), "", nil)
 	golden(t, "item", status, http.StatusOK, body)
+	// No peer is connected, so the torrent sits idle with nothing cached.
+	status, _, body = a.do("GET", "/api/activity", "", nil)
+	golden(t, "activity", status, http.StatusOK, body)
 	for _, name := range []string{"Sintel", "Pioneer One"} {
 		ti := titleOf(t, lib, name)
 		status, _, body := a.do("GET", fmt.Sprintf("/api/titles/%d", id(ti["id"])), "", nil)
