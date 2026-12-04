@@ -1,0 +1,203 @@
+{
+  "addedAt": "\u003cmasked\u003e",
+  "availableEpisodeCount": 5,
+  "backdropUrl": "/api/titles/1/backdrop?v=pioneerbackdrop",
+  "cast": [
+    {
+      "character": "Agent",
+      "name": "Actor One",
+      "photoUrl": "/api/titles/1/cast/0/photo?v=castagent"
+    }
+  ],
+  "episodeCount": 6,
+  "genres": [
+    "Drama"
+  ],
+  "id": 1,
+  "itemCount": 4,
+  "items": [
+    {
+      "addedAt": "\u003cmasked\u003e",
+      "cached": 0,
+      "episode": 1,
+      "fileIndex": 0,
+      "id": 1,
+      "infoHash": "c457d84c40568521572ffc67454539c39af00c61",
+      "kind": "episode",
+      "nextId": 2,
+      "path": "Pioneer.One.S00E01.mp4",
+      "peers": 0,
+      "pinned": false,
+      "progress": null,
+      "season": 0,
+      "size": 300000,
+      "streamUrl": "/stream/c457d84c40568521572ffc67454539c39af00c61/0",
+      "thumbUrl": null,
+      "title": "Pioneer One",
+      "titleId": 1,
+      "year": null
+    },
+    {
+      "addedAt": "\u003cmasked\u003e",
+      "cached": 0,
+      "episode": 1,
+      "episodeEnd": 2,
+      "fileIndex": 1,
+      "id": 2,
+      "infoHash": "c457d84c40568521572ffc67454539c39af00c61",
+      "kind": "episode",
+      "nextId": 3,
+      "path": "Pioneer.One.S01E01E02.mp4",
+      "peers": 0,
+      "pinned": false,
+      "progress": null,
+      "season": 1,
+      "size": 300000,
+      "streamUrl": "/stream/c457d84c40568521572ffc67454539c39af00c61/1",
+      "thumbUrl": null,
+      "title": "Pioneer One",
+      "titleId": 1,
+      "year": null
+    },
+    {
+      "addedAt": "\u003cmasked\u003e",
+      "cached": 0,
+      "episode": 5,
+      "fileIndex": 2,
+      "id": 3,
+      "infoHash": "c457d84c40568521572ffc67454539c39af00c61",
+      "kind": "episode",
+      "nextId": 4,
+      "path": "Pioneer.One.S01E05.mp4",
+      "peers": 0,
+      "pinned": false,
+      "progress": {
+        "duration": 2100,
+        "position": 600,
+        "updatedAt": "\u003cmasked\u003e"
+      },
+      "season": 1,
+      "size": 300000,
+      "streamUrl": "/stream/c457d84c40568521572ffc67454539c39af00c61/2",
+      "thumbUrl": null,
+      "title": "Pioneer One",
+      "titleId": 1,
+      "year": null
+    },
+    {
+      "addedAt": "\u003cmasked\u003e",
+      "cached": 0,
+      "episode": 1,
+      "fileIndex": 3,
+      "id": 4,
+      "infoHash": "c457d84c40568521572ffc67454539c39af00c61",
+      "kind": "episode",
+      "nextId": null,
+      "path": "Pioneer.One.S02E01.mp4",
+      "peers": 0,
+      "pinned": false,
+      "progress": null,
+      "season": 2,
+      "size": 300000,
+      "streamUrl": "/stream/c457d84c40568521572ffc67454539c39af00c61/3",
+      "thumbUrl": null,
+      "title": "Pioneer One",
+      "titleId": 1,
+      "year": null
+    }
+  ],
+  "kind": "show",
+  "localTitle": "Pioneer One",
+  "localYear": null,
+  "match": "matched",
+  "overview": "An object falls from the sky over Canada and a federal agent is sent to find out what it is.",
+  "posterUrl": "/api/titles/1/poster?v=pioneerposter",
+  "provider": "tmdb",
+  "providerId": 2001,
+  "rating": 6.5,
+  "runtime": 35,
+  "seasonCount": 3,
+  "seasons": [
+    {
+      "episodes": [
+        {
+          "airDate": null,
+          "episode": 1,
+          "itemIds": [
+            1
+          ],
+          "name": "",
+          "overview": "",
+          "runtime": null,
+          "stillUrl": null
+        }
+      ],
+      "season": 0
+    },
+    {
+      "episodes": [
+        {
+          "airDate": "2010-06-16",
+          "episode": 1,
+          "itemIds": [
+            2
+          ],
+          "name": "Arrival",
+          "overview": "Agents reach the crash site and find more than debris.",
+          "runtime": 35,
+          "stillUrl": "/api/titles/1/seasons/1/episodes/1/still?v=pioneerstill1"
+        },
+        {
+          "airDate": "2010-06-23",
+          "episode": 2,
+          "itemIds": [
+            2
+          ],
+          "name": "Quarantine",
+          "overview": "The stranger is held while the agencies argue over him.",
+          "runtime": 35,
+          "stillUrl": "/api/titles/1/seasons/1/episodes/2/still?v=pioneerstill2"
+        },
+        {
+          "airDate": "2010-06-30",
+          "episode": 3,
+          "itemIds": [],
+          "name": "Questions",
+          "overview": "The interviews begin and the answers raise more doubts.",
+          "runtime": 35,
+          "stillUrl": "/api/titles/1/seasons/1/episodes/3/still?v=pioneerstill3"
+        },
+        {
+          "airDate": null,
+          "episode": 5,
+          "itemIds": [
+            3
+          ],
+          "name": "",
+          "overview": "",
+          "runtime": null,
+          "stillUrl": null
+        }
+      ],
+      "season": 1
+    },
+    {
+      "episodes": [
+        {
+          "airDate": null,
+          "episode": 1,
+          "itemIds": [
+            4
+          ],
+          "name": "",
+          "overview": "",
+          "runtime": null,
+          "stillUrl": null
+        }
+      ],
+      "season": 2
+    }
+  ],
+  "title": "Pioneer One",
+  "year": 2010
+}

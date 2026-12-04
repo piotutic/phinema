@@ -1,0 +1,52 @@
+{
+  "addedAt": "\u003cmasked\u003e",
+  "backdropUrl": "/api/titles/2/backdrop?v=sintelbackdrop",
+  "cast": [
+    {
+      "character": "Sintel",
+      "name": "Voice Artist Three",
+      "photoUrl": "/api/titles/2/cast/0/photo?v=castsintel"
+    }
+  ],
+  "genres": [
+    "Animation",
+    "Fantasy"
+  ],
+  "id": 2,
+  "itemCount": 1,
+  "items": [
+    {
+      "addedAt": "\u003cmasked\u003e",
+      "cached": 0,
+      "episode": null,
+      "fileIndex": 4,
+      "id": 5,
+      "infoHash": "c457d84c40568521572ffc67454539c39af00c61",
+      "kind": "movie",
+      "nextId": null,
+      "path": "Sintel.2010.mp4",
+      "peers": 0,
+      "pinned": false,
+      "progress": null,
+      "season": null,
+      "size": 300000,
+      "streamUrl": "/stream/c457d84c40568521572ffc67454539c39af00c61/4",
+      "thumbUrl": null,
+      "title": "Sintel",
+      "titleId": 2,
+      "year": 2010
+    }
+  ],
+  "kind": "movie",
+  "localTitle": "Sintel",
+  "localYear": 2010,
+  "match": "matched",
+  "overview": "A young woman searches the wilderness for the baby dragon she once raised.",
+  "posterUrl": "/api/titles/2/poster?v=sintelposter",
+  "provider": "tmdb",
+  "providerId": 1002,
+  "rating": 7.25,
+  "runtime": 15,
+  "title": "Sintel",
+  "year": 2010
+}

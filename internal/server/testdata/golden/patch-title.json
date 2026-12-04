@@ -1,0 +1,43 @@
+{
+  "addedAt": "\u003cmasked\u003e",
+  "backdropUrl": null,
+  "cast": [],
+  "genres": [],
+  "id": 2,
+  "itemCount": 1,
+  "items": [
+    {
+      "addedAt": "\u003cmasked\u003e",
+      "cached": 0,
+      "episode": null,
+      "fileIndex": 1,
+      "id": 2,
+      "infoHash": "458b99cb2ea2b7ac5d5b1c3d84627df6d0b98631",
+      "kind": "movie",
+      "nextId": null,
+      "path": "Sintel.2010.mp4",
+      "peers": 0,
+      "pinned": false,
+      "progress": null,
+      "season": null,
+      "size": 300000,
+      "streamUrl": "/stream/458b99cb2ea2b7ac5d5b1c3d84627df6d0b98631/1",
+      "thumbUrl": null,
+      "title": "Sintel",
+      "titleId": 2,
+      "year": 2010
+    }
+  ],
+  "kind": "movie",
+  "localTitle": "Sintel Redux",
+  "localYear": 2011,
+  "match": "pending",
+  "overview": "",
+  "posterUrl": null,
+  "provider": "",
+  "providerId": null,
+  "rating": null,
+  "runtime": null,
+  "title": "Sintel Redux",
+  "year": 2011
+}
