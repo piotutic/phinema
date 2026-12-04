@@ -1,5 +1,5 @@
 import { href, type Route } from "../shared/nav/router";
-import { openAdd, useAddOpen } from "../ui";
+import { openAdd, useAddOpen } from "../features/add";
 import { Icon, type IconName } from "../shared/ui/Icons";
 
 type Entry = { label: string; icon: IconName; to: string; active: (r: Route) => boolean };

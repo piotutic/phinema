@@ -4,7 +4,6 @@
 # line only as "Changing the baseline or a budget" in docs/ARCHITECTURE.md
 # allows, with the reason in the commit message.
 
-entry App.tsx -> components/AddDialog.tsx
 entry App.tsx -> components/Rail.tsx
 entry App.tsx -> pages/ActivityPage.tsx
 entry App.tsx -> pages/BrowsePage.tsx
@@ -16,7 +15,6 @@ entry App.tsx -> pages/SettingsPage.tsx
 entry App.tsx -> pages/TitlePage.tsx
 entry pages/HomePage.tsx -> components/States.tsx
 entry pages/PlayerPage.tsx -> player/Player.tsx
-file components/AddDialog.tsx
 file components/Rail.tsx
 file components/States.tsx
 file pages/ActivityPage.tsx
@@ -72,4 +70,3 @@ root main.tsx
 root pages/
 root player/
 root styles/
-root ui.ts

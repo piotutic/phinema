@@ -236,19 +236,20 @@ the table, budgets and baseline in the same commit.
 
 ### Web
 
-Today: 4 files at the top of `web/src`, plus `pages/`, `components/`,
+Today: 3 files at the top of `web/src`, plus `pages/`, `components/`,
 `player/` (22 files, no entry point) and `styles/` (the CSS not yet in
-`shared/ui`). Concepts with copies: qualities (`player/direct.ts`, `media`,
+`shared/ui` or a feature). Concepts with copies: qualities (`player/direct.ts`, `media`,
 the settings schema), subtitle sizes (`player/prefs.ts`, the schema), codec
 names (`player/labels.ts`, `media.codecName`), and the schema itself in
 `web/mock/settings.ts`. Serve them from the API instead.
 
 Moves, in order. `shared/` may not import legacy code, so each step only
 moves code whose imports have moved already; in this order no step needs a
-new baseline line. Each runs `pnpm check --prune`.
+new baseline line. Each runs `pnpm check --prune`. Until W12,
+`styles/index.css` loads a moved feature's CSS through the feature's
+`index.css`, at the place its rules held before, so the cascade keeps its
+order.
 
-- **W4. features/add.** `components/AddDialog.tsx`, `ui.ts`, the Add part of
-  `dialogs.css`, the drop target of `shell.css`.
 - **W5. features/home.** `HomePage.tsx`, `EmptyLibrary` and `HomeSkeleton`,
   `continueWatching`, `home.css`.
 - **W6-W9. features/browse, search, activity, settings**, one step each:

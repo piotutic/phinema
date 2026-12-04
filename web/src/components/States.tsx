@@ -1,5 +1,5 @@
 import { href } from "../shared/nav/router";
-import { openAdd } from "../ui";
+import { openAdd } from "../features/add";
 import { Icon } from "../shared/ui/Icons";
 import { plural } from "../shared/lib/format";
 

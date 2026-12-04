@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect } from "react";
-import { AddDialog, DropTarget } from "./components/AddDialog";
+import { AddDialog, DropTarget, useAddOpen } from "./features/add";
 import { Icon } from "./shared/ui/Icons";
 import { Rail } from "./components/Rail";
 import { useLibrary } from "./shared/api/useLibrary";
@@ -16,7 +16,6 @@ import { TitlePage } from "./pages/TitlePage";
 import { entryKey, useLocation, type Route } from "./shared/nav/router";
 import { useStatus } from "./shared/api/status";
 import { Toasts } from "./shared/ui/Toasts";
-import { useAddOpen } from "./ui";
 
 export function App() {
   const { route, hash, depth } = useLocation();

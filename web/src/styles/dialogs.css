@@ -1,38 +1,4 @@
-/* The add flow and fix match. */
-
-/* Add */
-.add-row {
-  display: flex;
-  gap: 0.6rem;
-}
-.add-row .btn {
-  height: 2.75rem;
-}
-.add-or {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  color: var(--dim);
-  font-size: 0.8rem;
-  margin: 0.6rem 0 1rem;
-}
-.add-or::before,
-.add-or::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
-.add-file {
-  width: 100%;
-  height: 3.4rem;
-  border: 1px dashed var(--line-strong);
-  background: rgba(255, 255, 255, 0.04);
-}
-.add-hint {
-  text-align: center;
-  margin-top: 0.8rem;
-}
+/* Fix match. */
 
 /* Fix match */
 .modal-body > .segmented {

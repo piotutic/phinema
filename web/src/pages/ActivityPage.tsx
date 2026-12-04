@@ -8,7 +8,7 @@ import { formatSize, peersText, percent, plural, timeAgo } from "../shared/lib/f
 import { dropTorrent, refreshLibrary, useLibrary } from "../shared/api/useLibrary";
 import { useStatus } from "../shared/api/status";
 import { toast } from "../shared/ui/toast";
-import { openAdd } from "../ui";
+import { openAdd } from "../features/add";
 import { Meter, TorrentRow } from "./activity/TorrentRow";
 import { holdActive, torrentSections, type Section } from "./activity/torrents";
 
