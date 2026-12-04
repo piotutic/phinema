@@ -1,21 +1,21 @@
 import { useEffect, useLayoutEffect } from "react";
-import { AddDialog, DropTarget, useAddOpen } from "./features/add";
-import { Icon } from "./shared/ui/Icons";
-import { Rail } from "./components/Rail";
-import { useLibrary } from "./shared/api/useLibrary";
-import { restoreFocus } from "./shared/nav/focus";
-import { installRemote } from "./shared/nav/keys";
-import { ActivityPage } from "./features/activity";
-import { BrowsePage } from "./features/browse";
-import { HomePage } from "./features/home";
-import { NotFoundPage } from "./pages/NotFoundPage";
-import { PlayerPage } from "./features/player";
-import { SearchPage } from "./features/search";
-import { SettingsPage } from "./features/settings";
-import { TitlePage } from "./features/title";
-import { entryKey, useLocation, type Route } from "./shared/nav/router";
-import { useStatus } from "./shared/api/status";
-import { Toasts } from "./shared/ui/Toasts";
+import { AddDialog, DropTarget, useAddOpen } from "../features/add";
+import { Icon } from "../shared/ui/Icons";
+import { Rail } from "./Rail";
+import { useLibrary } from "../shared/api/useLibrary";
+import { restoreFocus } from "../shared/nav/focus";
+import { installRemote } from "../shared/nav/keys";
+import { ActivityPage } from "../features/activity";
+import { BrowsePage } from "../features/browse";
+import { HomePage } from "../features/home";
+import { NotFoundPage } from "./NotFoundPage";
+import { PlayerPage } from "../features/player";
+import { SearchPage } from "../features/search";
+import { SettingsPage } from "../features/settings";
+import { TitlePage } from "../features/title";
+import { entryKey, useLocation, type Route } from "../shared/nav/router";
+import { useStatus } from "../shared/api/status";
+import { Toasts } from "../shared/ui/Toasts";
 
 export function App() {
   const { route, hash, depth } = useLocation();

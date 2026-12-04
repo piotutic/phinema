@@ -4,16 +4,3 @@
 # line only as "Changing the baseline or a budget" in docs/ARCHITECTURE.md
 # allows, with the reason in the commit message.
 
-entry App.tsx -> components/Rail.tsx
-entry App.tsx -> pages/NotFoundPage.tsx
-file components/Rail.tsx
-file pages/NotFoundPage.tsx
-file styles/base.css
-file styles/index.css
-file styles/pages.css
-file styles/shell.css
-root App.tsx
-root components/
-root main.tsx
-root pages/
-root styles/

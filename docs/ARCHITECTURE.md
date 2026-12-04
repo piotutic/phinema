@@ -103,6 +103,7 @@ web/src/
   features/<name>/  home, browse, search, title, activity, settings, player, add
     index.ts        the feature's only public surface
     <name>.css      its styles, beside the code that uses them
+    index.css       imports them; app/main.tsx loads it
   shared/
     api/            server calls and types, one file per domain, and the polls
     ui/             components used by more than one feature, with their CSS
@@ -121,6 +122,11 @@ web/src/
 - Nothing new at the top of `web/src` or in the legacy folders.
 - The URL helpers live in `shared/nav/router.ts` because every feature
   links; `app/App.tsx` only maps routes to screens.
+- All CSS loads from `app/main.tsx`, and its import order there is the
+  cascade order: the global and `shared/ui` styles first, then each
+  feature's `index.css`, so a feature's rules come after the shared rules
+  they refine. A new CSS file goes in that list at the place its rules
+  belong.
 
 `pnpm check` enforces these for `app/`, `features/` and `shared/`, fails on a
 relative import that names no file, and holds the legacy layout to
@@ -175,8 +181,9 @@ errors with `s.fail`, write JSON. Add the call to the `api` object of
 
 **Add a page.** Add the route to `Route`, `parseHash` and `href` in
 `shared/nav/router.ts`; create `features/<name>/index.ts` exporting the
-page; render it in `Screen` and `titleFor` in `App.tsx`, and link it from
-`Rail.tsx`.
+page; render it in `Screen` and `titleFor` in `app/App.tsx`, and link it
+from `app/Rail.tsx`. Its styles go in `features/<name>/<name>.css`, imported
+by its `index.css`, which `app/main.tsx` imports after the shared CSS.
 
 ## Backlog: where things are today and what moves
 
@@ -236,23 +243,8 @@ the table, budgets and baseline in the same commit.
 
 ### Web
 
-Today: `App.tsx` and `main.tsx` at the top of `web/src`, plus `pages/`
-(`NotFoundPage.tsx`), `components/` (`Rail.tsx`) and `styles/` (the CSS not
-yet in `shared/ui` or a feature). Concepts with copies: qualities
-(`features/player/direct.ts`, `media`, the settings schema), subtitle sizes
-(`features/player/prefs.ts`, the schema), codec names
-(`features/player/labels.ts`, `media.codecName`), and the schema itself in
-`web/mock/settings.ts`. Serve them from the API instead.
-
-Moves, in order. `shared/` may not import legacy code, so each step only
-moves code whose imports have moved already; in this order no step needs a
-new baseline line. Each runs `pnpm check --prune`. Until W12,
-`styles/index.css` loads a moved feature's CSS through the feature's
-`index.css`, at the place its rules held before, so the cascade keeps its
-order.
-
-- **W12. app/.** `main.tsx` (update `index.html`), `App.tsx`, `Rail.tsx`,
-  `NotFoundPage.tsx`, `base.css`, the rest of `shell.css`. `styles/index.css`
-  goes; check the cascade, since CSS then loads in import order.
-
-After W12 the baseline is empty.
+The layout above is in place and the web baseline is empty. Concepts with
+copies: qualities (`features/player/direct.ts`, `media`, the settings
+schema), subtitle sizes (`features/player/prefs.ts`, the schema), codec
+names (`features/player/labels.ts`, `media.codecName`), and the schema
+itself in `web/mock/settings.ts`. Serve them from the API instead.

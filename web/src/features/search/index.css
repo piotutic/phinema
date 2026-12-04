@@ -1,2 +1,2 @@
-/* The search feature's styles, for the legacy styles/index.css until W12. */
+/* The search feature's styles; app/main.tsx loads them in cascade order. */
 @import "./search.css";

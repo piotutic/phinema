@@ -1,2 +1,2 @@
-/* The browse feature's styles, for the legacy styles/index.css until W12. */
+/* The browse feature's styles; app/main.tsx loads them in cascade order. */
 @import "./browse.css";
