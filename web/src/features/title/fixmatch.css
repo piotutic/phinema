@@ -1,6 +1,6 @@
-/* Fix match. */
+/* Fix match: the dialog that corrects a title's match, its name, or makes
+   its file an episode of a show. */
 
-/* Fix match */
 .modal-body > .segmented {
   margin-bottom: 1rem;
 }

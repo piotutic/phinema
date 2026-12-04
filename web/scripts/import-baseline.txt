@@ -7,16 +7,10 @@
 entry App.tsx -> components/Rail.tsx
 entry App.tsx -> pages/NotFoundPage.tsx
 entry App.tsx -> pages/PlayerPage.tsx
-entry App.tsx -> pages/TitlePage.tsx
 entry pages/PlayerPage.tsx -> player/Player.tsx
 file components/Rail.tsx
 file pages/NotFoundPage.tsx
 file pages/PlayerPage.tsx
-file pages/TitlePage.tsx
-file pages/title/Episodes.tsx
-file pages/title/Extras.tsx
-file pages/title/FixMatch.tsx
-file pages/title/RemoveDialog.tsx
 file player/Panel.tsx
 file player/Player.tsx
 file player/SeekBar.tsx
@@ -40,8 +34,6 @@ file player/useSource.ts
 file player/useVideo.ts
 file player/vtt.ts
 file styles/base.css
-file styles/detail.css
-file styles/dialogs.css
 file styles/index.css
 file styles/pages.css
 file styles/player.css

@@ -250,8 +250,6 @@ new baseline line. Each runs `pnpm check --prune`. Until W12,
 `index.css`, at the place its rules held before, so the cascade keeps its
 order.
 
-- **W10. features/title.** `TitlePage.tsx`, `pages/title/*`, `detail.css`,
-  the Fix match part of `dialogs.css`.
 - **W11. features/player.** `player/*`, `PlayerPage.tsx`, `hls-light.d.ts`,
   `player.css`.
 - **W12. app/.** `main.tsx` (update `index.html`), `App.tsx`, `Rail.tsx`,

@@ -12,7 +12,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlayerPage } from "./pages/PlayerPage";
 import { SearchPage } from "./features/search";
 import { SettingsPage } from "./features/settings";
-import { TitlePage } from "./pages/TitlePage";
+import { TitlePage } from "./features/title";
 import { entryKey, useLocation, type Route } from "./shared/nav/router";
 import { useStatus } from "./shared/api/status";
 import { Toasts } from "./shared/ui/Toasts";

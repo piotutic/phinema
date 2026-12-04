@@ -10,9 +10,8 @@
 @import "../features/browse/index.css";
 @import "../features/search/index.css";
 @import "../features/activity/index.css";
-@import "./detail.css";
+@import "../features/title/index.css";
 @import "../features/settings/index.css";
 @import "../shared/ui/dialogs.css";
 @import "../features/add/index.css";
-@import "./dialogs.css";
 @import "./player.css";

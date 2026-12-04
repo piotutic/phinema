@@ -1,21 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, errorText } from "../shared/api/client";
-import { api, type Item, type TitleDetail } from "../shared/api/library";
-import { Backdrop } from "../shared/ui/Art";
-import { CopyLink } from "../shared/ui/CopyLink";
-import { MenuDialog, Modal, type MenuItem } from "../shared/ui/Dialog";
-import { Icon } from "../shared/ui/Icons";
-import { ErrorState } from "../shared/ui/States";
-import { episodeCode, playTarget } from "../shared/lib/titles";
-import { formatRuntime, plural, resolutionOf } from "../shared/lib/format";
-import { refreshLibrary, replaceItem, useLibrary } from "../shared/api/useLibrary";
-import { href } from "../shared/nav/router";
-import { useStatus } from "../shared/api/status";
-import { toast } from "../shared/ui/toast";
-import { Episodes } from "./title/Episodes";
-import { Cast, Facts, Versions } from "./title/Extras";
-import { FixMatchDialog } from "./title/FixMatch";
-import { RemoveDialog } from "./title/RemoveDialog";
+import { ApiError, errorText } from "../../shared/api/client";
+import { api, type Item, type TitleDetail } from "../../shared/api/library";
+import { Backdrop } from "../../shared/ui/Art";
+import { CopyLink } from "../../shared/ui/CopyLink";
+import { MenuDialog, Modal, type MenuItem } from "../../shared/ui/Dialog";
+import { Icon } from "../../shared/ui/Icons";
+import { ErrorState } from "../../shared/ui/States";
+import { episodeCode, playTarget } from "../../shared/lib/titles";
+import { formatRuntime, plural, resolutionOf } from "../../shared/lib/format";
+import { refreshLibrary, replaceItem, useLibrary } from "../../shared/api/useLibrary";
+import { href } from "../../shared/nav/router";
+import { useStatus } from "../../shared/api/status";
+import { toast } from "../../shared/ui/toast";
+import { Episodes } from "./Episodes";
+import { Cast, Facts, Versions } from "./Extras";
+import { FixMatchDialog } from "./FixMatch";
+import { RemoveDialog } from "./RemoveDialog";
 
 type DialogName = "menu" | "fix" | "remove" | "link" | null;
 

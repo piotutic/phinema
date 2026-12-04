@@ -1,0 +1,3 @@
+/* The title feature's styles, for the legacy styles/index.css until W12. */
+@import "./title.css";
+@import "./fixmatch.css";
