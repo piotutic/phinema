@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -63,10 +62,10 @@ type Options struct {
 	ThumbDir string
 	// Settings supplies the cache limit. A change to it applies at once.
 	Settings *settings.Settings
-	// FFmpeg and FFprobe are the paths to ffmpeg and ffprobe, or "" when
-	// they are not installed. Thumbnails need ffmpeg; media info, subtitles
-	// and preview frames need both.
-	FFmpeg, FFprobe string
+	// Tools runs ffmpeg and ffprobe. Pass the one convert has, so their
+	// process limits hold for both. Thumbnails need ffmpeg; media info,
+	// subtitles and preview frames need both. Nil means neither is installed.
+	Tools *media.Tools
 	// MediaDir holds converted subtitles and preview frames, in a folder per
 	// item.
 	MediaDir string
@@ -83,7 +82,6 @@ type Library struct {
 	meta     *metadata.Service
 	thumbDir string
 	settings *settings.Settings
-	ffmpeg   string
 	tools    *media.Tools
 	mediaDir string
 	offline  bool
@@ -152,14 +150,17 @@ func New(opts Options) *Library {
 	if log == nil {
 		log = slog.Default()
 	}
+	tools := opts.Tools
+	if tools == nil {
+		tools = media.NewTools("", "")
+	}
 	l := &Library{
 		store:    opts.Store,
 		engine:   opts.Engine,
 		meta:     opts.Metadata,
 		thumbDir: opts.ThumbDir,
 		settings: opts.Settings,
-		ffmpeg:   opts.FFmpeg,
-		tools:    media.NewTools(opts.FFmpeg, opts.FFprobe),
+		tools:    tools,
 		mediaDir: opts.MediaDir,
 		offline:  opts.Offline,
 		log:      log,
@@ -696,11 +697,12 @@ func (l *Library) makeThumb(it store.Item, position float64) {
 	l.mu.Lock()
 	base := l.loopback
 	busy := l.thumbing[it.ID]
-	if l.ffmpeg != "" && base != "" && !busy {
+	ok := l.tools.ThumbnailsAvailable()
+	if ok && base != "" && !busy {
 		l.thumbing[it.ID] = true
 	}
 	l.mu.Unlock()
-	if l.ffmpeg == "" || base == "" || busy {
+	if !ok || base == "" || busy {
 		return
 	}
 
@@ -712,25 +714,8 @@ func (l *Library) makeThumb(it store.Item, position float64) {
 			delete(l.thumbing, it.ID)
 			l.mu.Unlock()
 		}()
-		ctx, cancel := context.WithTimeout(l.ctx, time.Minute)
-		defer cancel()
-
-		out := l.thumbFile(it.ID)
-		tmp := out + ".tmp.jpg"
 		src := fmt.Sprintf("%s/stream/%s/%d", base, it.InfoHash, it.FileIndex)
-		cmd := exec.CommandContext(ctx, l.ffmpeg,
-			"-nostdin", "-loglevel", "error",
-			"-ss", strconv.FormatFloat(position, 'f', 2, 64),
-			"-i", src,
-			"-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4",
-			"-y", tmp)
-		if msg, err := cmd.CombinedOutput(); err != nil {
-			os.Remove(tmp)
-			l.log.Warn("thumbnail failed", "item", it.ID, "error", err, "ffmpeg", strings.TrimSpace(string(msg)))
-			return
-		}
-		if err := os.Rename(tmp, out); err != nil {
-			os.Remove(tmp)
+		if err := l.tools.Thumbnail(l.ctx, src, position, l.thumbFile(it.ID)); err != nil {
 			l.log.Warn("thumbnail failed", "item", it.ID, "error", err)
 			return
 		}
@@ -757,7 +742,7 @@ func (l *Library) Status() Status {
 	l.mu.Lock()
 	notice := l.notice
 	l.mu.Unlock()
-	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.ffmpeg != "", Media: l.tools.Available(), Offline: l.offline, Notice: notice}
+	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.tools.ThumbnailsAvailable(), Media: l.tools.Available(), Offline: l.offline, Notice: notice}
 }
 
 // Evict brings the cache back under its limit by deleting the data of the

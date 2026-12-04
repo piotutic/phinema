@@ -53,7 +53,7 @@ var budgets = map[string]int{
 	"internal/settings": 49,
 	"internal/store":    57,
 	"internal/engine":   29,
-	"internal/media":    51,
+	"internal/media":    53,
 	"internal/metadata": 46,
 	"internal/convert":  25,
 	"internal/library":  63,

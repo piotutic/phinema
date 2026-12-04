@@ -101,15 +101,16 @@ func startApp(t *testing.T, tools bool, env ...string) *app {
 		ffprobe, _ = exec.LookPath("ffprobe")
 	}
 	mediaDir := filepath.Join(dbDir, "media")
+	mediaTools := media.NewTools(ffmpeg, ffprobe)
 	lib := library.New(library.Options{
 		Store: db, Engine: eng, Metadata: meta, ThumbDir: dbDir, MediaDir: mediaDir, Settings: cfg,
-		FFmpeg: ffmpeg, FFprobe: ffprobe, Offline: true,
+		Tools: mediaTools, Offline: true,
 	})
 	if err := lib.Start(); err != nil {
 		t.Fatal(err)
 	}
 	conv, err := convert.New(convert.Options{
-		Tools: media.NewTools(ffmpeg, ffprobe), Source: lib, Dir: filepath.Join(root, "sessions"), Settings: cfg,
+		Tools: mediaTools, Source: lib, Dir: filepath.Join(root, "sessions"), Settings: cfg,
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {

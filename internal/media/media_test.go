@@ -236,6 +236,24 @@ func TestWithoutTools(t *testing.T) {
 	if _, err := tools.Extract(ctx, "http://127.0.0.1:1/x", 0, 0, map[int]string{2: out}); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("extract: %v", err)
 	}
+	if tools.ThumbnailsAvailable() {
+		t.Error("tools without ffmpeg report thumbnails available")
+	}
+	if err := tools.Thumbnail(ctx, "http://127.0.0.1:1/x", 1, out); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("thumbnail: %v", err)
+	}
+
+	// Thumbnails need only ffmpeg; everything else needs ffprobe too.
+	half := NewTools("/no/ffmpeg", "")
+	if half.Available() || !half.ThumbnailsAvailable() {
+		t.Errorf("ffmpeg alone: available %v, thumbnails %v", half.Available(), half.ThumbnailsAvailable())
+	}
+	if err := half.Frame(ctx, "http://127.0.0.1:1/x", 1, 320, out); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("frame with ffmpeg alone: %v", err)
+	}
+	if _, err := half.Keyframe(ctx, "http://127.0.0.1:1/x", 1); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("keyframe with ffmpeg alone: %v", err)
+	}
 }
 
 // realTools returns tools for the installed programs, or skips the test.
@@ -314,6 +332,16 @@ func TestToolsEndToEnd(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(jpg); len(got) < 100 || got[0] != 0xFF || got[1] != 0xD8 {
 		t.Errorf("frame is not a JPEG: %d bytes", len(got))
+	}
+	thumb := filepath.Join(dir, "thumb.jpg")
+	if err := tools.Thumbnail(ctx, ts.URL+"/stream", 2, thumb); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(thumb); len(got) < 100 || got[0] != 0xFF || got[1] != 0xD8 {
+		t.Errorf("thumbnail is not a JPEG: %d bytes", len(got))
+	}
+	if _, err := os.Stat(thumb + ".tmp.jpg"); !os.IsNotExist(err) {
+		t.Error("temporary thumbnail left behind")
 	}
 
 	// A file that only pretends to be a video is refused, not followed.

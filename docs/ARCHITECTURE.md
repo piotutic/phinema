@@ -36,10 +36,10 @@ Interface: `AddMagnet`, `AddTorrentFile`, `WaitMeta`, `Open`/`OpenCached`,
 `Stats`, `FileRanges`, `Purge`. Exception today: `Client()` (B7).
 
 **media** owns ffprobe and ffmpeg: arguments, timeouts and process limits
-(`Tools`), `Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`, `Extract`
-(live subtitle extraction) and `ReadCues`. Rule: no
-other package builds an ffmpeg command line. Exception today:
-`library.makeThumb` (B2).
+(`Tools`, one shared by `library` and `convert`, built in `cmd/phinema`),
+`Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`, `Extract` (live
+subtitle extraction), `Thumbnail` and `ReadCues`. Rule: no other package
+builds an ffmpeg command line.
 
 **metadata** owns matching titles to TMDB and their images: the TMDB client
 (rate limit, retries, what may be fetched), scoring, the background worker,
@@ -184,10 +184,6 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B2. One ffmpeg owner.** `library.makeThumb` runs ffmpeg through `os/exec`
-  with its own arguments beside `media.Tools.Frame`. And `library.New` and
-  `cmd/phinema` each build a `media.Tools`, so the process limits are per
-  copy. Build one in `cmd/phinema`, pass it to both, make thumbnails with it.
 - **B3. library returns only its own errors.** `server.fail` matches
   `engine.ErrNotFound`, `engine.ErrNotReady` and `store.ErrNotFound` because
   `Open`/`OpenCached` return `engine.ErrNotReady` and `probe` returns

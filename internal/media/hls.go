@@ -259,6 +259,9 @@ func (b *limitedBuffer) String() string { return string(b.buf) }
 // keyframe at or before at in the video at a loopback URL: where a
 // conversion that copies the video really starts.
 func (t *Tools) Keyframe(ctx context.Context, url string, at float64) (float64, error) {
+	if !t.Available() {
+		return 0, ErrUnavailable
+	}
 	out, err := t.run(ctx, t.probe, keyframeTimeout, t.ffprobe,
 		"-v", "error", "-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
 		"-read_intervals", strconv.FormatFloat(at, 'f', 3, 64)+"%+#1", "-select_streams", "v:0",
