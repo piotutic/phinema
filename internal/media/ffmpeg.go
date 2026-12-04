@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,12 +20,15 @@ var ErrUnavailable = errors.New("ffmpeg and ffprobe are not installed")
 var ErrBusy = errors.New("too many requests for preview frames")
 
 // Time limits per run. Probing and extraction read through the torrent, so
-// they wait for peers; extraction reads the whole file.
+// they wait for peers; extraction may read the whole file.
 const (
 	probeTimeout   = 2 * time.Minute
 	convertTimeout = 30 * time.Second
 	frameTimeout   = 15 * time.Second
 	extractTimeout = 4 * time.Hour
+	// thumbTimeout is longer than frameTimeout: a thumbnail is made in the
+	// background, and nobody is waiting for it.
+	thumbTimeout = time.Minute
 	// keyframeTimeout bounds finding where a conversion starts, which reads
 	// a little of the file around that point.
 	keyframeTimeout = time.Minute
@@ -35,7 +37,18 @@ const (
 // videoFormats are the demuxers allowed to read a video. Naming them keeps
 // ffmpeg from treating a file that only claims to be a video as a playlist
 // or a list of other files to open.
+//
+// loopbackProtocols is safe only because none of these demuxers opens
+// another input: allowing http lets any such demuxer fetch other loopback
+// URLs. Never add one that does (hls, concat, dash and the like), and never
+// enable mov's external references (enable_drefs).
 const videoFormats = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,asf,flv,ogg"
+
+// loopbackProtocols are the protocols allowed to read a video at a loopback
+// URL: what that URL needs and no more, so no input can make ffmpeg open a
+// local file or another kind of URL. Every run that reads a video passes it
+// with videoFormats.
+const loopbackProtocols = "http,tcp"
 
 // Tools runs ffprobe and ffmpeg with time limits and a bounded number of
 // processes of each kind. Inputs are given as loopback URLs or paths of files
@@ -48,16 +61,23 @@ type Tools struct {
 	extract         chan struct{}
 }
 
-// NewTools returns Tools for the given programs; either path may be "",
-// which makes every method return ErrUnavailable.
+// NewTools returns Tools for the given programs; either path may be "".
+// Without ffmpeg every method returns ErrUnavailable; without ffprobe every
+// method but Thumbnail does.
 func NewTools(ffmpeg, ffprobe string) *Tools {
 	return &Tools{
 		ffmpeg: ffmpeg, ffprobe: ffprobe,
 		probe:   make(chan struct{}, 2),
 		convert: make(chan struct{}, 2),
 		frame:   make(chan struct{}, 2),
-		// Each extraction downloads a whole file; one at a time.
-		extract: make(chan struct{}, 1),
+		// Subtitle extraction has a bound of its own rather than sharing
+		// the conversion setting: a run only demuxes, which costs little
+		// processor time, and spends most of its life waiting for its
+		// players (it is paced to them), so taking a conversion slot would
+		// keep a conversion from starting for nothing. The bound is on
+		// open streams and processes: a run per player region, a few
+		// players at a time; more runs wait their turn, and say so.
+		extract: make(chan struct{}, 4),
 	}
 }
 
@@ -66,11 +86,20 @@ func (t *Tools) Available() bool {
 	return t != nil && t.ffmpeg != "" && t.ffprobe != ""
 }
 
+// ThumbnailsAvailable reports whether ffmpeg is installed, which is all
+// Thumbnail needs.
+func (t *Tools) ThumbnailsAvailable() bool {
+	return t != nil && t.ffmpeg != ""
+}
+
 // Probe runs ffprobe on a loopback URL and returns its JSON output, for
 // Parse.
 func (t *Tools) Probe(ctx context.Context, url string) ([]byte, error) {
+	if !t.Available() {
+		return nil, ErrUnavailable
+	}
 	out, err := t.run(ctx, t.probe, probeTimeout, t.ffprobe,
-		"-v", "error", "-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
+		"-v", "error", "-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats,
 		"-print_format", "json", "-show_format", "-show_streams", url)
 	if err != nil {
 		return nil, err
@@ -88,6 +117,9 @@ const maxProbeOutput = 1 << 20
 // the given format ("srt", "vtt" or "ass") to WebVTT at out. charenc names
 // the file's character encoding when it is not UTF-8.
 func (t *Tools) ConvertSubtitle(ctx context.Context, src, format, charenc, out string) error {
+	if !t.Available() {
+		return ErrUnavailable
+	}
 	demuxer, ok := map[string]string{"srt": "srt", "vtt": "webvtt", "ass": "ass"}[format]
 	if !ok {
 		return fmt.Errorf("unknown subtitle format %q", format)
@@ -100,29 +132,6 @@ func (t *Tools) ConvertSubtitle(ctx context.Context, src, format, charenc, out s
 	return t.write(ctx, t.convert, convertTimeout, args, map[string]string{out: out + ".tmp"})
 }
 
-// ExtractSubtitles reads the video at a loopback URL from start to end and
-// writes each of the given text subtitle streams, by stream index, to its
-// WebVTT file. All are written, or none.
-func (t *Tools) ExtractSubtitles(ctx context.Context, url string, outs map[int]string) error {
-	if len(outs) == 0 {
-		return errors.New("no subtitle streams to extract")
-	}
-	streams := make([]int, 0, len(outs))
-	for s := range outs {
-		streams = append(streams, s)
-	}
-	sort.Ints(streams)
-	args := []string{"-nostdin", "-loglevel", "error",
-		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats, "-i", url}
-	tmps := map[string]string{}
-	for _, s := range streams {
-		tmp := outs[s] + ".tmp"
-		args = append(args, "-map", "0:"+strconv.Itoa(s), "-c:s", "webvtt", "-f", "webvtt", "-y", tmp)
-		tmps[outs[s]] = tmp
-	}
-	return t.write(ctx, t.extract, extractTimeout, args, tmps)
-}
-
 // Frame writes one JPEG frame, width pixels wide, from at seconds into the
 // video at a loopback URL. It does not wait for a free slot: when as many
 // frames are being made as are allowed, it returns ErrBusy.
@@ -133,11 +142,30 @@ func (t *Tools) Frame(ctx context.Context, url string, at float64, width int, ou
 		return ErrBusy
 	}
 	defer func() { <-t.frame }()
+	if !t.Available() {
+		return ErrUnavailable
+	}
 	args := []string{"-nostdin", "-loglevel", "error",
-		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
+		"-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats,
 		"-ss", strconv.FormatFloat(at, 'f', 2, 64), "-i", url,
 		"-frames:v", "1", "-vf", fmt.Sprintf("scale=%d:-2", width), "-q:v", "5", "-f", "image2", "-y", out + ".tmp"}
 	return t.write(ctx, nil, frameTimeout, args, map[string]string{out: out + ".tmp"})
+}
+
+// Thumbnail writes an item's thumbnail: one JPEG frame, 640 pixels wide,
+// from at seconds into the video at a loopback URL. It reads the video with
+// the same limits as Frame; unlike Frame it needs only ffmpeg, has no limit
+// on runs and waits up to a minute; the caller makes one at a time per item.
+func (t *Tools) Thumbnail(ctx context.Context, url string, at float64, out string) error {
+	if !t.ThumbnailsAvailable() {
+		return ErrUnavailable
+	}
+	tmp := out + ".tmp.jpg"
+	args := []string{"-nostdin", "-loglevel", "error",
+		"-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats,
+		"-ss", strconv.FormatFloat(at, 'f', 2, 64), "-i", url,
+		"-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y", tmp}
+	return t.write(ctx, nil, thumbTimeout, args, map[string]string{out: tmp})
 }
 
 // write runs ffmpeg to produce files: tmps maps each final path to the
@@ -163,9 +191,10 @@ func (t *Tools) write(ctx context.Context, slots chan struct{}, limit time.Durat
 }
 
 // run waits for a slot (when slots is not nil), then runs a program with a
-// time limit and returns its standard output.
+// time limit and returns its standard output. The caller checks first that
+// the programs it needs are installed.
 func (t *Tools) run(ctx context.Context, slots chan struct{}, limit time.Duration, prog string, args ...string) ([]byte, error) {
-	if !t.Available() {
+	if t == nil || prog == "" {
 		return nil, ErrUnavailable
 	}
 	if slots != nil {

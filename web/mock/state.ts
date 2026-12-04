@@ -1,5 +1,5 @@
-// In-memory library behind the mock API. Shapes come from src/api.ts, so the
-// mock cannot drift from the types the UI is written against.
+// In-memory library behind the mock API. Shapes come from src/shared/api, so
+// the mock cannot drift from the types the UI is written against.
 
 import type {
   CastMember,
@@ -11,7 +11,7 @@ import type {
   Season,
   Title,
   TitleDetail,
-} from "../src/api";
+} from "../src/shared/api/library";
 import { catalog, type CatalogEntry } from "./catalog.ts";
 import type { MediaSource } from "./media.ts";
 
@@ -108,7 +108,10 @@ export class MockState {
 
     const bbb = movie("Big Buck Bunny", "Big.Buck.Bunny.2008.1080p.BluRay.x264.mkv", 0.9 * GB, 40 * day);
     this.addItem(bbb, "Big.Buck.Bunny.2008.2160p.60fps.mp4", 3.4 * GB, { ago: 3 * day, cached: 1.2 * GB, peers: 14 });
-    movie("Sintel", "Sintel.2010.1080p.mkv", 1.2 * GB, 9 * day, { progress: progress(0.41, 15, 3600) });
+    const sintel = movie("Sintel", "Sintel.2010.1080p.mkv", 1.2 * GB, 9 * day, { progress: progress(0.41, 15, 3600) });
+    // Added and never played: nothing on disk and not loaded.
+    this.addItem(sintel, "Sintel.2010.2160p.mkv", 4.1 * GB, { ago: 2 * day, cached: 0 });
+    this.addItem(bbb, "Big.Buck.Bunny.2008.720p.mkv", 0.5 * GB, { ago: 1 * day, cached: 0 });
     movie("Tears of Steel", "Tears.of.Steel.2012.1080p.webm", 571 * MB, 6 * day, { progress: progress(0.72, 12, 2 * day) });
     movie("Elephants Dream", "Elephants.Dream.2006.720p.mp4", 420 * MB, 30 * day);
     movie("Cosmos Laundromat", "Cosmos.Laundromat.2015.1080p.mp4", 1.4 * GB, 12 * day, {
@@ -117,9 +120,9 @@ export class MockState {
     });
     movie("Spring", "Spring.2019.2160p.mkv", 2.1 * GB, 1 * day);
     movie("Charge", "Charge.2022.1080p.mp4", 690 * MB, 600, { cached: 210 * MB, peers: 23 });
-    movie("Sprite Fright", "Sprite.Fright.2021.1080p.mp4", 980 * MB, 4 * day);
+    const sprite = movie("Sprite Fright", "Sprite.Fright.2021.1080p.mp4", 980 * MB, 4 * day);
     movie("Agent 327: Operation Barbershop", "Agent.327.Operation.Barbershop.2017.mkv", 410 * MB, 20 * day);
-    movie("Coffee Run", "Coffee.Run.2020.1080p.mp4", 180 * MB, 15 * day);
+    const coffee = movie("Coffee Run", "Coffee.Run.2020.1080p.mp4", 180 * MB, 15 * day);
     movie("Nosferatu", "Nosferatu.1922.restored.mkv", 2.6 * GB, 60 * day, { pinned: true });
     movie("The General", "The.General.1926.mkv", 2.2 * GB, 55 * day, { progress: progress(1, 78, 20 * day) });
     movie("His Girl Friday", "His.Girl.Friday.1940.mkv", 2.4 * GB, 50 * day, { cached: 0.6 * GB });
@@ -156,10 +159,24 @@ export class MockState {
     });
     s2e1.infoHash = hex(0x9200);
 
+    // One torrent holding two titles, complete and shared now and then.
+    for (const [i, [t, file]] of ([[sprite, "Sprite.Fright.2021.2160p.mp4"], [coffee, "Coffee.Run.2020.2160p.mp4"]] as const).entries()) {
+      const it = this.addItem(t, `Blender.Open.Movies/${file}`, (i + 1) * 1.1 * GB, { ago: 6 * day, fileIndex: i, peers: 5 });
+      it.infoHash = hex(0x9300);
+    }
+
     const cam = this.addTitle("Caminandes");
     [1, 2, 3].forEach((e) =>
       this.addItem(cam, `Caminandes ${e}.mp4`, 60 * MB * e, { ago: 25 * day, season: 1, episode: e, fileIndex: e - 1 }),
     );
+
+    // An invented show no metadata knows, with a double episode.
+    const harbor = this.addTitle("Harbor Lights", { kind: "show", match: "none", entry: null, localYear: 2021 });
+    const harborFiles = [
+      this.addItem(harbor, "Harbor.Lights.S01E01E02.mkv", 520 * MB, { ago: 10 * day, season: 1, episode: 1, episodeEnd: 2 }),
+      this.addItem(harbor, "Harbor.Lights.S01E03.mkv", 270 * MB, { ago: 10 * day, season: 1, episode: 3, fileIndex: 1 }),
+    ];
+    for (const it of harborFiles) it.infoHash = hex(0x9400);
 
     this.pending.push({ infoHash: hex(0x77ab), name: "Wing.It.2023.1080p.WEB", peers: 3, addedAt: now() - 40 });
   }
@@ -275,19 +292,23 @@ export class MockState {
       }),
     );
     for (const f of files) {
-      const key = `${f.season}/${f.episode}`;
-      const ep = map.get(key) ?? {
-        season: f.season ?? 0,
-        episode: f.episode ?? 0,
-        name: "",
-        overview: "",
-        airDate: null,
-        runtime: null,
-        stillUrl: null,
-        itemIds: [],
-      };
-      ep.itemIds.push(f.id);
-      map.set(key, ep);
+      const first = f.episode ?? 0;
+      // A file of several episodes is listed under each of them, as on the server.
+      for (let n = first; n <= Math.max(first, f.episodeEnd ?? first); n++) {
+        const key = `${f.season}/${n}`;
+        const ep = map.get(key) ?? {
+          season: f.season ?? 0,
+          episode: n,
+          name: "",
+          overview: "",
+          airDate: null,
+          runtime: null,
+          stillUrl: null,
+          itemIds: [],
+        };
+        ep.itemIds.push(f.id);
+        map.set(key, ep);
+      }
     }
     const out: Season[] = [];
     for (const ep of [...map.values()].sort((a, b) => a.season - b.season || a.episode - b.episode)) {

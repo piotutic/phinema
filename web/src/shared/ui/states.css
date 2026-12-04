@@ -1,0 +1,34 @@
+/* Full-page states: empty library, errors, not found. */
+
+.state {
+  position: relative;
+  min-height: calc(100vh - var(--tabbar));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.8rem;
+  padding: 3rem var(--pad);
+  overflow: hidden;
+}
+.state h1,
+.state h2 {
+  font-size: 2.2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.state p {
+  color: var(--muted);
+  max-width: 30rem;
+  font-size: 1.05rem;
+}
+.state .actions {
+  margin-top: 1rem;
+  justify-content: center;
+}
+.state-icon {
+  width: 3rem;
+  height: 3rem;
+  color: var(--accent);
+}

@@ -1,0 +1,61 @@
+/* The Add dialog and the drop target for .torrent files. */
+
+.add-row {
+  display: flex;
+  gap: 0.6rem;
+}
+.add-row .btn {
+  height: 2.75rem;
+}
+.add-or {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  color: var(--dim);
+  font-size: 0.8rem;
+  margin: 0.6rem 0 1rem;
+}
+.add-or::before,
+.add-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.add-file {
+  width: 100%;
+  height: 3.4rem;
+  border: 1px dashed var(--line-strong);
+  background: rgba(255, 255, 255, 0.04);
+}
+.add-hint {
+  text-align: center;
+  margin-top: 0.8rem;
+}
+
+.drop-target {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(9, 11, 15, 0.82);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+.drop-target > div {
+  display: grid;
+  justify-items: center;
+  gap: 0.8rem;
+  padding: 3rem 5rem;
+  border: 0.15rem dashed var(--accent);
+  border-radius: 1.5rem;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.drop-target .icon {
+  width: 3rem;
+  height: 3rem;
+  color: var(--accent);
+}

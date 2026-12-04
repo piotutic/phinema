@@ -1,0 +1,50 @@
+/* The page layout that browse, search, activity and settings share. */
+
+.page {
+  padding: 3.2rem var(--pad) 5rem;
+  max-width: 120rem;
+}
+.page-narrow {
+  max-width: calc(62rem + var(--pad) * 2);
+}
+.page-head {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 1.4rem;
+}
+.page-head h1 {
+  font-size: 2.4rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+.page-head .btn {
+  margin-left: auto;
+  align-self: center;
+}
+.page-count {
+  color: var(--muted);
+  font-weight: 600;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem 1rem;
+  margin-bottom: 1.2rem;
+}
+.empty-note {
+  color: var(--muted);
+  font-size: 1.05rem;
+  padding: 2rem 0;
+}
+
+@media (max-width: 700px) {
+  .page {
+    padding-top: 2rem;
+  }
+  .page-head h1 {
+    font-size: 1.9rem;
+  }
+}

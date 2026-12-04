@@ -95,6 +95,8 @@ func run(log *slog.Logger) error {
 	if ffmpeg == "" || ffprobe == "" {
 		log.Warn("ffmpeg or ffprobe not found; media info, subtitles, seek previews and conversion are disabled")
 	}
+	// One Tools for library and convert, so its process limits hold for both.
+	tools := media.NewTools(ffmpeg, ffprobe)
 
 	meta := metadata.New(metadata.Options{
 		Store:    db,
@@ -112,8 +114,7 @@ func run(log *slog.Logger) error {
 		Metadata: meta,
 		ThumbDir: thumbDir,
 		Settings: cfg,
-		FFmpeg:   ffmpeg,
-		FFprobe:  ffprobe,
+		Tools:    tools,
 		MediaDir: mediaDir,
 		Offline:  offline,
 		Logger:   log,
@@ -121,7 +122,7 @@ func run(log *slog.Logger) error {
 	defer lib.Close()
 
 	conv, err := convert.New(convert.Options{
-		Tools:    media.NewTools(ffmpeg, ffprobe),
+		Tools:    tools,
 		Source:   lib,
 		Dir:      filepath.Join(dataDir, "sessions"),
 		Settings: cfg,
@@ -183,6 +184,9 @@ func run(log *slog.Logger) error {
 	}
 
 	log.Info("shutting down")
+	// Subtitle extraction before the streams close under it: a run whose
+	// stream ended would look finished.
+	lib.StopSubtitles()
 	// Conversions first: their ffmpeg reads hold stream requests open.
 	conv.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

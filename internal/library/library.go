@@ -9,11 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,10 +58,10 @@ type Options struct {
 	ThumbDir string
 	// Settings supplies the cache limit. A change to it applies at once.
 	Settings *settings.Settings
-	// FFmpeg and FFprobe are the paths to ffmpeg and ffprobe, or "" when
-	// they are not installed. Thumbnails need ffmpeg; media info, subtitles
-	// and preview frames need both.
-	FFmpeg, FFprobe string
+	// Tools runs ffmpeg and ffprobe. Pass the one convert has, so their
+	// process limits hold for both. Thumbnails need ffmpeg; media info,
+	// subtitles and preview frames need both. Nil means neither is installed.
+	Tools *media.Tools
 	// MediaDir holds converted subtitles and preview frames, in a folder per
 	// item.
 	MediaDir string
@@ -83,7 +78,6 @@ type Library struct {
 	meta     *metadata.Service
 	thumbDir string
 	settings *settings.Settings
-	ffmpeg   string
 	tools    *media.Tools
 	mediaDir string
 	offline  bool
@@ -96,38 +90,15 @@ type Library struct {
 	mu       sync.Mutex
 	loopback string         // base URL ffmpeg reads streams from
 	thumbing map[int64]bool // thumbnails being made
+	notice   string         // see Status.Notice
 	evictMu  sync.Mutex
 
 	probes      flight              // probes and sidecar conversions in progress
 	previews    flight              // preview frames being made
 	probeFailed map[int64]probeFail // recent failed probes, per item
 	noPreview   map[previewKey]int64
-	jobs        map[int64]*extraction // embedded subtitle extractions
-}
-
-// Item is a library item with its live download state.
-type Item struct {
-	store.Item
-	Cached int64
-	Peers  int
-	// Next is the next episode of the same show (see nextEpisodes); 0 when
-	// there is none.
-	Next int64
-}
-
-// Pending is a torrent that is still fetching its metadata.
-type Pending struct {
-	InfoHash string
-	Name     string
-	Peers    int
-	AddedAt  int64
-}
-
-// Added is the result of adding a torrent.
-type Added struct {
-	InfoHash string
-	Name     string
-	Ready    bool
+	live        map[int64][]*liveRun // embedded subtitle extractions, per item
+	liveOff     bool                 // StopSubtitles was called
 }
 
 // Status is a summary for the settings screen.
@@ -139,6 +110,8 @@ type Status struct {
 	// needs ffprobe as well as ffmpeg.
 	Media   bool
 	Offline bool
+	// Notice is a problem with the library the owner should know of, or "".
+	Notice string
 }
 
 // New builds a Library. Call Start to restore torrents and begin background work.
@@ -148,14 +121,17 @@ func New(opts Options) *Library {
 	if log == nil {
 		log = slog.Default()
 	}
+	tools := opts.Tools
+	if tools == nil {
+		tools = media.NewTools("", "")
+	}
 	l := &Library{
 		store:    opts.Store,
 		engine:   opts.Engine,
 		meta:     opts.Metadata,
 		thumbDir: opts.ThumbDir,
 		settings: opts.Settings,
-		ffmpeg:   opts.FFmpeg,
-		tools:    media.NewTools(opts.FFmpeg, opts.FFprobe),
+		tools:    tools,
 		mediaDir: opts.MediaDir,
 		offline:  opts.Offline,
 		log:      log,
@@ -165,10 +141,16 @@ func New(opts Options) *Library {
 
 		probeFailed: map[int64]probeFail{},
 		noPreview:   map[previewKey]int64{},
-		jobs:        map[int64]*extraction{},
+		live:        map[int64][]*liveRun{},
 	}
-	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.Evict() })
+	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.evict() })
 	return l
+}
+
+func (l *Library) setNotice(s string) {
+	l.mu.Lock()
+	l.notice = s
+	l.mu.Unlock()
 }
 
 // SetLoopback tells the library the base URL of this server's own stream
@@ -179,8 +161,9 @@ func (l *Library) SetLoopback(base string) {
 	l.mu.Unlock()
 }
 
-// Start gives items from before titles existed their titles, reloads known
-// torrents into the engine and starts the eviction loop. Torrents with data
+// Start gives items from before titles existed their titles, reads the file
+// names read by an older parser again (see heal), reloads known torrents
+// into the engine and starts the eviction loop. Torrents with data
 // on disk are loaded so they keep seeding; ones that were evicted stay
 // unloaded until they are played again.
 func (l *Library) Start() error {
@@ -190,6 +173,12 @@ func (l *Library) Start() error {
 	}
 	if n > 0 {
 		l.log.Info("grouped library items into titles", "items", n)
+	}
+	if n, err = l.heal(); err != nil {
+		return fmt.Errorf("read file names again: %w", err)
+	}
+	if n > 0 {
+		l.log.Info("read file names again", "items", n)
 	}
 	l.meta.Wake()
 
@@ -225,7 +214,7 @@ func (l *Library) Start() error {
 			case <-l.ctx.Done():
 				return
 			case <-tick.C:
-				l.Evict()
+				l.evict()
 			}
 		}
 	}()
@@ -238,551 +227,29 @@ func (l *Library) Close() {
 	l.wg.Wait()
 }
 
-// AddMagnet adds a torrent by magnet link. Its items appear once metadata has
-// been fetched from peers.
-func (l *Library) AddMagnet(uri string) (Added, error) {
-	infoHash, name, err := l.engine.AddMagnet(uri)
-	if err != nil {
-		return Added{}, fmt.Errorf("%w: %v", ErrInvalid, err)
-	}
-	if existing, err := l.store.Torrent(infoHash); err == nil && existing.MetaInfo != nil {
-		// Already in the library: hand the engine the metadata we have, so it
-		// does not wait to fetch it from peers again.
-		if _, err := l.engine.AddTorrentFile(existing.MetaInfo); err != nil {
-			return Added{}, err
-		}
-		return Added{InfoHash: infoHash, Name: existing.Name, Ready: true}, nil
-	}
-	err = l.store.AddTorrent(store.Torrent{
-		InfoHash: infoHash, Name: name, Magnet: strings.TrimSpace(uri), AddedAt: now(),
-	})
-	if err != nil {
-		return Added{}, err
-	}
-	l.awaitMeta(infoHash)
-	return Added{InfoHash: infoHash, Name: name}, nil
-}
-
-// AddTorrentFile adds a torrent from the contents of a .torrent file.
-func (l *Library) AddTorrentFile(data []byte) (Added, error) {
-	meta, err := l.engine.AddTorrentFile(data)
-	if err != nil {
-		return Added{}, fmt.Errorf("%w: %v", ErrInvalid, err)
-	}
-	if err := l.store.AddTorrent(store.Torrent{InfoHash: meta.InfoHash, Name: meta.Name, AddedAt: now()}); err != nil {
-		return Added{}, err
-	}
-	if err := l.adopt(meta); err != nil {
-		return Added{}, err
-	}
-	return Added{InfoHash: meta.InfoHash, Name: meta.Name, Ready: true}, nil
-}
-
-// awaitMeta waits in the background for a magnet's metadata, then turns its
-// video files into library items.
-func (l *Library) awaitMeta(infoHash string) {
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
-		meta, err := l.engine.WaitMeta(l.ctx, infoHash)
-		if err != nil {
-			return // removed or shutting down
-		}
-		if err := l.adopt(meta); err != nil {
-			l.log.Error("could not store torrent metadata", "infoHash", infoHash, "error", err)
-			return
-		}
-		l.log.Info("metadata fetched", "infoHash", infoHash, "name", meta.Name)
-	}()
-}
-
-// adopt stores a torrent's metadata and creates items for its video files.
-func (l *Library) adopt(meta engine.Meta) error {
-	if err := l.store.SetTorrentMeta(meta.InfoHash, meta.Name, meta.TorrentFile); err != nil {
-		return err
-	}
-	if err := l.store.AddItems(itemsFor(meta, now()), metadata.Normalize); err != nil {
-		return err
-	}
-	l.meta.Wake()
-	return nil
-}
-
-// itemsFor picks the files of a torrent that belong in the library: videos,
-// minus small "sample" clips that sit next to a full-length file.
-func itemsFor(meta engine.Meta, addedAt int64) []store.Item {
-	var largest int64
-	for _, f := range meta.Files {
-		if f.Video && f.Size > largest {
-			largest = f.Size
-		}
-	}
-	var items []store.Item
-	for _, f := range meta.Files {
-		if !f.Video {
-			continue
-		}
-		if strings.Contains(strings.ToLower(f.Path), "sample") && f.Size < largest/4 {
-			continue
-		}
-		p := ParseName(f.Path, meta.Name)
-		items = append(items, store.Item{
-			InfoHash: meta.InfoHash, FileIndex: f.Index, Path: f.Path, Size: f.Size,
-			Title: p.Title, Year: p.Year, Kind: p.Kind, Season: p.Season, Episode: p.Episode,
-			AddedAt: addedAt,
-		})
-	}
-	return items
-}
-
-// Snapshot returns every item with live download state, and the torrents
-// still waiting for metadata.
-func (l *Library) Snapshot() ([]Item, []Pending, error) {
-	stored, err := l.store.Items()
-	if err != nil {
-		return nil, nil, err
-	}
-	torrents, err := l.store.Torrents()
-	if err != nil {
-		return nil, nil, err
-	}
-	stats := l.engine.Stats()
-
-	next := nextEpisodes(stored)
-	items := make([]Item, 0, len(stored))
-	for _, it := range stored {
-		items = append(items, withStats(it, stats, next))
-	}
-	pending := []Pending{}
-	for _, t := range torrents {
-		if t.MetaInfo == nil {
-			pending = append(pending, Pending{
-				InfoHash: t.InfoHash, Name: t.Name, Peers: stats[t.InfoHash].Peers, AddedAt: t.AddedAt,
-			})
-		}
-	}
-	return items, pending, nil
-}
-
-// Item returns one item with live download state.
-func (l *Library) Item(id int64) (Item, error) {
-	it, err := l.store.Item(id)
-	if err != nil {
-		return Item{}, mapErr(err)
-	}
-	all, err := l.store.Items()
-	if err != nil {
-		return Item{}, err
-	}
-	return withStats(it, l.engine.Stats(), nextEpisodes(all)), nil
-}
-
-func withStats(it store.Item, stats map[string]engine.Stats, next map[int64]int64) Item {
-	out := Item{Item: it, Next: next[it.ID]}
-	if s, ok := stats[it.InfoHash]; ok {
-		out.Peers = s.Peers
-		if it.FileIndex < len(s.FileCompleted) {
-			out.Cached = s.FileCompleted[it.FileIndex]
-		}
-	}
-	return out
-}
-
-// ItemPatch holds the item fields a user may change; nil leaves one as it is.
-type ItemPatch struct {
-	Title  *string
-	Pinned *bool
-}
-
-// UpdateItem changes whether an item is kept, or renames it. A file's name
-// says which title it belongs to, so a renamed item moves to the title of
-// that name (and its year, for a movie), which is created and looked up when
-// there is none; the title it leaves is deleted when it was its last item.
-func (l *Library) UpdateItem(id int64, patch ItemPatch) (Item, error) {
-	if patch.Title != nil {
-		title := strings.TrimSpace(*patch.Title)
-		if title == "" {
-			return Item{}, fmt.Errorf("%w: title cannot be empty", ErrInvalid)
-		}
-		gone, err := l.store.RetitleItem(id, title, metadata.Normalize, now())
-		if err != nil {
-			return Item{}, mapErr(err)
-		}
-		l.meta.Forget(gone...)
-		l.meta.Wake()
-	}
-	if patch.Pinned != nil {
-		if err := l.store.SetPinned(id, *patch.Pinned); err != nil {
-			return Item{}, mapErr(err)
-		}
-	}
-	return l.Item(id)
-}
-
-// DeleteItem removes an item. When it was the last item of its torrent, the
-// torrent and its cached data are removed too, and when it was the last of
-// its title, the title and its images.
-func (l *Library) DeleteItem(id int64) error {
-	infoHash, remaining, gone, err := l.store.DeleteItem(id)
-	if err != nil {
-		return mapErr(err)
-	}
-	l.removeThumb(id)
-	l.forgetMedia(id)
-	l.meta.Forget(gone...)
-	if remaining == 0 {
-		return l.DeleteTorrent(infoHash)
-	}
-	return nil
-}
-
-// DeleteTitle removes a title with all its items: each torrent left without
-// items goes with its cached data (see DeleteItem), and the title goes with
-// its last item.
-func (l *Library) DeleteTitle(id int64) error {
-	if _, err := l.store.Title(id); err != nil {
-		return mapErr(err)
-	}
-	items, err := l.store.Items()
-	if err != nil {
-		return err
-	}
-	for _, it := range items {
-		if it.TitleID != id {
-			continue
-		}
-		if err := l.DeleteItem(it.ID); err != nil && !errors.Is(err, ErrNotFound) {
-			return err
-		}
-	}
-	return nil
-}
-
-// DeleteTorrent removes a torrent, its items and its cached data, and the
-// titles left without items.
-func (l *Library) DeleteTorrent(infoHash string) error {
-	items, err := l.store.Items()
-	if err != nil {
-		return err
-	}
-	gone, err := l.store.DeleteTorrent(infoHash)
-	if err != nil {
-		return mapErr(err)
-	}
-	l.meta.Forget(gone...)
-	for _, it := range items {
-		if it.InfoHash == infoHash {
-			l.removeThumb(it.ID)
-			l.forgetMedia(it.ID)
-		}
-	}
-	if err := l.engine.Purge(infoHash); err != nil && !errors.Is(err, engine.ErrNotFound) {
-		return err
-	}
-	return nil
-}
-
-// Titles returns every title with its counts.
-func (l *Library) Titles() ([]store.Title, error) {
-	return l.store.Titles()
-}
-
-// TitleDetail is a title with its cast, its known episodes and its items.
-type TitleDetail struct {
-	store.Title
-	Cast     []store.Credit
-	Episodes []store.Episode
-	Items    []Item
-}
-
-// Title returns one title in full.
-func (l *Library) Title(id int64) (TitleDetail, error) {
-	t, err := l.store.Title(id)
-	if err != nil {
-		return TitleDetail{}, mapErr(err)
-	}
-	d := TitleDetail{Title: t, Items: []Item{}}
-	if d.Cast, err = l.store.Credits(id); err != nil {
-		return TitleDetail{}, err
-	}
-	if d.Episodes, err = l.store.Episodes(id); err != nil {
-		return TitleDetail{}, err
-	}
-	items, err := l.store.Items()
-	if err != nil {
-		return TitleDetail{}, err
-	}
-	stats := l.engine.Stats()
-	next := nextEpisodes(items)
-	for _, it := range items {
-		if it.TitleID == id {
-			d.Items = append(d.Items, withStats(it, stats, next))
-		}
-	}
-	return d, nil
-}
-
-// UpdateTitle corrects a title's name and year, which drops its match so it
-// is looked up again under the new name. When a title of that name and year
-// already exists, the two are merged. It returns the title the items now
-// belong to.
-func (l *Library) UpdateTitle(id int64, name string, year *int) (TitleDetail, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return TitleDetail{}, fmt.Errorf("%w: title cannot be empty", ErrInvalid)
-	}
-	if year != nil && (*year < 1870 || *year > 2200) {
-		return TitleDetail{}, fmt.Errorf("%w: year must be from 1870 to 2200", ErrInvalid)
-	}
-	target, err := l.store.RenameTitle(id, name, metadata.Normalize(name), year, now())
-	if err != nil {
-		return TitleDetail{}, mapErr(err)
-	}
-	// Either the title is gone (merged) or its metadata was dropped: its
-	// images are no longer used.
-	l.meta.Forget(id)
-	l.meta.Wake()
-	return l.Title(target)
-}
-
-// Open returns a stream for one file, loading the torrent into the engine
-// first if it was evicted or has not been used since startup.
-func (l *Library) Open(ctx context.Context, infoHash string, index int) (*engine.Stream, error) {
-	if !l.engine.Loaded(infoHash) {
-		t, err := l.store.Torrent(infoHash)
-		if err != nil {
-			return nil, mapErr(err)
-		}
-		if t.MetaInfo == nil {
-			return nil, engine.ErrNotReady
-		}
-		if _, err := l.engine.AddTorrentFile(t.MetaInfo); err != nil {
-			return nil, err
-		}
-	}
-	s, err := l.engine.Open(ctx, infoHash, index)
-	if errors.Is(err, engine.ErrNotFound) {
-		return nil, ErrNotFound
-	}
-	return s, err
-}
-
-// OpenCached returns a reader over the downloaded part of one file (see
-// engine.OpenCached). Unlike Open it does not load an unloaded torrent.
-func (l *Library) OpenCached(infoHash string, index int) (*engine.Stream, error) {
-	s, err := l.engine.OpenCached(infoHash, index)
-	if errors.Is(err, engine.ErrNotFound) {
-		return nil, ErrNotFound
-	}
-	return s, err
-}
-
-// SetProgress records how far an item has been watched.
-func (l *Library) SetProgress(id int64, position, duration float64) error {
-	if !(duration > 0) || position < 0 || position > duration+1 {
-		return fmt.Errorf("%w: position and duration must be positive numbers", ErrInvalid)
-	}
-	it, err := l.store.Item(id)
-	if err != nil {
-		return mapErr(err)
-	}
-	err = l.store.SetProgress(id, store.Progress{Position: position, Duration: duration, UpdatedAt: now()})
-	if err != nil {
-		return mapErr(err)
-	}
-	if it.ThumbAt == 0 && position >= min(thumbAfter, duration/2) {
-		l.makeThumb(it, position)
-	}
-	return nil
-}
-
-// ThumbPath returns the thumbnail file for an item, if one has been made.
-func (l *Library) ThumbPath(id int64) (string, error) {
-	it, err := l.store.Item(id)
-	if err != nil {
-		return "", mapErr(err)
-	}
-	if it.ThumbAt == 0 {
-		return "", ErrNotFound
-	}
-	return l.thumbFile(id), nil
-}
-
-func (l *Library) thumbFile(id int64) string {
-	return filepath.Join(l.thumbDir, strconv.FormatInt(id, 10)+".jpg")
-}
-
-func (l *Library) removeThumb(id int64) {
-	_ = os.Remove(l.thumbFile(id))
-}
-
-// makeThumb grabs one frame at the given position in the background. The
-// viewer has just watched that part, so its data is already in the cache.
-func (l *Library) makeThumb(it store.Item, position float64) {
-	l.mu.Lock()
-	base := l.loopback
-	busy := l.thumbing[it.ID]
-	if l.ffmpeg != "" && base != "" && !busy {
-		l.thumbing[it.ID] = true
-	}
-	l.mu.Unlock()
-	if l.ffmpeg == "" || base == "" || busy {
-		return
-	}
-
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
-		defer func() {
-			l.mu.Lock()
-			delete(l.thumbing, it.ID)
-			l.mu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(l.ctx, time.Minute)
-		defer cancel()
-
-		out := l.thumbFile(it.ID)
-		tmp := out + ".tmp.jpg"
-		src := fmt.Sprintf("%s/stream/%s/%d", base, it.InfoHash, it.FileIndex)
-		cmd := exec.CommandContext(ctx, l.ffmpeg,
-			"-nostdin", "-loglevel", "error",
-			"-ss", strconv.FormatFloat(position, 'f', 2, 64),
-			"-i", src,
-			"-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4",
-			"-y", tmp)
-		if msg, err := cmd.CombinedOutput(); err != nil {
-			os.Remove(tmp)
-			l.log.Warn("thumbnail failed", "item", it.ID, "error", err, "ffmpeg", strings.TrimSpace(string(msg)))
-			return
-		}
-		if err := os.Rename(tmp, out); err != nil {
-			os.Remove(tmp)
-			l.log.Warn("thumbnail failed", "item", it.ID, "error", err)
-			return
-		}
-		if err := l.store.SetThumb(it.ID, now()); err != nil {
-			l.log.Warn("thumbnail not recorded", "item", it.ID, "error", err)
-		}
-	}()
-}
-
-// CacheLimit returns the cache size limit in bytes.
-func (l *Library) CacheLimit() int64 {
-	return int64(settings.Get(l.settings, settings.CacheLimitGB) * float64(bytesPerGB))
-}
-
-// bytesPerGB is the unit of the cache limit setting; tests shrink it.
-var bytesPerGB int64 = 1 << 30
-
 // Status summarises cache use.
 func (l *Library) Status() Status {
 	var used int64
 	for _, s := range l.engine.Stats() {
 		used += s.Completed
 	}
-	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.ffmpeg != "", Media: l.tools.Available(), Offline: l.offline}
+	l.mu.Lock()
+	notice := l.notice
+	l.mu.Unlock()
+	return Status{CacheUsed: used, CacheLimit: l.cacheLimit(), FFmpeg: l.tools.ThumbnailsAvailable(), Media: l.tools.Available(), Offline: l.offline, Notice: notice}
 }
 
-// Evict brings the cache back under its limit by deleting the data of the
-// least recently watched torrents. Torrents with a kept item, an open stream
-// or recent playback are left alone. Evicted items stay in the library and
-// download again when played. It returns the info hashes it evicted.
-func (l *Library) Evict() []string {
-	l.evictMu.Lock()
-	defer l.evictMu.Unlock()
-
-	limit := l.CacheLimit()
-	stats := l.engine.Stats()
-	var used int64
-	for _, s := range stats {
-		used += s.Completed
-	}
-	if used <= limit {
-		return nil
-	}
-
-	items, err := l.store.Items()
-	if err != nil {
-		l.log.Error("eviction: read items", "error", err)
-		return nil
-	}
-	torrents, err := l.store.Torrents()
-	if err != nil {
-		l.log.Error("eviction: read torrents", "error", err)
-		return nil
-	}
-
-	type candidate struct {
-		infoHash    string
-		size        int64
-		lastWatched int64
-	}
-	pinned := map[string]bool{}
-	lastWatched := map[string]int64{}
-	for _, t := range torrents {
-		lastWatched[t.InfoHash] = t.AddedAt
-	}
-	for _, it := range items {
-		if it.Pinned {
-			pinned[it.InfoHash] = true
-		}
-		if it.Progress != nil && it.Progress.UpdatedAt > lastWatched[it.InfoHash] {
-			lastWatched[it.InfoHash] = it.Progress.UpdatedAt
-		}
-	}
-
-	cutoff := timeNow().Add(-recentlyWatched).Unix()
-	var candidates []candidate
-	for infoHash, s := range stats {
-		watched, known := lastWatched[infoHash]
-		if !known || s.Completed == 0 || pinned[infoHash] || l.engine.Streaming(infoHash) {
-			continue
-		}
-		if watched > cutoff && hasProgress(items, infoHash) {
-			continue
-		}
-		candidates = append(candidates, candidate{infoHash, s.Completed, watched})
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].lastWatched != candidates[j].lastWatched {
-			return candidates[i].lastWatched < candidates[j].lastWatched
-		}
-		return candidates[i].infoHash < candidates[j].infoHash
-	})
-
-	var evicted []string
-	for _, c := range candidates {
-		if used <= limit {
-			break
-		}
-		if err := l.engine.Purge(c.infoHash); err != nil {
-			l.log.Error("eviction failed", "infoHash", c.infoHash, "error", err)
-			continue
-		}
-		used -= c.size
-		evicted = append(evicted, c.infoHash)
-		for _, it := range items {
-			if it.InfoHash == c.infoHash {
-				l.removePreviews(it.ID)
-			}
-		}
-		l.log.Info("evicted from cache", "infoHash", c.infoHash, "bytes", c.size)
-	}
-	return evicted
-}
-
-func hasProgress(items []store.Item, infoHash string) bool {
-	for _, it := range items {
-		if it.InfoHash == infoHash && it.Progress != nil {
-			return true
-		}
-	}
-	return false
-}
-
+// mapErr turns the store's and the engine's errors into the library's own,
+// so callers need to know neither package. Exported methods return their
+// errors through it, except Start, whose errors only stop the program.
+// Other errors pass unchanged.
 func mapErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
+	switch {
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, engine.ErrNotFound):
 		return ErrNotFound
+	case errors.Is(err, engine.ErrNotReady):
+		// The engine's words are what the caller shows.
+		return fmt.Errorf("%w: %v", ErrPending, err)
 	}
 	return err
 }
@@ -792,49 +259,4 @@ var timeNow = time.Now
 
 func now() int64 {
 	return timeNow().Unix()
-}
-
-// ImagePath returns the file of one of a title's images: its poster or
-// backdrop, the still of episode b of season a, or the photo of cast member a.
-func (l *Library) ImagePath(titleID int64, role string, a, b int) (string, error) {
-	var path string
-	switch role {
-	case metadata.Poster, metadata.Backdrop:
-		t, err := l.store.Title(titleID)
-		if err != nil {
-			return "", mapErr(err)
-		}
-		path = t.Poster
-		if role == metadata.Backdrop {
-			path = t.Backdrop
-		}
-	case metadata.Still:
-		eps, err := l.store.Episodes(titleID)
-		if err != nil {
-			return "", err
-		}
-		for _, e := range eps {
-			if e.Season == a && e.Episode == b {
-				path = e.Still
-			}
-		}
-	case metadata.Profile:
-		cast, err := l.store.Credits(titleID)
-		if err != nil {
-			return "", err
-		}
-		for _, c := range cast {
-			if c.Position == a {
-				path = c.Photo
-			}
-		}
-	}
-	if path == "" {
-		return "", ErrNotFound
-	}
-	file, err := l.meta.ImageFile(titleID, role, path)
-	if err != nil {
-		return "", ErrNotFound
-	}
-	return file, nil
 }

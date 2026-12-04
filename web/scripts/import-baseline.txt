@@ -1,0 +1,6 @@
+# Legacy import-rule violations (docs/ARCHITECTURE.md, Web), checked by
+# check-imports.mjs. A violation not listed here fails, and so does a line
+# that no longer occurs, so this list shrinks as the move map lands. Add a
+# line only as "Changing the baseline or a budget" in docs/ARCHITECTURE.md
+# allows, with the reason in the commit message.
+

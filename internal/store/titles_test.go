@@ -225,6 +225,134 @@ func TestGrouping(t *testing.T) {
 	}
 }
 
+// TestDoubleEpisodeCounts checks that a file of two episodes keeps its last
+// episode and counts as both.
+func TestDoubleEpisodeCounts(t *testing.T) {
+	s := openStore(t)
+	if err := s.AddTorrent(Torrent{InfoHash: "p", AddedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	err := s.AddItems([]Item{
+		{InfoHash: "p", FileIndex: 0, Path: "a.mkv", Size: 1, Title: "Pioneer One", Kind: "episode",
+			Season: ip(1), Episode: ip(1), EpisodeEnd: ip(2), AddedAt: 1},
+		{InfoHash: "p", FileIndex: 1, Path: "b.mkv", Size: 1, Title: "Pioneer One", Kind: "episode",
+			Season: ip(1), Episode: ip(3), AddedAt: 1},
+	}, nameKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := must(s.Items())
+	byIndex := map[int]Item{}
+	for _, it := range items {
+		byIndex[it.FileIndex] = it
+	}
+	if e := byIndex[0].EpisodeEnd; e == nil || *e != 2 {
+		t.Errorf("end episode = %v, want 2", e)
+	}
+	if byIndex[1].EpisodeEnd != nil {
+		t.Errorf("single episode has an end: %v", *byIndex[1].EpisodeEnd)
+	}
+	show := must(s.Title(byIndex[0].TitleID))
+	if show.EpisodeCount != 3 || show.AvailableCount != 3 || show.ItemCount != 2 {
+		t.Errorf("show = %+v", show)
+	}
+}
+
+// TestReparse moves items to the titles of a new reading of their names and
+// keeps what hangs off their ids.
+func TestReparse(t *testing.T) {
+	s := openStore(t)
+	show := add(t, s, "a", "Pioneer One", nil, "episode", ip(2), ip(1))
+	if err := s.AddTorrent(Torrent{InfoHash: "b", AddedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	err := s.AddItems([]Item{
+		{InfoHash: "b", FileIndex: 0, Path: "Pioneer One - 101.avi", Size: 1, Title: "Pioneer One - 101", Kind: "movie", AddedAt: 1},
+		{InfoHash: "b", FileIndex: 1, Path: "Sintel.mkv", Size: 1, Title: "Sintel", Kind: "movie", AddedAt: 1},
+	}, nameKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var moved Item
+	for _, it := range must(s.Items()) {
+		if it.Path == "Pioneer One - 101.avi" {
+			moved = it
+		}
+	}
+	old := moved.TitleID
+	if err := s.SetPinned(moved.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetProgress(moved.ID, Progress{Position: 5, Duration: 10, UpdatedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+
+	moved.Title, moved.Kind, moved.Season, moved.Episode, moved.EpisodeEnd = "Pioneer One", "episode", ip(1), ip(1), ip(2)
+	gone, err := s.Reparse("b", []Item{moved}, nil, 3, nameKey, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gone) != 1 || gone[0] != old {
+		t.Errorf("gone = %v, want [%d]", gone, old)
+	}
+	got := must(s.Item(moved.ID))
+	if got.TitleID != show || got.Kind != "episode" || *got.Season != 1 || *got.EpisodeEnd != 2 ||
+		!got.Pinned || got.Progress == nil || got.Progress.Position != 5 || got.UserSet {
+		t.Errorf("item = %+v", got)
+	}
+	if tor := must(s.Torrent("b")); tor.ParsedWith != 3 {
+		t.Errorf("parsed with %d, want 3", tor.ParsedWith)
+	}
+	if tor := must(s.Torrent("a")); tor.ParsedWith != 0 {
+		t.Errorf("other torrent parsed with %d", tor.ParsedWith)
+	}
+	if n := len(must(s.Titles())); n != 2 {
+		t.Errorf("%d titles, want 2", n)
+	}
+
+	// Renaming an item marks it as set by the user.
+	if _, err := s.RetitleItem(moved.ID, "Pioneer Two", nameKey, 6); err != nil {
+		t.Fatal(err)
+	}
+	if !must(s.Item(moved.ID)).UserSet {
+		t.Error("renamed item not marked as set by the user")
+	}
+}
+
+// TestSetEpisode makes a film's file an episode of a show.
+func TestSetEpisode(t *testing.T) {
+	s := openStore(t)
+	show := add(t, s, "a", "Pioneer One", ip(2010), "episode", ip(1), ip(1))
+	film := add(t, s, "b", "Pioneer One - 102 - Quarantine", nil, "movie", nil, nil)
+	var id int64
+	for _, it := range must(s.Items()) {
+		if it.InfoHash == "b" {
+			id = it.ID
+		}
+	}
+	gone, err := s.SetEpisode(id, show, 1, 2, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gone) != 1 || gone[0] != film {
+		t.Errorf("gone = %v, want [%d]", gone, film)
+	}
+	it := must(s.Item(id))
+	if it.TitleID != show || it.Kind != "episode" || it.Title != "Pioneer One" || *it.Year != 2010 ||
+		*it.Season != 1 || *it.Episode != 2 || it.EpisodeEnd != nil || !it.UserSet {
+		t.Errorf("item = %+v", it)
+	}
+	if ti := must(s.Title(show)); ti.AvailableCount != 2 {
+		t.Errorf("show = %+v", ti)
+	}
+	if _, err := s.SetEpisode(id, 9999, 1, 1, 5); !errors.Is(err, ErrNotFound) {
+		t.Errorf("to a missing show: %v", err)
+	}
+	if _, err := s.SetEpisode(9999, show, 1, 1, 5); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a missing item: %v", err)
+	}
+}
+
 func TestRetitleAndDeleteRemoveEmptyTitles(t *testing.T) {
 	s := openStore(t)
 	old := add(t, s, "a", "Big Buck Bunny", ip(2008), "movie", nil, nil)

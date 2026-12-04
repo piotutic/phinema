@@ -1,7 +1,7 @@
 // The settings schema as the Go server declares it, with a locked setting, a
 // saved one waiting for a restart and a stored secret.
 
-import type { Setting, Settings, SettingValue } from "../src/api";
+import type { Setting, Settings, SettingValue } from "../src/shared/api/settings";
 
 type Def = Omit<Setting, "source" | "locked" | "value" | "set"> & { group: string; pattern?: RegExp };
 
@@ -13,7 +13,8 @@ const groups: [string, string][] = [
   ["server", "Server"],
 ];
 
-const lang = /^[a-z]{2,3}(-[A-Z]{2})?$/;
+// The shapes the server takes, in any case; it also checks the region is real.
+const lang = /^[a-z]{2,3}(-[a-z]{4})?(-([a-z]{2}|\d{3}))?$/i;
 
 const defs: Def[] = [
   { group: "playback", key: "playback.autoplay_next", type: "bool", label: "Play next episode", default: true, env: "PHINEMA_AUTOPLAY_NEXT",
@@ -38,7 +39,7 @@ const defs: Def[] = [
   { group: "metadata", key: "metadata.tmdb_key", type: "secret", label: "TMDB API key", env: "PHINEMA_TMDB_KEY",
     help: "Fetches posters, descriptions and cast. Sends the titles in your library to TMDB. Free key at themoviedb.org." },
   { group: "metadata", key: "metadata.language", type: "string", label: "Metadata language", default: "en-US", env: "PHINEMA_METADATA_LANGUAGE",
-    help: "For example en-US or pt-BR.", pattern: /^[a-z]{2}(-[A-Z]{2})?$/ },
+    help: "For example en-US or pt-BR.", pattern: /^[a-z]{2,3}(-[a-z]{2})?$/i },
   { group: "torrent", key: "torrent.peer_port", type: "int", label: "Peer port", min: 0, max: 65535, step: 1, default: 42069, env: "PHINEMA_PEER_PORT", restart: true,
     help: "Forward it on your router for more peers. 0 picks a random port." },
   { group: "torrent", key: "torrent.seed", type: "bool", label: "Seed", default: true, env: "PHINEMA_SEED", restart: true,
@@ -118,7 +119,7 @@ export class MockSettings {
       }
       const msg = check(d, raw);
       if (msg) errors[key] = msg;
-      else next[key] = raw as SettingValue;
+      else next[key] = (d.pattern && typeof raw === "string" && raw.trim() ? Intl.getCanonicalLocales(raw.trim())[0] : raw) as SettingValue;
     }
     if (Object.keys(errors).length) return errors;
     for (const [key, v] of Object.entries(next)) {
@@ -145,7 +146,7 @@ function check(d: Def, v: unknown): string | null {
       return d.options?.some((o) => o.value === v) ? null : "is not one of the choices";
     default:
       if (typeof v !== "string") return "must be text";
-      if (d.pattern && v !== "" && !d.pattern.test(v)) return "must be a language code such as en or pt-BR";
+      if (d.pattern && v.trim() !== "" && !d.pattern.test(v.trim())) return "must be a language code such as en or pt-BR";
       return null;
   }
 }

@@ -89,10 +89,7 @@ func startApp(t *testing.T, tools bool, env ...string) *app {
 	tmdb := testutil.NewFakeTMDB(t)
 	meta := metadata.New(metadata.Options{
 		Store: db, Settings: cfg, Dir: filepath.Join(dbDir, "metadata"), Logger: slog.New(slog.DiscardHandler),
-		Provider: metadata.NewTMDB(metadata.TMDBOptions{
-			Key:     func() string { return settings.Get(cfg, settings.TMDBKey) },
-			Version: "test", APIBase: tmdb.APIBase, ImageBase: tmdb.ImageBase, Retry: time.Millisecond,
-		}),
+		Version: "test", APIBase: tmdb.APIBase, ImageBase: tmdb.ImageBase, Retry: time.Millisecond,
 	})
 	meta.Start()
 	var ffmpeg, ffprobe string
@@ -101,15 +98,16 @@ func startApp(t *testing.T, tools bool, env ...string) *app {
 		ffprobe, _ = exec.LookPath("ffprobe")
 	}
 	mediaDir := filepath.Join(dbDir, "media")
+	mediaTools := media.NewTools(ffmpeg, ffprobe)
 	lib := library.New(library.Options{
 		Store: db, Engine: eng, Metadata: meta, ThumbDir: dbDir, MediaDir: mediaDir, Settings: cfg,
-		FFmpeg: ffmpeg, FFprobe: ffprobe, Offline: true,
+		Tools: mediaTools, Offline: true,
 	})
 	if err := lib.Start(); err != nil {
 		t.Fatal(err)
 	}
 	conv, err := convert.New(convert.Options{
-		Tools: media.NewTools(ffmpeg, ffprobe), Source: lib, Dir: filepath.Join(root, "sessions"), Settings: cfg,
+		Tools: mediaTools, Source: lib, Dir: filepath.Join(root, "sessions"), Settings: cfg,
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
@@ -337,6 +335,9 @@ func TestLibraryFlow(t *testing.T) {
 	if _, isBool := st["ffmpeg"].(bool); !isBool {
 		t.Errorf("status.ffmpeg = %v", st["ffmpeg"])
 	}
+	if n, ok := st["libraryNotice"]; !ok || n != "" {
+		t.Errorf("status.libraryNotice = %v, want \"\"", n)
+	}
 
 	// Unknown things are JSON 404s.
 	for _, path := range []string{
@@ -401,8 +402,20 @@ func TestMagnetFlow(t *testing.T) {
 	if len(lib.Pending) != 1 || lib.Pending[0]["infoHash"] != lonely || lib.Pending[0]["name"] != "Elephants Dream" {
 		t.Fatalf("pending: %+v", lib.Pending)
 	}
-	if status, _, _ := a.do("GET", "/stream/"+lonely+"/0", "", nil); status != http.StatusConflict {
-		t.Errorf("stream before metadata: status %d, want 409", status)
+	if status, _, got := a.do("GET", "/stream/"+lonely+"/0", "", nil); status != http.StatusConflict ||
+		strings.TrimSpace(string(got)) != `{"error":"torrent metadata not fetched yet"}` {
+		t.Errorf("stream before metadata: status %d, body %s; want 409", status, got)
+	}
+	if status, _, got := a.do("GET", "/stream/"+lonely+"/0?cached=1", "", nil); status != http.StatusConflict ||
+		strings.TrimSpace(string(got)) != `{"error":"torrent metadata not fetched yet"}` {
+		t.Errorf("cached stream before metadata: status %d, body %s; want 409", status, got)
+	}
+	if status, _, got := a.do("GET", "/stream/"+lonely+"/1", "", nil); status != http.StatusConflict {
+		t.Errorf("stream of a second file before metadata: status %d, body %s; want 409", status, got)
+	}
+	if status, _, got := a.do("GET", "/stream/"+strings.Repeat("ab", 20)+"/0", "", nil); status != http.StatusNotFound ||
+		strings.TrimSpace(string(got)) != `{"error":"not found"}` {
+		t.Errorf("stream of an unknown torrent: status %d, body %s; want 404", status, got)
 	}
 	if status, _, _ := a.do("DELETE", "/api/torrents/"+lonely, "", nil); status != http.StatusNoContent {
 		t.Fatalf("cancel: status %d", status)

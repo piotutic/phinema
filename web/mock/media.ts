@@ -1,9 +1,10 @@
 // Player data behind the mock API: media info, download stats, subtitles and
 // activity. Each kind of file gets a profile that puts the player in one of
-// its states: sidecar subtitles, embedded subtitles to prepare, a second
+// its states: sidecar subtitles, embedded subtitles being extracted, a second
 // audio track, sound the browser cannot play, video it cannot play.
 
-import type { AudioStream, Extraction, ItemStats, MediaInfo, SubtitleTrack, Transfer } from "../src/api";
+import type { Transfer } from "../src/shared/api/activity";
+import type { AudioStream, Extraction, ItemStats, MediaInfo, SubtitleTrack } from "../src/shared/api/playback";
 
 /** What the mock needs of an item. */
 export type MediaSource = {
@@ -37,19 +38,20 @@ function sidecar(id: number, n: number, language: string, extra: Partial<Subtitl
   };
 }
 
-function embedded(id: number, index: number, language: string, ready: boolean, extra: Partial<SubtitleTrack> = {}): SubtitleTrack {
+function embedded(id: number, index: number, language: string, extra: Partial<SubtitleTrack> = {}): SubtitleTrack {
   const image = extra.kind === "image";
   return {
     id: `e${index}`, source: "embedded", codec: image ? "hdmv_pgs_subtitle" : "subrip", kind: "text",
-    supported: !image, ready: !image && ready, language, title: "", default: false, forced: false, hearingImpaired: false,
+    supported: !image, ready: !image, language, title: "", default: false, forced: false, hearingImpaired: false,
     url: image ? null : `/api/items/${id}/subtitles/e${index}`, ...extra,
   };
 }
 
-const EXTRACT_MS = 9000;
+/** How long after it is first asked for an item's embedded track has cues. */
+const EXTRACT_MS = 3000;
 
 export class MockMedia {
-  /** When each item's embedded subtitles started extracting. */
+  /** When each item's embedded subtitles were first asked for. */
   private extracting = new Map<number, number>();
 
   private extraction(id: number): Extraction {
@@ -59,9 +61,14 @@ export class MockMedia {
     return progress >= 1 ? { state: "ready", progress: 1, error: null } : { state: "running", progress: Math.round(progress * 1e4) / 1e4, error: null };
   }
 
-  extract(id: number): Extraction {
+  /**
+   * Whether an item's embedded tracks are extracted whole. Until then the
+   * server answers with the cues so far, which the mock keeps empty so the
+   * player shows its loading state.
+   */
+  extracted(id: number): boolean {
     if (!this.extracting.has(id)) this.extracting.set(id, Date.now());
-    return this.extraction(id);
+    return this.extraction(id).state === "ready";
   }
 
   info(src: MediaSource): MediaInfo {
@@ -93,17 +100,16 @@ export class MockMedia {
       m.audio = [audio(1, "ac3", "en")];
       m.direct = { verdict: "no", reasons: [containerHint ?? "", m.audio[0]?.direct.reason ?? ""].filter(Boolean) };
     } else if (p.includes("sintel")) {
-      // Embedded subtitles to prepare, a picture-based track, and two audio tracks.
-      const ext = this.extraction(src.id);
-      const ready = ext.state === "ready";
+      // Embedded subtitles extracted while watched, a picture-based track,
+      // and two audio tracks.
       m.audio = [audio(1, "aac", "en", { title: "Stereo" }), audio(2, "ac3", "en", { title: "Surround", default: false })];
       m.subtitles = [
-        embedded(src.id, 3, "en", ready),
-        embedded(src.id, 4, "en", ready, { hearingImpaired: true, title: "SDH" }),
-        embedded(src.id, 5, "es", ready),
-        embedded(src.id, 6, "de", false, { kind: "image" }),
+        embedded(src.id, 3, "en"),
+        embedded(src.id, 4, "en", { hearingImpaired: true, title: "SDH" }),
+        embedded(src.id, 5, "es"),
+        embedded(src.id, 6, "de", { kind: "image" }),
       ];
-      m.subtitleExtraction = ext;
+      m.subtitleExtraction = this.extraction(src.id);
     } else if (p.includes("tears.of.steel")) {
       m.subtitles = [
         sidecar(src.id, 1, "en"),
@@ -143,11 +149,17 @@ export class MockMedia {
       const size = files.reduce((n, f) => n + f.size, 0);
       const completed = files.reduce((n, f) => n + f.cached, 0);
       const peers = Math.max(...files.map((f) => f.peers));
+      // Like the server, only torrents in the engine: here, those with peers.
+      if (peers === 0) return [];
       const downloading = completed < size && peers > 0;
       const downloadRate = downloading ? Math.round((0.8 + Math.random() * 3) * 1024 ** 2) : 0;
-      const uploadRate = peers > 0 ? Math.round(Math.random() * 300 * 1024) : 0;
+      // A complete torrent shares in bursts, so its state flips between polls.
+      const sharing = peers > 0 && (downloading || Math.random() < 0.4);
+      const uploadRate = sharing ? Math.round((1 + Math.random() * 300) * 1024) : 0;
+      // The torrent's own name: its folder when it has one.
+      const name = first.path.includes("/") ? (first.path.split("/")[0] ?? first.name) : first.name;
       return [{
-        infoHash: first.infoHash, name: first.name, size, completed, peers, seeders: Math.max(0, peers - 2),
+        infoHash: first.infoHash, name, size, completed, peers, seeders: Math.max(0, peers - 2),
         state: downloading ? "downloading" : uploadRate > 0 ? "seeding" : "idle",
         downloadRate, uploadRate, streaming: false, itemIds: files.map((f) => f.id),
       } satisfies Transfer];
@@ -158,7 +170,6 @@ export class MockMedia {
   vtt(src: MediaSource, track: string): string | null {
     const t = this.info(src).subtitles.find((s) => s.id === track);
     if (!t || !t.url) return null;
-    if (t.source === "embedded" && !t.ready) return null;
     const words: Record<string, [string, string]> = {
       en: ["Line", "Mock subtitles for checking timing and size."],
       de: ["Zeile", "Untertitel zum Prüfen von Timing und Größe."],

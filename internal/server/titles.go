@@ -3,17 +3,14 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"os"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/piotutic/phinema/internal/library"
 	"github.com/piotutic/phinema/internal/metadata"
-	"github.com/piotutic/phinema/internal/store"
 )
 
 // titleJSON is a title as listed in the library. The counts are for shows
@@ -90,22 +87,16 @@ func imageURL(base, providerPath string) *string {
 	return &u
 }
 
-func toTitleJSON(t store.Title) titleJSON {
+func toTitleJSON(t library.Title) titleJSON {
 	base := fmt.Sprintf("/api/titles/%d/", t.ID)
-	out := titleJSON{
+	return titleJSON{
 		ID: t.ID, Kind: t.Kind, Title: t.Title, Year: t.Year, LocalTitle: t.LocalTitle, LocalYear: t.LocalYear,
 		Overview: t.Overview, Runtime: t.Runtime, Genres: t.Genres, Rating: t.Rating,
 		PosterURL: imageURL(base+metadata.Poster, t.Poster), Backdrop: imageURL(base+metadata.Backdrop, t.Backdrop),
 		Match: t.Match, Provider: t.Provider, ProviderID: t.ProviderID,
 		ItemCount: t.ItemCount, AddedAt: t.AddedAt,
+		Seasons: t.SeasonCount, Episodes: t.EpisodeCount, Available: t.AvailableCount,
 	}
-	if out.Genres == nil {
-		out.Genres = []string{}
-	}
-	if t.Kind == store.Show {
-		out.Seasons, out.Episodes, out.Available = &t.SeasonCount, &t.EpisodeCount, &t.AvailableCount
-	}
-	return out
 }
 
 func toTitleDetailJSON(d library.TitleDetail) titleDetailJSON {
@@ -123,47 +114,20 @@ func toTitleDetailJSON(d library.TitleDetail) titleDetailJSON {
 	for _, it := range d.Items {
 		out.Items = append(out.Items, toItemJSON(it))
 	}
-	if d.Kind != store.Show {
+	if d.Seasons == nil {
 		return out
 	}
-
-	// Every episode the provider knows, plus any file of an episode it does
-	// not, grouped by season.
-	type key struct{ season, episode int }
-	eps := map[key]*episodeJSON{}
-	for _, e := range d.Episodes {
-		ej := &episodeJSON{
-			Episode: e.Episode, Name: e.Name, Overview: e.Overview, Runtime: e.Runtime, ItemIDs: []int64{},
-			StillURL: imageURL(fmt.Sprintf("/api/titles/%d/seasons/%d/episodes/%d/still", d.ID, e.Season, e.Episode), e.Still),
+	out.Seasons = make([]seasonJSON, 0, len(d.Seasons))
+	for _, s := range d.Seasons {
+		sj := seasonJSON{Season: s.Season, Episodes: make([]episodeJSON, 0, len(s.Episodes))}
+		for _, e := range s.Episodes {
+			sj.Episodes = append(sj.Episodes, episodeJSON{
+				Episode: e.Episode.Episode, Name: e.Name, Overview: e.Overview, AirDate: nonEmpty(e.AirDate),
+				Runtime: e.Runtime, ItemIDs: e.ItemIDs,
+				StillURL: imageURL(fmt.Sprintf("/api/titles/%d/seasons/%d/episodes/%d/still", d.ID, e.Season, e.Episode.Episode), e.Still),
+			})
 		}
-		if e.AirDate != "" {
-			ej.AirDate = &e.AirDate
-		}
-		eps[key{e.Season, e.Episode}] = ej
-	}
-	for _, it := range d.Items {
-		if it.Season == nil || it.Episode == nil {
-			continue
-		}
-		k := key{*it.Season, *it.Episode}
-		if eps[k] == nil {
-			eps[k] = &episodeJSON{Episode: k.episode, ItemIDs: []int64{}}
-		}
-		eps[k].ItemIDs = append(eps[k].ItemIDs, it.ID)
-	}
-	keys := slices.SortedFunc(maps.Keys(eps), func(a, b key) int {
-		if a.season != b.season {
-			return a.season - b.season
-		}
-		return a.episode - b.episode
-	})
-	out.Seasons = []seasonJSON{}
-	for _, k := range keys {
-		if n := len(out.Seasons); n == 0 || out.Seasons[n-1].Season != k.season {
-			out.Seasons = append(out.Seasons, seasonJSON{Season: k.season, Episodes: []episodeJSON{}})
-		}
-		last := &out.Seasons[len(out.Seasons)-1]
-		last.Episodes = append(last.Episodes, *eps[k])
+		out.Seasons = append(out.Seasons, sj)
 	}
 	return out
 }
@@ -197,27 +161,21 @@ func (s *Server) patchTitle(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	cur, err := s.lib.Title(id)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	name, year := cur.LocalTitle, cur.LocalYear
-	if req.Title != nil {
-		name = *req.Title
-	}
-	if len(req.Year) > 0 {
-		year = nil
-		if string(req.Year) != "null" {
-			var y int
-			if json.Unmarshal(req.Year, &y) != nil {
-				writeError(w, http.StatusBadRequest, "year must be a whole number or null")
+	patch := library.TitlePatch{Title: req.Title, SetYear: len(req.Year) > 0}
+	if patch.SetYear && string(req.Year) != "null" {
+		var y int
+		if json.Unmarshal(req.Year, &y) != nil {
+			// A missing title answers 404 before a bad body answers 400.
+			if _, err := s.lib.Title(id); err != nil {
+				s.fail(w, err)
 				return
 			}
-			year = &y
+			writeError(w, http.StatusBadRequest, "year must be a whole number or null")
+			return
 		}
+		patch.Year = &y
 	}
-	d, err := s.lib.UpdateTitle(id, name, year)
+	d, err := s.lib.UpdateTitle(id, patch)
 	if err != nil {
 		s.fail(w, err)
 		return

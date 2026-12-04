@@ -58,10 +58,7 @@ func newEnv(t *testing.T, key string) *env {
 func (e *env) service() *Service {
 	svc := New(Options{
 		Store: e.store, Settings: e.cfg, Dir: e.dir, Logger: slog.New(slog.DiscardHandler),
-		Provider: NewTMDB(TMDBOptions{
-			Key:     func() string { return settings.Get(e.cfg, settings.TMDBKey) },
-			APIBase: e.tmdb.APIBase, ImageBase: e.tmdb.ImageBase, Retry: time.Millisecond,
-		}),
+		APIBase: e.tmdb.APIBase, ImageBase: e.tmdb.ImageBase, Retry: time.Millisecond,
 	})
 	e.t.Cleanup(svc.Close)
 	return svc
@@ -179,6 +176,40 @@ func TestMatchFlow(t *testing.T) {
 	e.service().sweep()
 	if n := len(e.tmdb.Requests()); n != before {
 		t.Errorf("a restart made %d requests", n-before)
+	}
+}
+
+// TestMatchRetriesWithoutLastSegment checks that a name with a description
+// after a dash ("Name - Genre") is looked up again without it.
+func TestMatchRetriesWithoutLastSegment(t *testing.T) {
+	e := newEnv(t, testutil.TMDBKey)
+	id := e.add("s", movie("Sintel - Fantasy Adventure", 2010))
+	none := e.add("n", movie("Cosmos Laundromat - Sintel", 2015))
+	e.svc.sweep()
+	if ti := e.title(id); ti.Match != store.MatchAuto || ti.ProviderID == nil || *ti.ProviderID != testutil.TMDBSintel {
+		t.Fatalf("title = %+v", ti)
+	}
+	if _, q, ok, err := e.svc.search(context.Background(), e.title(id), "en-US"); !ok || err != nil || q != "Sintel" {
+		t.Errorf("search reports query %q, %v, %v; want Sintel", q, ok, err)
+	}
+	// Only the last segment is dropped: the start of the name must match.
+	if ti := e.title(none); ti.Match != store.MatchNone {
+		t.Errorf("title = %+v", ti)
+	}
+}
+
+func TestForgetOthers(t *testing.T) {
+	e := newEnv(t, "")
+	for _, d := range []string{"1", "2", "notes"} {
+		if err := os.MkdirAll(filepath.Join(e.dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.svc.ForgetOthers(map[int64]bool{1: true})
+	for d, want := range map[string]bool{"1": true, "2": false, "notes": true} {
+		if _, err := os.Stat(filepath.Join(e.dir, d)); (err == nil) != want {
+			t.Errorf("%s kept = %v, want %v", d, err == nil, want)
+		}
 	}
 }
 

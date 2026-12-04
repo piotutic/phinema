@@ -13,32 +13,32 @@ import (
 	"time"
 )
 
-// Qualities a conversion can aim for. Original keeps the source's size and,
+// Qualities a conversion can aim for. original keeps the source's size and,
 // where the browser can decode it, its video stream as it is.
 const (
-	Original = "original"
-	Q1080    = "1080p"
-	Q720     = "720p"
-	Q480     = "480p"
+	original = "original"
+	q1080    = "1080p"
+	q720     = "720p"
+	q480     = "480p"
 )
 
-// QualityHeight is the picture height of a quality; 0 for Original or an
+// qualityHeight is the picture height of a quality; 0 for original or an
 // unknown quality.
-func QualityHeight(q string) int {
+func qualityHeight(q string) int {
 	switch q {
-	case Q1080:
+	case q1080:
 		return 1080
-	case Q720:
+	case q720:
 		return 720
-	case Q480:
+	case q480:
 		return 480
 	}
 	return 0
 }
 
-// ValidQuality reports whether q is one of the qualities.
-func ValidQuality(q string) bool {
-	return q == Original || QualityHeight(q) > 0
+// validQuality reports whether q is one of the qualities.
+func validQuality(q string) bool {
+	return q == original || qualityHeight(q) > 0
 }
 
 // SegmentSeconds is the target length of an HLS segment. Transcoded video
@@ -60,32 +60,32 @@ type Plan struct {
 	// CopyAudio keeps the audio stream as it is; otherwise it becomes
 	// stereo AAC.
 	CopyAudio bool
-	// sourceHeight sets the bit rate cap of a transcode at Original.
+	// sourceHeight sets the bit rate cap of a transcode at original quality.
 	sourceHeight int
 }
 
 // PlanConversion decides how to convert a file. audio is the stream index
 // of the wanted audio track, or -1 for the file's default track; quality is
 // one of the qualities. Streams a browser can already decode are copied:
-// H.264 that is 8-bit 4:2:0, at Original quality, and AAC audio.
+// H.264 that is 8-bit 4:2:0, at original quality, and AAC audio.
 func PlanConversion(info Info, audio int, quality string) (Plan, error) {
 	if info.Video == nil {
 		return Plan{}, errors.New("the file has no video")
 	}
-	if !ValidQuality(quality) {
+	if !validQuality(quality) {
 		return Plan{}, fmt.Errorf("unknown quality %q", quality)
 	}
 	v := *info.Video
 	p := Plan{VideoIndex: v.Index, AudioIndex: -1, sourceHeight: v.Height}
-	p.CopyVideo = quality == Original && browserH264(v)
+	p.CopyVideo = quality == original && browserH264(v)
 	if !p.CopyVideo {
-		if h := QualityHeight(quality); h > 0 && (v.Height == 0 || v.Height > h) {
+		if h := qualityHeight(quality); h > 0 && (v.Height == 0 || v.Height > h) {
 			p.Height = h
 		}
 	}
 	var a *Audio
 	if audio < 0 {
-		a = info.DefaultAudio()
+		a = info.defaultAudio()
 	} else {
 		for k := range info.Audio {
 			if info.Audio[k].Index == audio {
@@ -105,7 +105,7 @@ func PlanConversion(info Info, audio int, quality string) (Plan, error) {
 
 // browserH264 reports whether a video stream is H.264 every browser decodes.
 func browserH264(v Video) bool {
-	if v.Codec != "h264" || VideoHint(v).Verdict != Yes {
+	if v.Codec != "h264" || VideoHint(v).Verdict != yes {
 		return false
 	}
 	switch v.PixelFormat {
@@ -131,7 +131,7 @@ func maxRate(height int) string {
 	return "1500k"
 }
 
-// HLSArgs returns the ffmpeg arguments that convert the video at a loopback
+// hlsArgs returns the ffmpeg arguments that convert the video at a loopback
 // URL from start seconds (relative to the file's start) into an HLS event
 // playlist with fragmented MP4 segments in dir: index.m3u8, init.mp4 and
 // seg<n>.m4s from 0. Progress goes to standard output as key=value lines.
@@ -139,9 +139,9 @@ func maxRate(height int) string {
 // Seeking is on the input. Re-encoded streams start exactly at start;
 // copied video starts at the keyframe at or before it, so callers that copy
 // video pass a keyframe's time (see Keyframe).
-func HLSArgs(url string, start float64, p Plan, dir string) []string {
+func hlsArgs(url string, start float64, p Plan, dir string) []string {
 	args := []string{"-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "1",
-		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats}
+		"-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats}
 	if start > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(start, 'f', 3, 64))
 	}
@@ -191,13 +191,15 @@ type Progress struct {
 	At time.Time
 }
 
-// ConvertHLS runs ffmpeg with args from HLSArgs until it finishes or ctx
+// ConvertHLS converts the video at a loopback URL from start seconds into an
+// HLS playlist in dir, as p says (see hlsArgs), until ffmpeg finishes or ctx
 // ends; ending ctx kills the process. progress is called for each report.
 // There is no time limit: the caller owns the conversion's lifetime.
-func (t *Tools) ConvertHLS(ctx context.Context, args []string, progress func(Progress)) error {
+func (t *Tools) ConvertHLS(ctx context.Context, url string, start float64, p Plan, dir string, progress func(Progress)) error {
 	if !t.Available() {
 		return ErrUnavailable
 	}
+	args := hlsArgs(url, start, p, dir)
 	cmd := exec.CommandContext(ctx, t.ffmpeg, args...)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &limitedBuffer{max: 4 << 10}
@@ -259,8 +261,11 @@ func (b *limitedBuffer) String() string { return string(b.buf) }
 // keyframe at or before at in the video at a loopback URL: where a
 // conversion that copies the video really starts.
 func (t *Tools) Keyframe(ctx context.Context, url string, at float64) (float64, error) {
+	if !t.Available() {
+		return 0, ErrUnavailable
+	}
 	out, err := t.run(ctx, t.probe, keyframeTimeout, t.ffprobe,
-		"-v", "error", "-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
+		"-v", "error", "-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats,
 		"-read_intervals", strconv.FormatFloat(at, 'f', 3, 64)+"%+#1", "-select_streams", "v:0",
 		"-show_entries", "packet=pts_time,flags:format=start_time", "-print_format", "json", url)
 	if err != nil {

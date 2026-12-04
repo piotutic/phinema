@@ -134,8 +134,21 @@ export function mockApi(): Plugin {
       const it = state.findItem(Number(m[1]));
       if (!it) return notFound(res);
       const body = await readJSON(req);
+      // As library.UpdateItem: one or the other, checked before any change.
+      if (body.title != null && body.episodeOf != null) {
+        return send(res, 400, { error: "rename a file or make it an episode, not both" });
+      }
       if (typeof body.pinned === "boolean") it.pinned = body.pinned;
       if (typeof body.title === "string" && body.title.trim()) it.localTitle = body.title.trim();
+      const of = body.episodeOf as { titleId: number; season: number; episode: number } | undefined;
+      if (of && typeof of === "object") {
+        const show = state.titles.find((t) => t.id === of.titleId && t.kind === "show");
+        if (!show) return notFound(res);
+        if (!(of.season >= 0 && of.season <= 999) || !(of.episode >= 1 && of.episode <= 9999)) return send(res, 400, { error: "season must be from 0 to 999 and episode from 1 to 9999" });
+        const left = it.titleId;
+        Object.assign(it, { kind: "episode", titleId: show.id, season: of.season, episode: of.episode, localTitle: show.localTitle });
+        if (!state.items.some((i) => i.titleId === left)) state.titles = state.titles.filter((t) => t.id !== left);
+      }
       send(res, 200, state.item(it));
     }],
     ["DELETE", /^\/api\/items\/(\d+)$/, (_q, res, m) => {
@@ -156,15 +169,6 @@ export function mockApi(): Plugin {
       // Probing takes a moment on the real server.
       if (src) setTimeout(() => send(res, 200, media.info(src)), 600);
     }],
-    ["POST", /^\/api\/items\/(\d+)\/subtitles\/extract$/, (_q, res, m) => {
-      const src = source(res, m);
-      if (!src) return;
-      if (!media.info(src).subtitles.some((t) => t.source === "embedded" && t.kind === "text")) {
-        return send(res, 400, { error: "the video has no embedded text subtitles" });
-      }
-      const e = media.extract(src.id);
-      send(res, e.state === "ready" ? 200 : 202, e);
-    }],
     ["GET", /^\/api\/items\/(\d+)\/subtitles\/([es]\d+)$/, (_q, res, m) => {
       const src = source(res, m);
       if (!src) return;
@@ -172,8 +176,19 @@ export function mockApi(): Plugin {
       if (!track) return notFound(res);
       if (track.kind === "image") return send(res, 422, { error: "image-based subtitles cannot be shown as text" });
       const text = media.vtt(src, m[2] ?? "");
-      if (text === null) return send(res, 409, { error: "embedded subtitles have not been extracted yet" });
+      if (text === null) return notFound(res);
       res.setHeader("Content-Type", "text/vtt; charset=utf-8");
+      if (track.source === "embedded" && !media.extracted(src.id)) {
+        // Extraction under way: no cues yet.
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Subtitles", "partial");
+        res.setHeader("X-Subtitles-Run", "mock");
+        res.setHeader("X-Subtitles-Next", "0");
+        res.setHeader("X-Subtitles-Reached", "0");
+        res.setHeader("X-Subtitles-State", "running");
+        return res.end("");
+      }
+      res.setHeader("X-Subtitles", "complete");
       res.end(text);
     }],
     ["GET", /^\/api\/items\/(\d+)\/stats$/, (_q, res, m) => {
@@ -300,6 +315,7 @@ export function mockApi(): Plugin {
         metadataEnabled: state.metadataOn,
         metadataPending: lib.titles.filter((t) => t.match === "pending").length,
         metadataError: "",
+        libraryNotice: "",
       });
     }],
     ["GET", /^\/api\/settings$/, (_q, res) => send(res, 200, settings.snapshot())],

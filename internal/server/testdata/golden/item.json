@@ -1,0 +1,25 @@
+{
+  "addedAt": "\u003cmasked\u003e",
+  "cached": 0,
+  "episode": 5,
+  "fileIndex": 2,
+  "id": 3,
+  "infoHash": "c457d84c40568521572ffc67454539c39af00c61",
+  "kind": "episode",
+  "nextId": 4,
+  "path": "Pioneer.One.S01E05.mp4",
+  "peers": 0,
+  "pinned": false,
+  "progress": {
+    "duration": 2100,
+    "position": 600,
+    "updatedAt": "\u003cmasked\u003e"
+  },
+  "season": 1,
+  "size": 300000,
+  "streamUrl": "/stream/c457d84c40568521572ffc67454539c39af00c61/2",
+  "thumbUrl": null,
+  "title": "Pioneer One",
+  "titleId": 1,
+  "year": null
+}
