@@ -184,10 +184,6 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B3. library returns only its own errors.** `server.fail` matches
-  `engine.ErrNotFound`, `engine.ErrNotReady` and `store.ErrNotFound` because
-  `Open`/`OpenCached` return `engine.ErrNotReady` and `probe` returns
-  `store.Media`'s error unmapped. Map them to `library` errors.
 - **B4. Streams without engine types.** `library.Open`/`OpenCached` return
   `*engine.Stream`. Return a library-owned stream, one method with a
   cached-only flag. With B3, `server` drops `engine`.

@@ -23,7 +23,6 @@ import (
 	"github.com/piotutic/phinema/internal/library"
 	"github.com/piotutic/phinema/internal/metadata"
 	"github.com/piotutic/phinema/internal/settings"
-	"github.com/piotutic/phinema/internal/store"
 )
 
 // maxBody caps request bodies; the largest legitimate one is a .torrent file.
@@ -480,16 +479,13 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 // fail maps a library or metadata error to an HTTP response.
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, library.ErrNotFound), errors.Is(err, engine.ErrNotFound),
-		errors.Is(err, metadata.ErrNotFound), errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, library.ErrNotFound), errors.Is(err, metadata.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, metadata.ErrDisabled):
 		writeError(w, http.StatusConflict, err.Error())
 	case metadata.IsProviderError(err):
 		s.log.Warn("metadata request failed", "error", err)
 		writeError(w, http.StatusBadGateway, err.Error())
-	case errors.Is(err, engine.ErrNotReady):
-		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, library.ErrInvalid):
 		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), library.ErrInvalid.Error()+": "))
 	case errors.Is(err, library.ErrPending):

@@ -41,7 +41,7 @@ func (l *Library) ItemStats(id int64) (ItemStats, error) {
 		return out, nil
 	}
 	if err != nil {
-		return ItemStats{}, err
+		return ItemStats{}, mapErr(err)
 	}
 	out.Loaded = true
 	out.Peers, out.Seeders = st.Peers, st.Seeders
@@ -51,7 +51,7 @@ func (l *Library) ItemStats(id int64) (ItemStats, error) {
 		return out, nil
 	}
 	if err != nil {
-		return ItemStats{}, err
+		return ItemStats{}, mapErr(err)
 	}
 	out.Completed = rangeBytes(ranges)
 	if size > 0 {
@@ -136,7 +136,7 @@ type Transfer struct {
 func (l *Library) Activity() ([]Transfer, error) {
 	items, err := l.store.Items()
 	if err != nil {
-		return nil, err
+		return nil, mapErr(err)
 	}
 	ids := map[string][]int64{}
 	for _, it := range items {

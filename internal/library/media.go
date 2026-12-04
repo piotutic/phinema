@@ -73,11 +73,11 @@ func (l *Library) Media(ctx context.Context, id int64) (MediaInfo, error) {
 	}
 	m, err := l.probe(ctx, it)
 	if err != nil {
-		return MediaInfo{}, err
+		return MediaInfo{}, mapErr(err)
 	}
 	info, err := media.Parse(m.Probe, it.Path)
 	if err != nil {
-		return MediaInfo{}, err
+		return MediaInfo{}, mapErr(err)
 	}
 	t, err := l.store.Torrent(it.InfoHash)
 	if err != nil {
@@ -85,7 +85,7 @@ func (l *Library) Media(ctx context.Context, id int64) (MediaInfo, error) {
 	}
 	files, err := engine.ParseFiles(t.MetaInfo)
 	if err != nil {
-		return MediaInfo{}, err
+		return MediaInfo{}, mapErr(err)
 	}
 	list := make([]media.File, len(files))
 	for i, f := range files {
@@ -146,7 +146,7 @@ func (l *Library) probe(ctx context.Context, it store.Item) (store.Media, error)
 func (l *Library) ConvertSource(ctx context.Context, id int64) (media.Info, string, error) {
 	m, err := l.Media(ctx, id)
 	if err != nil {
-		return media.Info{}, "", err
+		return media.Info{}, "", mapErr(err)
 	}
 	it, err := l.store.Item(id)
 	if err != nil {
@@ -154,7 +154,7 @@ func (l *Library) ConvertSource(ctx context.Context, id int64) (media.Info, stri
 	}
 	url, err := l.streamURL(it, false)
 	if err != nil {
-		return media.Info{}, "", err
+		return media.Info{}, "", mapErr(err)
 	}
 	return m.Info, url, nil
 }
@@ -241,7 +241,7 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string, c Cursor
 	n, _ := strconv.Atoi(m[2])
 	info, err := l.Media(ctx, id)
 	if err != nil {
-		return SubtitleText{}, err
+		return SubtitleText{}, mapErr(err)
 	}
 	file := l.subtitleFile(id, track)
 
@@ -260,7 +260,8 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string, c Cursor
 			if err != nil {
 				return SubtitleText{}, mapErr(err)
 			}
-			return l.liveCues(it, info.Info, s.Index, c)
+			text, err := l.liveCues(it, info.Info, s.Index, c)
+			return text, mapErr(err)
 		}
 		return SubtitleText{}, ErrNotFound
 	}
@@ -280,7 +281,7 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string, c Cursor
 			return l.convertSidecar(it, s, file)
 		})
 		if err != nil {
-			return SubtitleText{}, err
+			return SubtitleText{}, mapErr(err)
 		}
 		return SubtitleText{File: file}, nil
 	}

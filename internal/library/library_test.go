@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -231,6 +232,63 @@ func TestCancelPendingMagnet(t *testing.T) {
 	}
 	if err := s.lib.DeleteTorrent(added.InfoHash); err != ErrNotFound {
 		t.Fatalf("second delete: %v, want ErrNotFound", err)
+	}
+}
+
+// TestOpenReturnsLibraryErrors checks that opening a file the engine cannot
+// serve yet, or does not have, gives the library's errors, not the engine's.
+func TestOpenReturnsLibraryErrors(t *testing.T) {
+	s := open(t, t.TempDir())
+	// No peer is named, so metadata never arrives.
+	added, err := s.lib.AddMagnet("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=never")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	_, openErr := s.lib.Open(ctx, added.InfoHash, 0)
+	_, cachedErr := s.lib.OpenCached(added.InfoHash, 0)
+	for name, err := range map[string]error{"Open": openErr, "OpenCached": cachedErr} {
+		if !errors.Is(err, ErrPending) || errors.Is(err, engine.ErrNotReady) ||
+			err.Error() != "not ready: torrent metadata not fetched yet" {
+			t.Errorf("%s before metadata: %v, want ErrPending", name, err)
+		}
+	}
+
+	const unknown = "abababababababababababababababababababab"
+	_, openErr = s.lib.Open(ctx, unknown, 0)
+	_, cachedErr = s.lib.OpenCached(unknown, 0)
+	for name, err := range map[string]error{"Open": openErr, "OpenCached": cachedErr} {
+		if err != ErrNotFound {
+			t.Errorf("%s of an unknown torrent: %v, want ErrNotFound", name, err)
+		}
+	}
+}
+
+func TestMapErr(t *testing.T) {
+	other := errors.New("disk full")
+	for _, c := range []struct {
+		in   error
+		want error
+		msg  string
+	}{
+		{store.ErrNotFound, ErrNotFound, "not found"},
+		{fmt.Errorf("read: %w", store.ErrNotFound), ErrNotFound, "not found"},
+		{engine.ErrNotFound, ErrNotFound, "not found"},
+		{engine.ErrNotReady, ErrPending, "not ready: torrent metadata not fetched yet"},
+		{other, other, "disk full"},
+		{nil, nil, ""},
+	} {
+		got := mapErr(c.in)
+		if !errors.Is(got, c.want) || (got == nil) != (c.want == nil) {
+			t.Errorf("mapErr(%v) = %v, want %v", c.in, got, c.want)
+			continue
+		}
+		if got != nil && got.Error() != c.msg {
+			t.Errorf("mapErr(%v) says %q, want %q", c.in, got, c.msg)
+		}
+		if errors.Is(got, store.ErrNotFound) || errors.Is(got, engine.ErrNotFound) || errors.Is(got, engine.ErrNotReady) {
+			t.Errorf("mapErr(%v) = %v still wraps another package's error", c.in, got)
+		}
 	}
 }
 

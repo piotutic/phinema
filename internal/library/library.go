@@ -267,7 +267,7 @@ func (l *Library) AddMagnet(uri string) (Added, error) {
 		// Already in the library: hand the engine the metadata we have, so it
 		// does not wait to fetch it from peers again.
 		if _, err := l.engine.AddTorrentFile(existing.MetaInfo); err != nil {
-			return Added{}, err
+			return Added{}, mapErr(err)
 		}
 		return Added{InfoHash: infoHash, Name: existing.Name, Ready: true}, nil
 	}
@@ -275,7 +275,7 @@ func (l *Library) AddMagnet(uri string) (Added, error) {
 		InfoHash: infoHash, Name: name, Magnet: strings.TrimSpace(uri), AddedAt: now(),
 	})
 	if err != nil {
-		return Added{}, err
+		return Added{}, mapErr(err)
 	}
 	l.awaitMeta(infoHash)
 	return Added{InfoHash: infoHash, Name: name}, nil
@@ -288,10 +288,10 @@ func (l *Library) AddTorrentFile(data []byte) (Added, error) {
 		return Added{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	if err := l.store.AddTorrent(store.Torrent{InfoHash: meta.InfoHash, Name: meta.Name, AddedAt: now()}); err != nil {
-		return Added{}, err
+		return Added{}, mapErr(err)
 	}
 	if err := l.adopt(meta); err != nil {
-		return Added{}, err
+		return Added{}, mapErr(err)
 	}
 	return Added{InfoHash: meta.InfoHash, Name: meta.Name, Ready: true}, nil
 }
@@ -377,11 +377,11 @@ func itemsFor(meta engine.Meta, addedAt int64, knownShow func(string) bool) []st
 func (l *Library) Snapshot() ([]Item, []Pending, error) {
 	stored, err := l.store.Items()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, mapErr(err)
 	}
 	torrents, err := l.store.Torrents()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, mapErr(err)
 	}
 	stats := l.engine.Stats()
 
@@ -409,7 +409,7 @@ func (l *Library) Item(id int64) (Item, error) {
 	}
 	all, err := l.store.Items()
 	if err != nil {
-		return Item{}, err
+		return Item{}, mapErr(err)
 	}
 	return withStats(it, l.engine.Stats(), nextEpisodes(all)), nil
 }
@@ -520,14 +520,14 @@ func (l *Library) DeleteTitle(id int64) error {
 	}
 	items, err := l.store.Items()
 	if err != nil {
-		return err
+		return mapErr(err)
 	}
 	for _, it := range items {
 		if it.TitleID != id {
 			continue
 		}
 		if err := l.DeleteItem(it.ID); err != nil && !errors.Is(err, ErrNotFound) {
-			return err
+			return mapErr(err)
 		}
 	}
 	return nil
@@ -538,7 +538,7 @@ func (l *Library) DeleteTitle(id int64) error {
 func (l *Library) DeleteTorrent(infoHash string) error {
 	items, err := l.store.Items()
 	if err != nil {
-		return err
+		return mapErr(err)
 	}
 	gone, err := l.store.DeleteTorrent(infoHash)
 	if err != nil {
@@ -552,14 +552,15 @@ func (l *Library) DeleteTorrent(infoHash string) error {
 		}
 	}
 	if err := l.engine.Purge(infoHash); err != nil && !errors.Is(err, engine.ErrNotFound) {
-		return err
+		return mapErr(err)
 	}
 	return nil
 }
 
 // Titles returns every title with its counts.
 func (l *Library) Titles() ([]store.Title, error) {
-	return l.store.Titles()
+	titles, err := l.store.Titles()
+	return titles, mapErr(err)
 }
 
 // TitleDetail is a title with its cast, its known episodes and its items.
@@ -578,14 +579,14 @@ func (l *Library) Title(id int64) (TitleDetail, error) {
 	}
 	d := TitleDetail{Title: t, Items: []Item{}}
 	if d.Cast, err = l.store.Credits(id); err != nil {
-		return TitleDetail{}, err
+		return TitleDetail{}, mapErr(err)
 	}
 	if d.Episodes, err = l.store.Episodes(id); err != nil {
-		return TitleDetail{}, err
+		return TitleDetail{}, mapErr(err)
 	}
 	items, err := l.store.Items()
 	if err != nil {
-		return TitleDetail{}, err
+		return TitleDetail{}, mapErr(err)
 	}
 	stats := l.engine.Stats()
 	next := nextEpisodes(items)
@@ -629,27 +630,27 @@ func (l *Library) Open(ctx context.Context, infoHash string, index int) (*engine
 			return nil, mapErr(err)
 		}
 		if t.MetaInfo == nil {
-			return nil, engine.ErrNotReady
+			return nil, mapErr(engine.ErrNotReady)
 		}
 		if _, err := l.engine.AddTorrentFile(t.MetaInfo); err != nil {
-			return nil, err
+			return nil, mapErr(err)
 		}
 	}
 	s, err := l.engine.Open(ctx, infoHash, index)
-	if errors.Is(err, engine.ErrNotFound) {
-		return nil, ErrNotFound
+	if err != nil {
+		return nil, mapErr(err)
 	}
-	return s, err
+	return s, nil
 }
 
 // OpenCached returns a reader over the downloaded part of one file (see
 // engine.OpenCached). Unlike Open it does not load an unloaded torrent.
 func (l *Library) OpenCached(infoHash string, index int) (*engine.Stream, error) {
 	s, err := l.engine.OpenCached(infoHash, index)
-	if errors.Is(err, engine.ErrNotFound) {
-		return nil, ErrNotFound
+	if err != nil {
+		return nil, mapErr(err)
 	}
-	return s, err
+	return s, nil
 }
 
 // SetProgress records how far an item has been watched.
@@ -842,9 +843,17 @@ func hasProgress(items []store.Item, infoHash string) bool {
 	return false
 }
 
+// mapErr turns the store's and the engine's errors into the library's own,
+// so callers need to know neither package. Exported methods return their
+// errors through it, except Start, whose errors only stop the program.
+// Other errors pass unchanged.
 func mapErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
+	switch {
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, engine.ErrNotFound):
 		return ErrNotFound
+	case errors.Is(err, engine.ErrNotReady):
+		// The engine's words are what the caller shows.
+		return fmt.Errorf("%w: %v", ErrPending, err)
 	}
 	return err
 }
@@ -873,7 +882,7 @@ func (l *Library) ImagePath(titleID int64, role string, a, b int) (string, error
 	case metadata.Still:
 		eps, err := l.store.Episodes(titleID)
 		if err != nil {
-			return "", err
+			return "", mapErr(err)
 		}
 		for _, e := range eps {
 			if e.Season == a && e.Episode == b {
@@ -883,7 +892,7 @@ func (l *Library) ImagePath(titleID int64, role string, a, b int) (string, error
 	case metadata.Profile:
 		cast, err := l.store.Credits(titleID)
 		if err != nil {
-			return "", err
+			return "", mapErr(err)
 		}
 		for _, c := range cast {
 			if c.Position == a {
