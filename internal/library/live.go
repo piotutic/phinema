@@ -524,7 +524,7 @@ func (l *Library) keepLive(item int64, r *liveRun) {
 // duration its length in seconds.
 func (l *Library) extractionState(it store.Item, m store.Media, duration float64) *Extraction {
 	if m.SubtitlesAt != 0 {
-		return &Extraction{State: ExtractReady, Progress: 1}
+		return &Extraction{State: extractReady, Progress: 1}
 	}
 	l.mu.Lock()
 	var r *liveRun
@@ -536,11 +536,11 @@ func (l *Library) extractionState(it store.Item, m store.Media, duration float64
 	l.mu.Unlock()
 	switch {
 	case r == nil:
-		return &Extraction{State: ExtractNone}
+		return &Extraction{State: extractNone}
 	case r.failed():
-		return &Extraction{State: ExtractFailed, Error: "the subtitles could not be extracted"}
+		return &Extraction{State: extractFailed, Error: "the subtitles could not be extracted"}
 	}
-	state := &Extraction{State: ExtractRunning}
+	state := &Extraction{State: extractRunning}
 	if duration > 0 {
 		state.Progress = round4(min(r.x.Reached()/duration, 1))
 	}

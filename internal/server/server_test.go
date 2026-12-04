@@ -89,10 +89,7 @@ func startApp(t *testing.T, tools bool, env ...string) *app {
 	tmdb := testutil.NewFakeTMDB(t)
 	meta := metadata.New(metadata.Options{
 		Store: db, Settings: cfg, Dir: filepath.Join(dbDir, "metadata"), Logger: slog.New(slog.DiscardHandler),
-		Provider: metadata.NewTMDB(metadata.TMDBOptions{
-			Key:     func() string { return settings.Get(cfg, settings.TMDBKey) },
-			Version: "test", APIBase: tmdb.APIBase, ImageBase: tmdb.ImageBase, Retry: time.Millisecond,
-		}),
+		Version: "test", APIBase: tmdb.APIBase, ImageBase: tmdb.ImageBase, Retry: time.Millisecond,
 	})
 	meta.Start()
 	var ffmpeg, ffprobe string

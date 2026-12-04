@@ -345,7 +345,7 @@ func (s *Store) AddItems(items []Item, nameKey func(string) string) error {
 		if exists {
 			continue
 		}
-		titleID, err := ensureTitle(tx, TitleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, it.AddedAt)
+		titleID, err := ensureTitle(tx, titleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, it.AddedAt)
 		if err != nil {
 			return err
 		}
@@ -374,7 +374,7 @@ func (s *Store) AssignTitles(nameKey func(string) string, now int64) (int, error
 	}
 	defer tx.Rollback()
 	for _, it := range items {
-		titleID, err := ensureTitle(tx, TitleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, now)
+		titleID, err := ensureTitle(tx, titleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, now)
 		if err != nil {
 			return 0, err
 		}
@@ -405,7 +405,7 @@ func (s *Store) Reparse(infoHash string, changed, renumbered []Item, version int
 	}
 	defer tx.Rollback()
 	for _, it := range changed {
-		titleID, err := ensureTitle(tx, TitleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, now)
+		titleID, err := ensureTitle(tx, titleKind(it.Kind), nameKey(it.Title), it.Title, it.Year, now)
 		if err != nil {
 			return nil, err
 		}
@@ -508,7 +508,7 @@ func (s *Store) RetitleItem(id int64, name string, nameKey func(string) string, 
 		return nil, err
 	}
 	defer tx.Rollback()
-	titleID, err := ensureTitle(tx, TitleKind(it.Kind), nameKey(name), name, it.Year, now)
+	titleID, err := ensureTitle(tx, titleKind(it.Kind), nameKey(name), name, it.Year, now)
 	if err != nil {
 		return nil, err
 	}

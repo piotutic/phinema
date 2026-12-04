@@ -58,10 +58,10 @@ type Audio struct {
 const (
 	// Text subtitles can be converted to WebVTT.
 	Text = "text"
-	// Image subtitles are pictures (PGS, VobSub, DVB) and cannot be.
-	Image = "image"
-	// Unknown is a codec this package does not know.
-	Unknown = "unknown"
+	// image subtitles are pictures (PGS, VobSub, DVB) and cannot be.
+	image = "image"
+	// unknown is a codec this package does not know.
+	unknown = "unknown"
 )
 
 // Subtitle describes an embedded subtitle stream.
@@ -73,7 +73,7 @@ type Subtitle struct {
 	Default         bool
 	Forced          bool
 	HearingImpaired bool
-	// Kind is Text, Image or Unknown.
+	// Kind is Text, "image" or "unknown".
 	Kind string
 }
 
@@ -153,31 +153,31 @@ func Parse(data []byte, fileName string) (Info, error) {
 			info.Audio = append(info.Audio, Audio{
 				Index: s.Index, Codec: s.CodecName, Profile: s.Profile,
 				Channels: s.Channels, ChannelLayout: s.ChannelLayout,
-				Language: Language(tag(s.Tags, "language")), Title: tag(s.Tags, "title"),
+				Language: language(tag(s.Tags, "language")), Title: tag(s.Tags, "title"),
 				Default: disp("default"),
 			})
 		case "subtitle":
 			info.Subtitles = append(info.Subtitles, Subtitle{
 				Index: s.Index, Codec: s.CodecName,
-				Language: Language(tag(s.Tags, "language")), Title: tag(s.Tags, "title"),
+				Language: language(tag(s.Tags, "language")), Title: tag(s.Tags, "title"),
 				Default: disp("default"), Forced: disp("forced"), HearingImpaired: disp("hearing_impaired"),
-				Kind: SubtitleKind(s.CodecName),
+				Kind: subtitleKind(s.CodecName),
 			})
 		}
 	}
 	return info, nil
 }
 
-// SubtitleKind says whether a subtitle codec is Text, Image or Unknown.
-func SubtitleKind(codec string) string {
+// subtitleKind says whether a subtitle codec is Text, "image" or "unknown".
+func subtitleKind(codec string) string {
 	switch codec {
 	case "subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text", "subviewer", "subviewer1",
 		"microdvd", "sami", "realtext", "jacosub", "mpl2", "pjs", "vplayer", "stl", "eia_608":
 		return Text
 	case "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub":
-		return Image
+		return image
 	}
-	return Unknown
+	return unknown
 }
 
 func container(formatName, fileName string) string {

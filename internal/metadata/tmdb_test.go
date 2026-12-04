@@ -14,8 +14,8 @@ import (
 	"github.com/piotutic/phinema/internal/testutil"
 )
 
-func client(f *testutil.FakeTMDB, key string) *TMDB {
-	return NewTMDB(TMDBOptions{
+func client(f *testutil.FakeTMDB, key string) *tmdb {
+	return newTMDB(tmdbOptions{
 		Key: func() string { return key }, Version: "test",
 		APIBase: f.APIBase, ImageBase: f.ImageBase, Retry: time.Millisecond,
 	})
@@ -55,7 +55,7 @@ func TestNoKeyNoRequests(t *testing.T) {
 	if _, err := c.Season(ctx, testutil.TMDBPioneerOne, 1, "en-US"); !errors.Is(err, ErrDisabled) {
 		t.Errorf("Season: %v", err)
 	}
-	if _, err := c.Image(ctx, PosterSize, "/sintelposter.jpg"); !errors.Is(err, ErrDisabled) {
+	if _, err := c.Image(ctx, posterSize, "/sintelposter.jpg"); !errors.Is(err, ErrDisabled) {
 		t.Errorf("Image: %v", err)
 	}
 	if n := len(f.Requests()); n != 0 {
@@ -78,7 +78,7 @@ func TestCredentials(t *testing.T) {
 		}
 	}
 	_, err := client(f, "wrong").Search(ctx, store.Movie, "Sintel", nil, "en-US")
-	if !errors.Is(err, ErrUnauthorized) || !IsProviderError(err) {
+	if !errors.Is(err, errUnauthorized) || !IsProviderError(err) {
 		t.Errorf("wrong key: %v", err)
 	}
 }
@@ -124,7 +124,7 @@ func TestSearchAndDetails(t *testing.T) {
 	if err != nil || d.Poster != "" || d.Backdrop != "" {
 		t.Errorf("bad image paths kept: %+v, %v", d, err)
 	}
-	if _, err := c.Image(ctx, PosterSize, "http://images.example.com/steel.jpg"); !errors.Is(err, ErrNotFound) {
+	if _, err := c.Image(ctx, posterSize, "http://images.example.com/steel.jpg"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Image with a URL: %v", err)
 	}
 	if _, err := c.Image(ctx, "w9999", "/sintelposter.jpg"); !errors.Is(err, ErrNotFound) {
@@ -154,11 +154,11 @@ func TestImages(t *testing.T) {
 	f := testutil.NewFakeTMDB(t)
 	c := client(f, testutil.TMDBKey)
 	ctx := context.Background()
-	data, err := c.Image(ctx, PosterSize, "/sintelposter.jpg")
+	data, err := c.Image(ctx, posterSize, "/sintelposter.jpg")
 	if err != nil || http.DetectContentType(data) != "image/jpeg" {
 		t.Fatalf("image: %d bytes, %v", len(data), err)
 	}
-	if _, err := c.Image(ctx, PosterSize, "/broken.jpg"); err == nil {
+	if _, err := c.Image(ctx, posterSize, "/broken.jpg"); err == nil {
 		t.Error("an HTML page was accepted as an image")
 	}
 	// No key goes to the image host.
@@ -189,7 +189,7 @@ func TestBackoff(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := NewTMDB(TMDBOptions{Key: func() string { return "k" }, Version: "1.2.3", APIBase: srv.URL, Retry: time.Millisecond})
+	c := newTMDB(tmdbOptions{Key: func() string { return "k" }, Version: "1.2.3", APIBase: srv.URL, Retry: time.Millisecond})
 	if _, err := c.Search(context.Background(), store.Movie, "x", nil, "en-US"); err != nil {
 		t.Fatalf("after retries: %v", err)
 	}

@@ -255,7 +255,7 @@ func TestLiveSubtitlesWhole(t *testing.T) {
 	}
 	eventually(t, "the run to end", func() bool { return s.lib.liveRunOf(it.ID) == nil })
 	m, err := s.lib.Media(context.Background(), it.ID)
-	if err != nil || m.Extraction.State != ExtractReady {
+	if err != nil || m.Extraction.State != extractReady {
 		t.Errorf("extraction: %+v, %v", m.Extraction, err)
 	}
 	if parts, _ := filepath.Glob(filepath.Join(s.lib.itemDir(it.ID), "*.part")); len(parts) > 0 {
@@ -289,7 +289,7 @@ func TestLiveSubtitlesFollowThePlayer(t *testing.T) {
 	if first == nil || first.x.From != 0 {
 		t.Fatalf("run: %+v", first)
 	}
-	if m, err := s.lib.Media(context.Background(), it.ID); err != nil || m.Extraction.State != ExtractRunning ||
+	if m, err := s.lib.Media(context.Background(), it.ID); err != nil || m.Extraction.State != extractRunning ||
 		m.Extraction.Progress <= 0 || m.Extraction.Progress >= 0.5 {
 		t.Errorf("extraction while running: %+v, %v", m.Extraction, err)
 	}

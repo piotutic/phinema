@@ -25,16 +25,16 @@ import (
 // Type is the kind of value a setting holds.
 type Type string
 
-// The setting types. Bool holds a bool, Int an int, Number a float64, and
-// String, Enum and Secret a string. A Secret's value is never reported, only
-// whether it is set.
+// The setting types. typeBool holds a bool, typeInt an int, typeNumber a
+// float64, and typeString, typeEnum and typeSecret a string. A secret's
+// value is never reported, only whether it is set.
 const (
-	Bool   Type = "bool"
-	Int    Type = "int"
-	Number Type = "number"
-	String Type = "string"
-	Enum   Type = "enum"
-	Secret Type = "secret"
+	typeBool   Type = "bool"
+	typeInt    Type = "int"
+	typeNumber Type = "number"
+	typeString Type = "string"
+	typeEnum   Type = "enum"
+	typeSecret Type = "secret"
 )
 
 // Source says where a setting's current value comes from.
@@ -42,9 +42,9 @@ type Source string
 
 // The value sources, in order of precedence.
 const (
-	FromEnv     Source = "env"
-	FromSaved   Source = "saved"
-	FromDefault Source = "default"
+	fromEnv     Source = "env"
+	fromSaved   Source = "saved"
+	fromDefault Source = "default"
 )
 
 // Value is the set of Go types a setting can hold.
@@ -52,14 +52,14 @@ type Value interface {
 	bool | int | float64 | string
 }
 
-// Option is one choice of an Enum setting.
+// Option is one choice of an enum setting.
 type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
 }
 
-// Def declares a setting. Declare one with declare in schema.go.
-type Def struct {
+// decl declares a setting. Declare one with declare in schema.go.
+type decl struct {
 	// Key is the dotted name used in the API and the database, such as
 	// "cache.limit_gb".
 	Key   string
@@ -69,17 +69,17 @@ type Def struct {
 	Help  string
 	// Unit is shown next to numeric inputs, such as "GB".
 	Unit string
-	// Min, Max and Step bound Int and Number settings; nil means unbounded.
+	// Min, Max and Step bound int and number settings; nil means unbounded.
 	// Step is a hint for the UI only.
 	Min, Max, Step *float64
-	// Options lists the choices of an Enum setting.
+	// Options lists the choices of an enum setting.
 	Options []Option
-	// Pattern is a regular expression every value of a String setting must
+	// Pattern is a regular expression every value of a string setting must
 	// match in full; Format says what such a value looks like, for messages
 	// ("a language tag such as en-US").
 	Pattern string
 	Format  string
-	// Parse, when set, checks a String value in place of Pattern: it returns
+	// Parse, when set, checks a string value in place of Pattern: it returns
 	// the value's canonical form ("pt-br" becomes "pt-BR"), which is what is
 	// stored, or a message saying what is wrong.
 	Parse func(string) (string, string)
@@ -101,53 +101,50 @@ type Def struct {
 
 // Key is a typed handle to a declared setting. Read it with Get.
 type Key[T Value] struct {
-	def *Def
+	def *decl
 }
 
-// Def returns the setting's declaration.
-func (k Key[T]) Def() *Def { return k.def }
-
-// Group is a titled section of settings.
-type Group struct {
+// section is a titled section of settings.
+type section struct {
 	ID    string
 	Label string
 }
 
 var (
-	defs   []*Def
-	byKey  = map[string]*Def{}
-	groups []Group
+	defs   []*decl
+	byKey  = map[string]*decl{}
+	groups []section
 )
 
 // group registers a section; settings are shown in the order groups and
 // settings are declared.
 func group(id, label string) string {
-	groups = append(groups, Group{ID: id, Label: label})
+	groups = append(groups, section{ID: id, Label: label})
 	return id
 }
 
 // declare registers a setting with its default value. It panics on a
 // declaration that does not make sense, so mistakes fail every test run.
-func declare[T Value](d Def, value T) Key[T] {
+func declare[T Value](d decl, value T) Key[T] {
 	d.def = value
 	switch any(value).(type) {
 	case bool:
-		check(&d, d.Type == Bool, "a bool default needs type Bool")
+		check(&d, d.Type == typeBool, "a bool default needs type Bool")
 	case int:
-		check(&d, d.Type == Int, "an int default needs type Int")
+		check(&d, d.Type == typeInt, "an int default needs type Int")
 	case float64:
-		check(&d, d.Type == Number, "a float64 default needs type Number")
+		check(&d, d.Type == typeNumber, "a float64 default needs type Number")
 	case string:
-		check(&d, d.Type == String || d.Type == Enum || d.Type == Secret,
+		check(&d, d.Type == typeString || d.Type == typeEnum || d.Type == typeSecret,
 			"a string default needs type String, Enum or Secret")
 	}
 	check(&d, d.Key != "" && d.Label != "" && d.Env != "", "key, label and env are required")
 	check(&d, byKey[d.Key] == nil, "declared twice")
-	check(&d, d.Type == Enum || d.Options == nil, "only Enum settings have options")
-	check(&d, d.Type != Enum || len(d.Options) > 0, "an Enum setting needs options")
-	check(&d, d.Type != Secret || any(value) == any(""), "a Secret setting has no default")
-	check(&d, d.Pattern == "" || d.Type == String, "only String settings have a pattern")
-	check(&d, d.Parse == nil || d.Type == String, "only String settings have a parser")
+	check(&d, d.Type == typeEnum || d.Options == nil, "only Enum settings have options")
+	check(&d, d.Type != typeEnum || len(d.Options) > 0, "an Enum setting needs options")
+	check(&d, d.Type != typeSecret || any(value) == any(""), "a Secret setting has no default")
+	check(&d, d.Pattern == "" || d.Type == typeString, "only String settings have a pattern")
+	check(&d, d.Parse == nil || d.Type == typeString, "only String settings have a parser")
 	check(&d, d.Parse == nil || d.Pattern == "", "a parser replaces the pattern")
 	check(&d, d.Repair == nil || d.Parse != nil, "a repair needs a parser")
 	check(&d, (d.Pattern == "") == (d.Format == ""), "a pattern needs a format, and a format a pattern")
@@ -166,7 +163,7 @@ func declare[T Value](d Def, value T) Key[T] {
 	return Key[T]{def: &d}
 }
 
-func check(d *Def, ok bool, msg string) {
+func check(d *decl, ok bool, msg string) {
 	if !ok {
 		panic("settings: " + d.Key + ": " + msg)
 	}
@@ -337,7 +334,7 @@ func (e *ValidationError) Error() string {
 }
 
 // Update saves new values given as JSON, keyed by setting key. A JSON null,
-// or an empty string for a Secret, deletes the saved value so the default
+// or an empty string for a secret, deletes the saved value so the default
 // applies again. Either every change is saved or, when any key is unknown,
 // locked or invalid, none is and the error is a *ValidationError. Live
 // settings take effect before Update returns.
@@ -432,7 +429,7 @@ type GroupSnapshot struct {
 }
 
 // Entry describes one setting. Fields that do not apply are left out of the
-// JSON: a Secret has Set instead of Default and Value, and only
+// JSON: a secret has Set instead of Default and Value, and only
 // restart-required settings report PendingRestart.
 type Entry struct {
 	Key            string   `json:"key"`
@@ -472,22 +469,22 @@ func (s *Settings) Snapshot() Snapshot {
 	return out
 }
 
-func (s *Settings) entry(d *Def) Entry {
+func (s *Settings) entry(d *decl) Entry {
 	e := Entry{
 		Key: d.Key, Type: d.Type, Label: d.Label, Help: d.Help, Unit: d.Unit,
 		Min: d.Min, Max: d.Max, Step: d.Step, Options: d.Options,
 		Env: d.Env, EnvOnly: d.EnvOnly, Restart: d.Restart,
-		Source: FromDefault,
+		Source: fromDefault,
 	}
 	e.Locked = s.env[d.Key]
 	if _, ok := s.saved[d.Key]; ok {
-		e.Source = FromSaved
+		e.Source = fromSaved
 	}
 	if e.Locked {
-		e.Source = FromEnv
+		e.Source = fromEnv
 	}
 	v := s.current[d.Key]
-	if d.Type == Secret {
+	if d.Type == typeSecret {
 		set := v != ""
 		e.Set = &set
 	} else {
@@ -502,22 +499,22 @@ func (s *Settings) entry(d *Def) Entry {
 
 // parse reads a value from its text form, as found in the environment or
 // the database. It returns a message saying what is wrong when it is invalid.
-func (d *Def) parse(raw string) (any, string) {
+func (d *decl) parse(raw string) (any, string) {
 	var v any
 	switch d.Type {
-	case Bool:
+	case typeBool:
 		b, err := strconv.ParseBool(strings.TrimSpace(raw))
 		if err != nil {
 			return nil, "must be true or false"
 		}
 		v = b
-	case Int:
+	case typeInt:
 		n, err := strconv.Atoi(strings.TrimSpace(raw))
 		if err != nil {
 			return nil, d.rangeText()
 		}
 		v = n
-	case Number:
+	case typeNumber:
 		f, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 		if err != nil {
 			return nil, d.rangeText()
@@ -537,25 +534,25 @@ func (d *Def) parse(raw string) (any, string) {
 }
 
 // decode reads a value sent to the API. nil means reset to the default.
-func (d *Def) decode(raw json.RawMessage) (any, string) {
+func (d *decl) decode(raw json.RawMessage) (any, string) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, ""
 	}
 	var v any
 	switch d.Type {
-	case Bool:
+	case typeBool:
 		var b bool
 		if json.Unmarshal(raw, &b) != nil {
 			return nil, "must be true or false"
 		}
 		v = b
-	case Int:
+	case typeInt:
 		var f float64
 		if json.Unmarshal(raw, &f) != nil || f != math.Trunc(f) || math.Abs(f) > math.MaxInt32 {
 			return nil, d.rangeText()
 		}
 		v = int(f)
-	case Number:
+	case typeNumber:
 		var f float64
 		if json.Unmarshal(raw, &f) != nil {
 			return nil, d.rangeText()
@@ -566,7 +563,7 @@ func (d *Def) decode(raw json.RawMessage) (any, string) {
 		if json.Unmarshal(raw, &str) != nil {
 			return nil, "must be text"
 		}
-		if d.Type == Secret && str == "" {
+		if d.Type == typeSecret && str == "" {
 			return nil, ""
 		}
 		str, msg := d.normalize(str)
@@ -581,8 +578,8 @@ func (d *Def) decode(raw json.RawMessage) (any, string) {
 	return v, ""
 }
 
-// normalize reads a String value with the setting's parser, if it has one.
-func (d *Def) normalize(s string) (string, string) {
+// normalize reads a string value with the setting's parser, if it has one.
+func (d *decl) normalize(s string) (string, string) {
 	if d.Parse == nil {
 		return s, ""
 	}
@@ -590,9 +587,9 @@ func (d *Def) normalize(s string) (string, string) {
 }
 
 // validate checks a value of the right Go type against the declared limits.
-func (d *Def) validate(v any) string {
+func (d *decl) validate(v any) string {
 	switch d.Type {
-	case Int, Number:
+	case typeInt, typeNumber:
 		var f float64
 		if n, ok := v.(int); ok {
 			f = float64(n)
@@ -603,7 +600,7 @@ func (d *Def) validate(v any) string {
 			(d.Min != nil && f < *d.Min) || (d.Max != nil && f > *d.Max) {
 			return d.rangeText()
 		}
-	case Enum:
+	case typeEnum:
 		for _, o := range d.Options {
 			if o.Value == v {
 				return ""
@@ -614,7 +611,7 @@ func (d *Def) validate(v any) string {
 			values[i] = o.Value
 		}
 		return "must be one of " + strings.Join(values, ", ")
-	case String:
+	case typeString:
 		if d.pattern != nil && !d.pattern.MatchString(v.(string)) {
 			return "must be " + d.Format
 		}
@@ -627,10 +624,10 @@ func (d *Def) validate(v any) string {
 	return ""
 }
 
-// rangeText describes the values an Int or Number setting accepts.
-func (d *Def) rangeText() string {
+// rangeText describes the values an int or number setting accepts.
+func (d *decl) rangeText() string {
 	what := "a number"
-	if d.Type == Int {
+	if d.Type == typeInt {
 		what = "a whole number"
 	}
 	num := func(f *float64) string { return strconv.FormatFloat(*f, 'f', -1, 64) }

@@ -46,11 +46,11 @@ func TestScoring(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s := Score(c.parsed, c.year, c.cand)
+			s := matchScore(c.parsed, c.year, c.cand)
 			if (s >= minScore) != c.match {
 				t.Errorf("Score = %.3f, want match=%v", s, c.match)
 			}
-			if _, ok := Best(c.parsed, c.year, []Candidate{c.cand}); ok != c.match {
+			if _, ok := best(c.parsed, c.year, []Candidate{c.cand}); ok != c.match {
 				t.Errorf("Best matched = %v, want %v", ok, c.match)
 			}
 		})
@@ -74,15 +74,15 @@ func TestBest(t *testing.T) {
 		{"year picks the original", year(2010), 2},
 	}
 	for _, c := range cases {
-		got, ok := Best("Sintel", c.year, cands)
+		got, ok := best("Sintel", c.year, cands)
 		if !ok || got.ID != c.want {
 			t.Errorf("%s: Best = %d (%v), want %d", c.name, got.ID, ok, c.want)
 		}
 	}
-	if _, ok := Best("Sintel", year(1999), cands); ok {
+	if _, ok := best("Sintel", year(1999), cands); ok {
 		t.Error("matched although every candidate has the wrong year")
 	}
-	if _, ok := Best("Sintel", nil, nil); ok {
+	if _, ok := best("Sintel", nil, nil); ok {
 		t.Error("matched nothing")
 	}
 }

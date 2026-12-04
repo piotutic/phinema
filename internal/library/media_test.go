@@ -98,7 +98,7 @@ func TestMediaFilesFollowTheData(t *testing.T) {
 	if err := s.settings.Update(map[string]json.RawMessage{"cache.limit_gb": json.RawMessage("1")}); err != nil {
 		t.Fatal(err)
 	}
-	s.lib.Evict()
+	s.lib.evict()
 	if _, err := os.Stat(s.cacheDir(it.InfoHash)); !os.IsNotExist(err) {
 		t.Fatal("the torrent was not evicted")
 	}
@@ -158,7 +158,7 @@ func TestShapeMediaInfo(t *testing.T) {
 			Audio: []media.Audio{{Index: 1, Codec: "aac"}, {Index: 2, Codec: "ac3"}},
 			Subtitles: []media.Subtitle{
 				{Index: 3, Codec: "subrip", Kind: media.Text, Language: "en", Default: true},
-				{Index: 4, Codec: "hdmv_pgs_subtitle", Kind: media.Image, Forced: true},
+				{Index: 4, Codec: "hdmv_pgs_subtitle", Kind: "image", Forced: true},
 			},
 		},
 		sidecars: []media.Sidecar{
@@ -166,7 +166,7 @@ func TestShapeMediaInfo(t *testing.T) {
 			{FileIndex: 5, Path: "x.en.srt", Format: "srt", Title: "x.en"},
 			{FileIndex: 6, Path: "x.vtt", Format: "vtt", Title: "x"},
 		},
-		extraction: &Extraction{State: ExtractNone},
+		extraction: &Extraction{State: extractNone},
 	}
 	got := p.shape()
 	if got.Container != "mkv" || got.Duration != 60 || got.Bitrate != 1000 || got.Extraction != p.extraction ||
@@ -182,7 +182,7 @@ func TestShapeMediaInfo(t *testing.T) {
 	n := func(v int) *int { return &v }
 	want := []Subtitle{
 		{ID: "e3", Index: n(3), Codec: "subrip", Kind: media.Text, Supported: true, Language: "en", Default: true},
-		{ID: "e4", Index: n(4), Codec: "hdmv_pgs_subtitle", Kind: media.Image, Forced: true},
+		{ID: "e4", Index: n(4), Codec: "hdmv_pgs_subtitle", Kind: "image", Forced: true},
 		{ID: "s7", File: true, FileIndex: n(7), Path: "Subs/x.de.ass", Codec: "ass", Kind: media.Text, Supported: true,
 			Language: "de", Title: "x.de", HearingImpaired: true},
 		{ID: "s5", File: true, FileIndex: n(5), Path: "x.en.srt", Codec: "subrip", Kind: media.Text, Supported: true, Title: "x.en"},

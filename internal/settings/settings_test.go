@@ -14,11 +14,11 @@ import (
 // only.
 var (
 	groupTest  = group("test", "Test")
-	testSecret = declare(Def{
-		Key: "test.api_key", Type: Secret, Group: groupTest, Label: "API key", Env: "PHINEMA_TEST_API_KEY",
+	testSecret = declare(decl{
+		Key: "test.api_key", Type: typeSecret, Group: groupTest, Label: "API key", Env: "PHINEMA_TEST_API_KEY",
 	}, "")
-	testEnum = declare(Def{
-		Key: "test.quality", Type: Enum, Group: groupTest, Label: "Quality", Env: "PHINEMA_TEST_QUALITY",
+	testEnum = declare(decl{
+		Key: "test.quality", Type: typeEnum, Group: groupTest, Label: "Quality", Env: "PHINEMA_TEST_QUALITY",
 		Options: []Option{{"low", "Low"}, {"high", "High"}},
 	}, "high")
 )
@@ -105,20 +105,20 @@ func TestPrecedence(t *testing.T) {
 		want   any
 		source Source
 	}{
-		{"cache.limit_gb", Get(s, CacheLimitGB), 50.0, FromEnv},
-		{"torrent.upload_limit_kbps", Get(s, UploadLimitKBps), 100, FromSaved},
-		{"torrent.download_limit_kbps", Get(s, DownloadLimitKBps), 0, FromDefault},
-		{"server.allowed_hosts", Get(s, AllowedHosts), "", FromDefault},
-		{"server.data_dir", Get(s, DataDir), "/srv/phinema", FromEnv},
+		{"cache.limit_gb", Get(s, CacheLimitGB), 50.0, fromEnv},
+		{"torrent.upload_limit_kbps", Get(s, UploadLimitKBps), 100, fromSaved},
+		{"torrent.download_limit_kbps", Get(s, DownloadLimitKBps), 0, fromDefault},
+		{"server.allowed_hosts", Get(s, AllowedHosts), "", fromDefault},
+		{"server.data_dir", Get(s, DataDir), "/srv/phinema", fromEnv},
 		// Env-only settings ignore anything saved.
-		{"server.listen", Get(s, Listen), ":8080", FromDefault},
+		{"server.listen", Get(s, Listen), ":8080", fromDefault},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
 			t.Errorf("%s = %v, want %v", c.key, c.got, c.want)
 		}
 		e := entry(t, s, c.key)
-		if e.Source != c.source || e.Value != c.want || e.Locked != (c.source == FromEnv) {
+		if e.Source != c.source || e.Value != c.want || e.Locked != (c.source == fromEnv) {
 			t.Errorf("%s entry = %+v, want source %s", c.key, e, c.source)
 		}
 	}
@@ -295,17 +295,17 @@ func TestSavedLanguageLoads(t *testing.T) {
 		want       string
 		source     Source
 	}{
-		{"playback.subtitle_language", "pt-br", "pt-BR", FromSaved},
-		{"playback.subtitle_language", "en", "en", FromSaved},
+		{"playback.subtitle_language", "pt-br", "pt-BR", fromSaved},
+		{"playback.subtitle_language", "en", "en", fromSaved},
 		// A real language with a made-up region keeps the language.
-		{"playback.subtitle_language", "pt-EN", "pt", FromSaved},
-		{"playback.audio_language", "ja-XX", "ja", FromSaved},
-		{"metadata.language", "pt-EN", "pt", FromSaved},
-		{"metadata.language", "zh-Hant-TW", "zh", FromSaved},
+		{"playback.subtitle_language", "pt-EN", "pt", fromSaved},
+		{"playback.audio_language", "ja-XX", "ja", fromSaved},
+		{"metadata.language", "pt-EN", "pt", fromSaved},
+		{"metadata.language", "zh-Hant-TW", "zh", fromSaved},
 		// Nothing worth keeping: the default applies.
-		{"playback.audio_language", "not a tag", "", FromDefault},
-		{"playback.subtitle_language", "xx-EN", "", FromDefault},
-		{"metadata.language", "en_US", "en-US", FromDefault},
+		{"playback.audio_language", "not a tag", "", fromDefault},
+		{"playback.subtitle_language", "xx-EN", "", fromDefault},
+		{"metadata.language", "en_US", "en-US", fromDefault},
 	}
 	for _, c := range cases {
 		t.Run(c.key+"="+c.saved, func(t *testing.T) {
@@ -324,8 +324,8 @@ func TestLanguageEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if Get(s, SubtitleLanguage) != "pt-BR" {
-		t.Errorf("subtitles %q, want pt-BR", Get(s, SubtitleLanguage))
+	if Get(s, subtitleLanguage) != "pt-BR" {
+		t.Errorf("subtitles %q, want pt-BR", Get(s, subtitleLanguage))
 	}
 	for _, bad := range []string{"ja_JP", "pt-EN"} {
 		if _, err := New(envOf("PHINEMA_AUDIO_LANGUAGE", bad)); err == nil {
@@ -408,13 +408,13 @@ func TestResetToDefault(t *testing.T) {
 	var notified []int
 	Watch(s, DownloadLimitKBps, func(v int) { notified = append(notified, v) })
 
-	if e := entry(t, s, "torrent.download_limit_kbps"); e.Source != FromSaved || e.Value != 800 {
+	if e := entry(t, s, "torrent.download_limit_kbps"); e.Source != fromSaved || e.Value != 800 {
 		t.Fatalf("before reset: %+v", e)
 	}
 	if err := update(s, `{"torrent.download_limit_kbps": null}`); err != nil {
 		t.Fatal(err)
 	}
-	if e := entry(t, s, "torrent.download_limit_kbps"); e.Source != FromDefault || e.Value != 0 || Get(s, DownloadLimitKBps) != 0 {
+	if e := entry(t, s, "torrent.download_limit_kbps"); e.Source != fromDefault || e.Value != 0 || Get(s, DownloadLimitKBps) != 0 {
 		t.Errorf("after reset: %+v", e)
 	}
 	if stored, _ := db.Settings(); len(stored) != 0 {
@@ -447,7 +447,7 @@ func TestSecretNeverLeaks(t *testing.T) {
 	if Get(s, testSecret) != value {
 		t.Errorf("Get = %q", Get(s, testSecret))
 	}
-	if e := entry(t, s, "test.api_key"); e.Set == nil || !*e.Set || e.Source != FromSaved {
+	if e := entry(t, s, "test.api_key"); e.Set == nil || !*e.Set || e.Source != fromSaved {
 		t.Errorf("set secret entry = %+v", e)
 	}
 	js := snapJSON()
@@ -462,13 +462,13 @@ func TestSecretNeverLeaks(t *testing.T) {
 	if err := update(s, `{"test.api_key": ""}`); err != nil {
 		t.Fatal(err)
 	}
-	if e := entry(t, s, "test.api_key"); *e.Set || e.Source != FromDefault || Get(s, testSecret) != "" {
+	if e := entry(t, s, "test.api_key"); *e.Set || e.Source != fromDefault || Get(s, testSecret) != "" {
 		t.Errorf("cleared secret entry = %+v", e)
 	}
 
 	// Pinned by the environment: locked, and still not reported.
 	s = load(t, db, "PHINEMA_TEST_API_KEY", value)
-	if e := entry(t, s, "test.api_key"); !*e.Set || !e.Locked || e.Source != FromEnv {
+	if e := entry(t, s, "test.api_key"); !*e.Set || !e.Locked || e.Source != fromEnv {
 		t.Errorf("env secret entry = %+v", e)
 	}
 	if js := snapJSON(); strings.Contains(js, value) {
@@ -487,7 +487,7 @@ func TestPendingRestart(t *testing.T) {
 		t.Errorf("Get = %d, want the starting value", Get(s, PeerPort))
 	}
 	e := entry(t, s, "torrent.peer_port")
-	if e.Value != 6881 || e.Source != FromSaved || e.PendingRestart == nil || !*e.PendingRestart {
+	if e.Value != 6881 || e.Source != fromSaved || e.PendingRestart == nil || !*e.PendingRestart {
 		t.Errorf("after change: %+v", e)
 	}
 	// Live settings never report it.
@@ -568,7 +568,7 @@ func TestInvalidSavedValueIgnored(t *testing.T) {
 	if Get(s, PeerPort) != 42069 || Get(s, testEnum) != "high" {
 		t.Errorf("port %d, quality %q: want the defaults", Get(s, PeerPort), Get(s, testEnum))
 	}
-	if e := entry(t, s, "torrent.peer_port"); e.Source != FromDefault {
+	if e := entry(t, s, "torrent.peer_port"); e.Source != fromDefault {
 		t.Errorf("entry = %+v", e)
 	}
 }

@@ -115,10 +115,10 @@ func round4(f float64) float64 {
 
 // Transfer states.
 const (
-	TransferMetadata    = "metadata"
-	TransferDownloading = "downloading"
-	TransferSeeding     = "seeding"
-	TransferIdle        = "idle"
+	transferMetadata    = "metadata"
+	transferDownloading = "downloading"
+	transferSeeding     = "seeding"
+	transferIdle        = "idle"
 )
 
 // Transfer is a torrent loaded in the engine, for the activity screen.
@@ -128,7 +128,8 @@ type Transfer struct {
 	// metadata has arrived.
 	Name string
 	// State is what the torrent is doing now: fetching its metadata,
-	// downloading, uploading (seeding), or nothing.
+	// downloading, uploading (seeding), or nothing ("metadata",
+	// "downloading", "seeding", "idle").
 	State string
 	// Peers is the number of connected peers, Seeders those of them that
 	// have the whole torrent.
@@ -164,13 +165,13 @@ func (l *Library) Activity() ([]Transfer, error) {
 		}
 		switch {
 		case !s.Ready:
-			t.State = TransferMetadata
+			t.State = transferMetadata
 		case s.DownloadRate > 0:
-			t.State = TransferDownloading
+			t.State = transferDownloading
 		case s.UploadRate > 0:
-			t.State = TransferSeeding
+			t.State = transferSeeding
 		default:
-			t.State = TransferIdle
+			t.State = transferIdle
 		}
 		if t.ItemIDs == nil {
 			t.ItemIDs = []int64{}

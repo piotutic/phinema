@@ -29,8 +29,8 @@ const (
 	MatchOff = "unmatched"
 )
 
-// TitleKind is the kind of title an item of the given kind belongs to.
-func TitleKind(itemKind string) string {
+// titleKind is the kind of title an item of the given kind belongs to.
+func titleKind(itemKind string) string {
 	if itemKind == "episode" {
 		return Show
 	}

@@ -77,7 +77,7 @@ type Subtitle struct {
 	// Codec is ffprobe's name for the format ("subrip", "webvtt", "ass" for
 	// files).
 	Codec string
-	// Kind is media.Text, media.Image or media.Unknown.
+	// Kind is media.Text, "image" or "unknown" (see media.Subtitle).
 	Kind string
 	// Supported says Subtitle can serve the track as WebVTT.
 	Supported       bool
@@ -129,10 +129,10 @@ func (p probed) shape() MediaInfo {
 
 // Extraction states.
 const (
-	ExtractNone    = "none"
-	ExtractRunning = "running"
-	ExtractReady   = "ready"
-	ExtractFailed  = "failed"
+	extractNone    = "none"
+	extractRunning = "running"
+	extractReady   = "ready"
+	extractFailed  = "failed"
 )
 
 // Extraction is the state of the extraction of an item's embedded text
@@ -140,6 +140,7 @@ const (
 // while a player is being given them as they are read. Progress (0 to 1) is
 // how far into the file the running extraction has read.
 type Extraction struct {
+	// State is "none", "running", "ready" or "failed".
 	State    string
 	Progress float64
 	Error    string

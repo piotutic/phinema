@@ -15,22 +15,22 @@ import (
 
 // Session states.
 const (
-	// Starting: ffmpeg runs but has not finished a segment yet.
-	Starting = "starting"
-	// Running: segments are being added.
-	Running = "running"
-	// Done: the whole rest of the file is converted.
-	Done = "done"
-	// Failed: ffmpeg stopped with an error.
-	Failed = "failed"
+	// stateStarting: ffmpeg runs but has not finished a segment yet.
+	stateStarting = "starting"
+	// stateRunning: segments are being added.
+	stateRunning = "running"
+	// stateDone: the whole rest of the file is converted.
+	stateDone = "done"
+	// stateFailed: ffmpeg stopped with an error.
+	stateFailed = "failed"
 )
 
 // Reasons a session falls behind playback.
 const (
-	// SlowDownload: ffmpeg waits for the torrent more than it works.
-	SlowDownload = "download"
-	// SlowConversion: ffmpeg converts slower than real time.
-	SlowConversion = "conversion"
+	// slowDownload: ffmpeg waits for the torrent more than it works.
+	slowDownload = "download"
+	// slowConversion: ffmpeg converts slower than real time.
+	slowConversion = "conversion"
 )
 
 // Info describes a session. Times are in seconds of the file.
@@ -45,14 +45,15 @@ type Info struct {
 	// Height is the picture height a transcode is capped to; 0 keeps the
 	// source's.
 	Height int
-	State  string
+	// State is "starting", "running", "done" or "failed".
+	State string
 	// Ready says the playlist lists a segment, so a player can start.
 	Ready bool
 	// From and To are the part of the file the session can serve now:
 	// segments before From were deleted, those after To are not made yet.
 	From, To float64
-	// Slow is SlowDownload or SlowConversion while the session cannot keep
-	// up with playback, else "".
+	// Slow is "download" or "conversion" while the session cannot keep up
+	// with playback, else "".
 	Slow  string
 	Error string
 }
@@ -112,12 +113,12 @@ func (s *session) info() Info {
 	if s.pruned < len(s.list.segments) {
 		in.From = s.start + s.list.segments[s.pruned].start
 	}
-	if (s.state == Starting || s.state == Running) && !s.holding {
+	if (s.state == stateStarting || s.state == stateRunning) && !s.holding {
 		switch {
 		case s.waitShare > 0.5:
-			in.Slow = SlowDownload
+			in.Slow = slowDownload
 		case s.speed > 0 && s.speed < 1:
-			in.Slow = SlowConversion
+			in.Slow = slowConversion
 		}
 	}
 	return in
@@ -169,7 +170,7 @@ func (s *session) serves(n int) bool {
 func (s *session) ahead() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.list.ended || s.state == Done || s.state == Failed {
+	if s.list.ended || s.state == stateDone || s.state == stateFailed {
 		return false
 	}
 	produced, asked := s.list.produced(), 0.0
@@ -258,12 +259,12 @@ func (s *session) finish(err error) {
 	switch {
 	case s.ctx.Err() != nil:
 	case err != nil:
-		s.state, s.err = Failed, "the conversion stopped"
+		s.state, s.err = stateFailed, "the conversion stopped"
 		if errors.Is(err, media.ErrUnavailable) {
 			s.err = "conversion needs ffmpeg, which is not installed"
 		}
 	default:
-		s.state = Done
+		s.state = stateDone
 	}
 }
 
@@ -297,8 +298,8 @@ func (s *session) refresh() {
 	}
 	list := parsePlaylist(data)
 	s.list = list
-	if s.state == Starting && len(list.segments) > 0 {
-		s.state = Running
+	if s.state == stateStarting && len(list.segments) > 0 {
+		s.state = stateRunning
 	}
 	var bytes int64
 	for _, seg := range list.segments[min(s.pruned, len(list.segments)):] {

@@ -425,7 +425,7 @@ func TestEviction(t *testing.T) {
 	}
 
 	// Under the limit: nothing happens.
-	if ev := s.lib.Evict(); len(ev) != 0 {
+	if ev := s.lib.evict(); len(ev) != 0 {
 		t.Fatalf("evicted %v while under the limit", ev)
 	}
 
@@ -438,10 +438,10 @@ func TestEviction(t *testing.T) {
 	if err := s.settings.Update(map[string]json.RawMessage{"cache.limit_gb": json.RawMessage("2")}); err != nil {
 		t.Fatal(err)
 	}
-	if limit := s.lib.CacheLimit(); limit < int64(len(newData)) || limit >= int64(len(oldData)+len(newData)) {
+	if limit := s.lib.cacheLimit(); limit < int64(len(newData)) || limit >= int64(len(oldData)+len(newData)) {
 		t.Fatalf("cache limit = %d, want room for one of the two torrents", limit)
 	}
-	if ev := s.lib.Evict(); len(ev) != 0 {
+	if ev := s.lib.evict(); len(ev) != 0 {
 		t.Fatalf("evicted %v: one is kept, the other was just watched", ev)
 	}
 
@@ -453,7 +453,7 @@ func TestEviction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev := s.lib.Evict(); len(ev) != 0 {
+	if ev := s.lib.evict(); len(ev) != 0 {
 		t.Fatalf("evicted %v while a stream was open", ev)
 	}
 	stream.Close()
@@ -462,7 +462,7 @@ func TestEviction(t *testing.T) {
 	if _, err := s.lib.UpdateItem(oldItem.ID, ItemPatch{Pinned: ptr(false)}); err != nil {
 		t.Fatal(err)
 	}
-	ev := s.lib.Evict()
+	ev := s.lib.evict()
 	if len(ev) != 1 || ev[0] != oldItem.InfoHash {
 		t.Fatalf("evicted %v, want only the older torrent %s", ev, oldItem.InfoHash)
 	}

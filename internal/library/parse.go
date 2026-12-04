@@ -10,8 +10,8 @@ import (
 	"github.com/piotutic/phinema/internal/metadata"
 )
 
-// Parsed is what a file name tells us about a video.
-type Parsed struct {
+// parsed is what a file name tells us about a video.
+type parsed struct {
 	Title   string
 	Year    *int
 	Kind    string // "movie" or "episode"
@@ -87,9 +87,9 @@ var (
 // A running number in front of the names ("01 Name", "02 Name") is left out
 // of the titles when the files are numbered in sequence from 0 or 1, as in a
 // collection of films; a lone number may belong to the title.
-func parseFiles(paths []string, torrentName string, knownShow func(name string) bool) []Parsed {
+func parseFiles(paths []string, torrentName string, knownShow func(name string) bool) []parsed {
 	paths = dropIndexes(paths)
-	out := make([]Parsed, len(paths))
+	out := make([]parsed, len(paths))
 	type seasonKey struct {
 		show   string
 		season int
@@ -97,7 +97,7 @@ func parseFiles(paths []string, torrentName string, knownShow func(name string) 
 	episodes := map[seasonKey]map[int]bool{}
 	shows := map[string]bool{} // shows with tagged episodes in the torrent
 	for i, p := range paths {
-		out[i] = ParseName(p, torrentName)
+		out[i] = parseName(p, torrentName)
 		if out[i].Kind == "episode" {
 			shows[metadata.Normalize(out[i].Title)] = true
 		}
@@ -123,7 +123,7 @@ func parseFiles(paths []string, torrentName string, knownShow func(name string) 
 		key := metadata.Normalize(c.title)
 		if confirmed[key] || shows[key] || (c.named && knownShow != nil && knownShow(c.title)) {
 			season, episode := c.season, c.episode
-			out[i] = Parsed{Title: c.title, Year: c.year, Kind: "episode", Season: &season, Episode: &episode}
+			out[i] = parsed{Title: c.title, Year: c.year, Kind: "episode", Season: &season, Episode: &episode}
 		}
 	}
 	return out
@@ -183,11 +183,11 @@ func dropIndexes(paths []string) []string {
 	return out
 }
 
-// ParseName guesses title, year and episode numbers from a file path. When
+// parseName guesses title, year and episode numbers from a file path. When
 // the file name carries no title (for example "S01E02.mkv"), the name of the
 // enclosing folder or torrent is used. A copy's number at the end ("Name
 // (1)") is ignored.
-func ParseName(filePath, torrentName string) Parsed {
+func parseName(filePath, torrentName string) parsed {
 	base := strings.TrimSuffix(path.Base(filePath), path.Ext(filePath))
 	base = copyRe.ReplaceAllString(base, "")
 	p := parse(base)
@@ -217,8 +217,8 @@ func ParseName(filePath, torrentName string) Parsed {
 	return p
 }
 
-func parse(name string) Parsed {
-	p := Parsed{Kind: "movie"}
+func parse(name string) parsed {
+	p := parsed{Kind: "movie"}
 	// Dots and underscores stand in for spaces; normalise so word boundaries work.
 	name = strings.NewReplacer(".", " ", "_", " ").Replace(name)
 	// Cut at the earliest marker: episode tag, year, or release details.
@@ -311,10 +311,10 @@ var (
 // compact for that season: "Season 1/101 - Name" is episode 1. Bonus
 // videos, by their name or their folder, are not episodes. A "Specials"
 // folder is season 0.
-func seasonEpisode(filePath, base, torrentName string) (Parsed, bool) {
+func seasonEpisode(filePath, base, torrentName string) (parsed, bool) {
 	dir := path.Dir(filePath)
 	if dir == "." || dir == "/" {
-		return Parsed{}, false
+		return parsed{}, false
 	}
 	folder := strings.TrimSpace(path.Base(dir))
 	m := seasonDirRe.FindStringSubmatch(folder)
@@ -323,23 +323,23 @@ func seasonEpisode(filePath, base, torrentName string) (Parsed, bool) {
 		m = []string{folder, "", "0", ""}
 	}
 	if m == nil {
-		return Parsed{}, false
+		return parsed{}, false
 	}
 	season, _ := strconv.Atoi(m[2] + m[3])
 	n, rest, ok := leadingIndex(base, true)
 	if !ok || n == 0 || extrasRe.MatchString(strings.TrimSpace(rest)) {
-		return Parsed{}, false
+		return parsed{}, false
 	}
 	for _, part := range strings.Split(dir, "/") {
 		if extrasFolderRe.MatchString(strings.TrimSpace(part)) {
-			return Parsed{}, false
+			return parsed{}, false
 		}
 	}
 	// A large index is an episode only as a compact one; "2019 Reunion" is
 	// no episode 2019.
 	if n >= 100 {
 		if n/100 != season || n%100 == 0 {
-			return Parsed{}, false
+			return parsed{}, false
 		}
 		n %= 100
 	}
@@ -352,9 +352,9 @@ func seasonEpisode(filePath, base, torrentName string) (Parsed, bool) {
 	}
 	sp := parse(show)
 	if sp.Title == "" {
-		return Parsed{}, false
+		return parsed{}, false
 	}
-	return Parsed{Title: sp.Title, Year: sp.Year, Kind: "episode", Season: &season, Episode: &n}, true
+	return parsed{Title: sp.Title, Year: sp.Year, Kind: "episode", Season: &season, Episode: &n}, true
 }
 
 // seasonDir reports a bare "Season 1" or "S01" folder, which names no show.

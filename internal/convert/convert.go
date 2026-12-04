@@ -188,12 +188,12 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 	if strings.Contains(url, "?") {
 		sep = "&"
 	}
-	args := media.HLSArgs(url+sep+"session="+s.id, seek, plan, s.dir)
+	input := url + sep + "session=" + s.id
 	m.wg.Add(2)
 	go func() {
 		defer m.wg.Done()
 		defer close(s.done)
-		err := m.tools.ConvertHLS(s.ctx, args, s.progress)
+		err := m.tools.ConvertHLS(s.ctx, input, seek, plan, s.dir, s.progress)
 		m.release()
 		if err != nil && s.ctx.Err() == nil {
 			m.log.Warn("conversion failed", "item", s.item, "session", s.id, "error", err)
@@ -240,7 +240,7 @@ func (m *Manager) newSession(ctx context.Context, item int64, start float64, pla
 	s := &session{
 		id: id, item: item, start: start, plan: plan, dir: dir, lim: m.lim,
 		ctx: sctx, cancel: cancel, done: make(chan struct{}), watched: make(chan struct{}),
-		state: Starting, sizes: map[int]int64{}, requested: -1, lastSeen: time.Now(),
+		state: stateStarting, sizes: map[int]int64{}, requested: -1, lastSeen: time.Now(),
 	}
 	m.mu.Lock()
 	m.sessions[id] = s
@@ -309,7 +309,7 @@ func (m *Manager) Playlist(ctx context.Context, id string) ([]byte, error) {
 	defer cancel()
 	for {
 		in := s.info()
-		if in.Ready || in.State == Failed || in.State == Done {
+		if in.Ready || in.State == stateFailed || in.State == stateDone {
 			break
 		}
 		select {

@@ -73,7 +73,7 @@ func TestLiveSubtitlesLongerThanVideo(t *testing.T) {
 	if got := wholeTrack(t, s, it.ID, "e2"); !strings.Contains(got, "00:50.100 --> 00:50.900\nLine 50") {
 		t.Fatalf("whole track: %q", got)
 	}
-	if m, err := s.lib.Media(context.Background(), it.ID); err != nil || m.Extraction.State != ExtractReady {
+	if m, err := s.lib.Media(context.Background(), it.ID); err != nil || m.Extraction.State != extractReady {
 		t.Errorf("extraction: %+v, %v", m.Extraction, err)
 	}
 }
@@ -110,7 +110,7 @@ func notKept(t *testing.T, s *stack, id int64) *asker {
 	if _, err := os.Stat(s.lib.subtitleFile(id, "e1")); !os.IsNotExist(err) {
 		t.Errorf("subtitle file: %v", err)
 	}
-	if m, _ := s.lib.Media(context.Background(), id); m.Extraction.State == ExtractReady {
+	if m, _ := s.lib.Media(context.Background(), id); m.Extraction.State == extractReady {
 		t.Error("reported extracted")
 	}
 	return a

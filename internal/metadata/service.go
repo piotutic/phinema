@@ -53,11 +53,13 @@ type Options struct {
 	Settings *settings.Settings
 	// Dir holds the downloaded images, in one directory per title.
 	Dir string
-	// Provider defaults to TMDB with the key from Settings.
-	Provider Provider
-	// Version goes into the User-Agent of the default provider.
+	// Version goes into the User-Agent of requests to TMDB.
 	Version string
 	Logger  *slog.Logger
+	// APIBase and ImageBase replace the TMDB hosts, and Retry the first wait
+	// after a 429 or 5xx answer. Tests set them to reach a fake TMDB.
+	APIBase, ImageBase string
+	Retry              time.Duration
 }
 
 // Service matches titles in the background and answers the manual matching
@@ -66,7 +68,7 @@ type Service struct {
 	store    *store.Store
 	settings *settings.Settings
 	dir      string
-	provider Provider
+	provider provider
 	log      *slog.Logger
 
 	ctx    context.Context
@@ -95,7 +97,6 @@ func New(o Options) *Service {
 		store:      o.Store,
 		settings:   o.Settings,
 		dir:        o.Dir,
-		provider:   o.Provider,
 		log:        cmp.Or(o.Logger, slog.Default()),
 		ctx:        ctx,
 		cancel:     cancel,
@@ -103,12 +104,10 @@ func New(o Options) *Service {
 		locks:      map[int64]chan struct{}{},
 		candidates: map[candidateKey]string{},
 	}
-	if s.provider == nil {
-		s.provider = NewTMDB(TMDBOptions{
-			Key:     func() string { return settings.Get(o.Settings, settings.TMDBKey) },
-			Version: o.Version,
-		})
-	}
+	s.provider = newTMDB(tmdbOptions{
+		Key:     func() string { return settings.Get(o.Settings, settings.TMDBKey) },
+		Version: o.Version, APIBase: o.APIBase, ImageBase: o.ImageBase, Retry: o.Retry,
+	})
 	settings.Watch(o.Settings, settings.TMDBKey, func(string) {
 		s.retryFailed.Store(true)
 		s.setErr(nil)
@@ -151,8 +150,8 @@ func (s *Service) Wake() {
 	}
 }
 
-// Enabled reports whether an API key is set.
-func (s *Service) Enabled() bool {
+// enabled reports whether an API key is set.
+func (s *Service) enabled() bool {
 	return settings.Get(s.settings, settings.TMDBKey) != ""
 }
 
@@ -171,7 +170,7 @@ func (s *Service) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	st := Status{Enabled: s.Enabled()}
+	st := Status{Enabled: s.enabled()}
 	for _, t := range titles {
 		if t.Match == store.MatchPending || (matched(t) && t.FetchedAt == 0) {
 			st.Waiting++
@@ -218,7 +217,7 @@ func due(t store.Title, now time.Time, lang string) bool {
 // sweep drops expired metadata and, with a key set, looks up every title
 // that is due.
 func (s *Service) sweep() {
-	enabled := s.Enabled()
+	enabled := s.enabled()
 	if enabled && s.retryFailed.Swap(false) {
 		if err := s.store.RetryFailed(); err != nil {
 			s.log.Error("metadata: requeue failed titles", "error", err)
@@ -240,7 +239,7 @@ func (s *Service) sweep() {
 	}
 	lang := settings.Get(s.settings, settings.MetadataLanguage)
 	for _, t := range titles {
-		if s.ctx.Err() != nil || !s.Enabled() {
+		if s.ctx.Err() != nil || !s.enabled() {
 			return
 		}
 		if !due(t, now, lang) {
@@ -248,7 +247,7 @@ func (s *Service) sweep() {
 		}
 		err := s.update(t, lang)
 		switch {
-		case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrDisabled):
+		case errors.Is(err, errUnauthorized), errors.Is(err, ErrDisabled):
 			s.setErr(err)
 			s.log.Warn("metadata lookups stopped", "error", err)
 			return
@@ -293,7 +292,7 @@ func (s *Service) update(t store.Title, lang string) error {
 
 	best, query, ok, err := s.search(ctx, t, lang)
 	switch {
-	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrDisabled), ctx.Err() != nil:
+	case errors.Is(err, errUnauthorized), errors.Is(err, ErrDisabled), ctx.Err() != nil:
 		return err
 	case err != nil:
 		return s.noMatch(t, store.MatchFailed, err)
@@ -301,7 +300,7 @@ func (s *Service) update(t store.Title, lang string) error {
 		return s.noMatch(t, store.MatchNone, nil)
 	}
 	err = s.apply(ctx, t, best.ID, store.MatchAuto, lang, t.UpdatedAt)
-	if err != nil && !errors.Is(err, ErrUnauthorized) && ctx.Err() == nil {
+	if err != nil && !errors.Is(err, errUnauthorized) && ctx.Err() == nil {
 		return s.noMatch(t, store.MatchFailed, err)
 	}
 	if err == nil {
@@ -326,7 +325,7 @@ func (s *Service) search(ctx context.Context, t store.Title, lang string) (Candi
 		if err != nil {
 			return Candidate{}, q, false, err
 		}
-		if best, ok := Best(q, t.LocalYear, cands); ok {
+		if best, ok := best(q, t.LocalYear, cands); ok {
 			return best, q, true, nil
 		}
 		if t.LocalYear != nil {
@@ -336,7 +335,7 @@ func (s *Service) search(ctx context.Context, t store.Title, lang string) (Candi
 			if err != nil {
 				return Candidate{}, q, false, err
 			}
-			if best, ok := Best(q, t.LocalYear, cands); ok {
+			if best, ok := best(q, t.LocalYear, cands); ok {
 				return best, q, true, nil
 			}
 		}
@@ -411,12 +410,12 @@ func (s *Service) download(ctx context.Context, titleID int64, m *store.Metadata
 		role, size string
 		path       *string
 	}
-	jobs := []job{{Poster, PosterSize, &m.Poster}, {Backdrop, BackdropSize, &m.Backdrop}}
+	jobs := []job{{Poster, posterSize, &m.Poster}, {Backdrop, backdropSize, &m.Backdrop}}
 	for i := range m.Cast {
-		jobs = append(jobs, job{Profile, ProfileSize, &m.Cast[i].Photo})
+		jobs = append(jobs, job{Profile, profileSize, &m.Cast[i].Photo})
 	}
 	for i := range m.Episodes {
-		jobs = append(jobs, job{Still, StillSize, &m.Episodes[i].Still})
+		jobs = append(jobs, job{Still, stillSize, &m.Episodes[i].Still})
 	}
 	dir := s.titleDir(titleID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -578,7 +577,7 @@ func (s *Service) title(id int64) (store.Title, error) {
 // Search lists provider entries that may be a title, for a manual fix. An
 // empty query searches for the title's local name.
 func (s *Service) Search(ctx context.Context, titleID int64, query string, year *int) ([]Candidate, error) {
-	if !s.Enabled() {
+	if !s.enabled() {
 		return nil, ErrDisabled
 	}
 	t, err := s.title(titleID)
@@ -604,7 +603,7 @@ func (s *Service) Search(ctx context.Context, titleID int64, query string, year 
 // CandidatePoster fetches the poster of an entry listed by Search, small,
 // so the browser does not have to contact the provider.
 func (s *Service) CandidatePoster(ctx context.Context, titleID, providerID int64) ([]byte, error) {
-	if !s.Enabled() {
+	if !s.enabled() {
 		return nil, ErrDisabled
 	}
 	t, err := s.title(titleID)
@@ -617,13 +616,13 @@ func (s *Service) CandidatePoster(ctx context.Context, titleID, providerID int64
 	if path == "" {
 		return nil, ErrNotFound
 	}
-	return s.provider.Image(ctx, ThumbnailSize, path)
+	return s.provider.Image(ctx, thumbnailSize, path)
 }
 
 // Match sets a title to a provider entry chosen by the user. Automatic
 // matching never changes it afterwards.
 func (s *Service) Match(titleID, providerID int64) error {
-	if !s.Enabled() {
+	if !s.enabled() {
 		return ErrDisabled
 	}
 	t, err := s.title(titleID)
@@ -662,7 +661,7 @@ func (s *Service) Unmatch(titleID int64) error {
 // Refresh asks for a title to be fetched again in the background, or looked
 // up again when it has no match.
 func (s *Service) Refresh(titleID int64) error {
-	if !s.Enabled() {
+	if !s.enabled() {
 		return ErrDisabled
 	}
 	err := s.store.RequestRefresh(titleID, timeNow().Unix())

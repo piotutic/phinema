@@ -173,7 +173,7 @@ func New(opts Options) *Library {
 		noPreview:   map[previewKey]int64{},
 		live:        map[int64][]*liveRun{},
 	}
-	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.Evict() })
+	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.evict() })
 	return l
 }
 
@@ -244,7 +244,7 @@ func (l *Library) Start() error {
 			case <-l.ctx.Done():
 				return
 			case <-tick.C:
-				l.Evict()
+				l.evict()
 			}
 		}
 	}()
@@ -757,8 +757,8 @@ func (l *Library) makeThumb(it store.Item, position float64) {
 	}()
 }
 
-// CacheLimit returns the cache size limit in bytes.
-func (l *Library) CacheLimit() int64 {
+// cacheLimit returns the cache size limit in bytes.
+func (l *Library) cacheLimit() int64 {
 	return int64(settings.Get(l.settings, settings.CacheLimitGB) * float64(bytesPerGB))
 }
 
@@ -774,18 +774,18 @@ func (l *Library) Status() Status {
 	l.mu.Lock()
 	notice := l.notice
 	l.mu.Unlock()
-	return Status{CacheUsed: used, CacheLimit: l.CacheLimit(), FFmpeg: l.tools.ThumbnailsAvailable(), Media: l.tools.Available(), Offline: l.offline, Notice: notice}
+	return Status{CacheUsed: used, CacheLimit: l.cacheLimit(), FFmpeg: l.tools.ThumbnailsAvailable(), Media: l.tools.Available(), Offline: l.offline, Notice: notice}
 }
 
-// Evict brings the cache back under its limit by deleting the data of the
+// evict brings the cache back under its limit by deleting the data of the
 // least recently watched torrents. Torrents with a kept item, an open stream
 // or recent playback are left alone. Evicted items stay in the library and
 // download again when played. It returns the info hashes it evicted.
-func (l *Library) Evict() []string {
+func (l *Library) evict() []string {
 	l.evictMu.Lock()
 	defer l.evictMu.Unlock()
 
-	limit := l.CacheLimit()
+	limit := l.cacheLimit()
 	stats := l.engine.Stats()
 	var used int64
 	for _, s := range stats {

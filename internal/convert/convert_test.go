@@ -168,7 +168,7 @@ func ready(t *testing.T, m *Manager, id string) Info {
 	eventually(t, "the first segment", func() bool {
 		var err error
 		in, err = m.Status(id)
-		if err != nil || in.State == Failed {
+		if err != nil || in.State == stateFailed {
 			t.Fatalf("status: %+v, %v", in, err)
 		}
 		return in.Ready
@@ -259,7 +259,7 @@ func TestCopiesVideoFromAKeyframe(t *testing.T) {
 	}
 
 	// A lower quality converts the video as well.
-	low, err := m.Start(context.Background(), Request{Item: 1, Start: 7, Audio: -1, Quality: media.Q480, Replace: in.ID})
+	low, err := m.Start(context.Background(), Request{Item: 1, Start: 7, Audio: -1, Quality: "480p", Replace: in.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestThrottleHoldsNearThePlayer(t *testing.T) {
 	lim := defaultLimits
 	lim.ahead = 12
 	m, _ := startManager(t, lim, []string{file})
-	in, err := m.Start(context.Background(), Request{Item: 1, Audio: -1, Quality: media.Q480})
+	in, err := m.Start(context.Background(), Request{Item: 1, Audio: -1, Quality: "480p"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestThrottleHoldsNearThePlayer(t *testing.T) {
 		return held.To == before.To && held.To > 0
 	})
 	t.Logf("held at %.0f s", held.To)
-	if held.To > 60 || held.State != Running || held.Slow != "" {
+	if held.To > 60 || held.State != stateRunning || held.Slow != "" {
 		t.Fatalf("held at %+v, want well short of the file's 150 s", held)
 	}
 
@@ -393,7 +393,7 @@ func TestOldSegmentsAreDeleted(t *testing.T) {
 	}
 	eventually(t, "the whole file", func() bool {
 		in, _ = m.Status(in.ID)
-		return in.State == Done
+		return in.State == stateDone
 	})
 	if _, err := m.File(in.ID, "seg8.m4s"); err != nil {
 		t.Fatal(err)

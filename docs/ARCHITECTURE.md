@@ -192,16 +192,6 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B8. Unexport what only the package uses.** `library`: `ParseName`,
-  `Parsed`, `CacheLimit`, `Evict`. `media`: `ContainerHint`, `SubtitleKind`,
-  `Language`, `QualityHeight`, `ValidQuality`, `Original`, `Q1080`, `Q720`,
-  `Yes`/`Maybe`/`No`, `Image`/`Unknown`, and `Q480` once `convert`'s test
-  stops using it; fold `HLSArgs` into `Tools.ConvertHLS`, since `convert`
-  only hands the arguments back. `metadata`: `APIBase`, `ImageBase`, the five
-  `*Size` constants, `Score`, `Best`; `Provider`, `Details`, `TMDB` once the
-  server tests reach the fake TMDB through `Options` instead of `NewTMDB`.
-  `store`: `TitleKind`. `settings`: `Def`, `Group`, `Key.Def`. `convert`: the
-  session states and `Slow*` reasons.
 - **B9. Split long files** without changing behaviour: `library.go` (917
   lines), `metadata/service.go` (680), `settings.go` (660), `store/store.go`
   (659), `store/titles.go` (607), `engine.go` (604), `library/live.go` (548),
