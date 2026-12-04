@@ -50,8 +50,9 @@ type Tools struct {
 	extract         chan struct{}
 }
 
-// NewTools returns Tools for the given programs; either path may be "",
-// which makes every method return ErrUnavailable.
+// NewTools returns Tools for the given programs; either path may be "".
+// Without ffmpeg every method returns ErrUnavailable; without ffprobe every
+// method but Thumbnail does.
 func NewTools(ffmpeg, ffprobe string) *Tools {
 	return &Tools{
 		ffmpeg: ffmpeg, ffprobe: ffprobe,

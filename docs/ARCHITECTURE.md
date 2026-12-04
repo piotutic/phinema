@@ -39,7 +39,11 @@ Interface: `AddMagnet`, `AddTorrentFile`, `WaitMeta`, `Open`/`OpenCached`,
 (`Tools`, one shared by `library` and `convert`, built in `cmd/phinema`),
 `Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`, `Extract` (live
 subtitle extraction), `Thumbnail` and `ReadCues`. Rule: no other package
-builds an ffmpeg command line.
+builds an ffmpeg command line. Because there is one `Tools`, its limits are
+shared: the two ffprobe slots serve both media-info probes and the keyframe
+lookups that start conversions, so one can wait behind the other. Failures
+come back as Tools' errors (program, exit status, start of stderr), which is
+how a failed thumbnail is logged.
 
 **metadata** owns matching titles to TMDB and their images: the TMDB client
 (rate limit, retries, what may be fetched), scoring, the background worker,
