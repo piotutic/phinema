@@ -359,3 +359,132 @@ func TestToolsEndToEnd(t *testing.T) {
 		t.Error("temporary file left behind after a failure")
 	}
 }
+
+// makeVideo writes a two-second synthetic video without sound to path, in
+// the container its extension names, with ffmpeg's default codec for it
+// unless args name one. A build of ffmpeg without that encoder skips the
+// test rather than failing it.
+func makeVideo(t *testing.T, tools *Tools, path string, args ...string) {
+	t.Helper()
+	all := append([]string{"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=duration=2:size=160x90:rate=10", "-an"}, args...)
+	if out, err := exec.Command(tools.ffmpeg, append(all, "-y", path)...).CombinedOutput(); err != nil {
+		if s := string(out); strings.Contains(s, "Unknown encoder") || strings.Contains(s, "Automatic encoder selection failed") {
+			t.Skipf("this ffmpeg cannot encode %s: %s", filepath.Base(path), out)
+		}
+		t.Fatalf("ffmpeg could not make %s: %v: %s", filepath.Base(path), err, out)
+	}
+}
+
+// isJPEG reports whether the file at path holds a JPEG image.
+func isJPEG(path string) bool {
+	got, _ := os.ReadFile(path)
+	return len(got) > 100 && got[0] == 0xFF && got[1] == 0xD8
+}
+
+// TestThumbnailContainers makes a thumbnail of a real video in each
+// container the format whitelist allows.
+func TestThumbnailContainers(t *testing.T) {
+	tools := realTools(t)
+	for _, c := range []struct {
+		file string
+		args []string
+	}{
+		{"v.mp4", []string{"-pix_fmt", "yuv420p"}},
+		{"v.mov", []string{"-pix_fmt", "yuv420p"}},
+		{"v.3gp", []string{"-c:v", "mpeg4"}},
+		{"v.mkv", []string{"-pix_fmt", "yuv420p"}},
+		{"v.webm", []string{"-c:v", "libvpx", "-b:v", "200k"}},
+		{"v.avi", nil},
+		{"v.ts", nil},
+		{"v.mpg", []string{"-r", "25"}},
+		{"v.wmv", nil},
+		{"v.flv", nil},
+		{"v.ogv", nil},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			dir := t.TempDir()
+			video := filepath.Join(dir, c.file)
+			makeVideo(t, tools, video, c.args...)
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.ServeFile(w, r, video)
+			}))
+			defer ts.Close()
+			thumb := filepath.Join(dir, "thumb.jpg")
+			if err := tools.Thumbnail(context.Background(), ts.URL+"/stream", 1, thumb); err != nil {
+				t.Fatal(err)
+			}
+			if !isJPEG(thumb) {
+				t.Error("thumbnail is not a JPEG")
+			}
+		})
+	}
+}
+
+// TestThumbnailRefusesPlaylists checks that a file which only claims to be a
+// video, but is a playlist or a list of other inputs, gets no thumbnail. The
+// input it names is a real video that ffmpeg would otherwise read.
+func TestThumbnailRefusesPlaylists(t *testing.T) {
+	tools := realTools(t)
+	videos := t.TempDir()
+	makeVideo(t, tools, filepath.Join(videos, "elsewhere.ts"))
+	makeVideo(t, tools, filepath.Join(videos, "elsewhere.mkv"), "-c:v", "mjpeg")
+	for _, c := range []struct {
+		name, mime, content string
+	}{
+		{"playlist", "application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nelsewhere.ts\n#EXT-X-ENDLIST\n"},
+		{"concat script", "", "ffconcat version 1.0\nfile elsewhere.mkv\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			fake := filepath.Join(dir, "fake.mkv")
+			if err := os.WriteFile(fake, []byte(c.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/stream" {
+					http.ServeFile(w, r, filepath.Join(videos, filepath.Base(r.URL.Path)))
+					return
+				}
+				if c.mime != "" {
+					w.Header().Set("Content-Type", c.mime)
+				}
+				http.ServeFile(w, r, fake)
+			}))
+			defer ts.Close()
+			thumb := filepath.Join(dir, "thumb.jpg")
+			if err := tools.Thumbnail(context.Background(), ts.URL+"/stream", 1, thumb); err == nil {
+				t.Error("a thumbnail was made from another input than the video")
+			}
+			if _, err := os.Stat(thumb); !os.IsNotExist(err) {
+				t.Error("thumbnail written")
+			}
+			if _, err := os.Stat(thumb + ".tmp.jpg"); !os.IsNotExist(err) {
+				t.Error("temporary thumbnail left behind")
+			}
+		})
+	}
+}
+
+// TestThumbnailRefusesLocalFiles checks the protocol half of Thumbnail's
+// limits on its own: a real video in an allowed container, named by a local
+// path rather than a loopback URL, gets no thumbnail.
+func TestThumbnailRefusesLocalFiles(t *testing.T) {
+	tools := realTools(t)
+	dir := t.TempDir()
+	video := filepath.Join(dir, "local.mkv")
+	makeVideo(t, tools, video, "-pix_fmt", "yuv420p")
+	for name, input := range map[string]string{"path": video, "file URL": "file:" + video} {
+		t.Run(name, func(t *testing.T) {
+			thumb := filepath.Join(t.TempDir(), "thumb.jpg")
+			if err := tools.Thumbnail(context.Background(), input, 1, thumb); err == nil {
+				t.Error("a thumbnail was made from a local file")
+			}
+			if _, err := os.Stat(thumb); !os.IsNotExist(err) {
+				t.Error("thumbnail written")
+			}
+			if _, err := os.Stat(thumb + ".tmp.jpg"); !os.IsNotExist(err) {
+				t.Error("temporary thumbnail left behind")
+			}
+		})
+	}
+}

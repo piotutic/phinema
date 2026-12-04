@@ -37,7 +37,18 @@ const (
 // videoFormats are the demuxers allowed to read a video. Naming them keeps
 // ffmpeg from treating a file that only claims to be a video as a playlist
 // or a list of other files to open.
+//
+// loopbackProtocols is safe only because none of these demuxers opens
+// another input: allowing http lets any such demuxer fetch other loopback
+// URLs. Never add one that does (hls, concat, dash and the like), and never
+// enable mov's external references (enable_drefs).
 const videoFormats = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,asf,flv,ogg"
+
+// loopbackProtocols are the protocols allowed to read a video at a loopback
+// URL: what that URL needs and no more, so no input can make ffmpeg open a
+// local file or another kind of URL. Every run that reads a video passes it
+// with videoFormats.
+const loopbackProtocols = "http,tcp"
 
 // Tools runs ffprobe and ffmpeg with time limits and a bounded number of
 // processes of each kind. Inputs are given as loopback URLs or paths of files
@@ -88,7 +99,7 @@ func (t *Tools) Probe(ctx context.Context, url string) ([]byte, error) {
 		return nil, ErrUnavailable
 	}
 	out, err := t.run(ctx, t.probe, probeTimeout, t.ffprobe,
-		"-v", "error", "-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
+		"-v", "error", "-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats,
 		"-print_format", "json", "-show_format", "-show_streams", url)
 	if err != nil {
 		return nil, err
@@ -135,22 +146,23 @@ func (t *Tools) Frame(ctx context.Context, url string, at float64, width int, ou
 		return ErrUnavailable
 	}
 	args := []string{"-nostdin", "-loglevel", "error",
-		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
+		"-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats,
 		"-ss", strconv.FormatFloat(at, 'f', 2, 64), "-i", url,
 		"-frames:v", "1", "-vf", fmt.Sprintf("scale=%d:-2", width), "-q:v", "5", "-f", "image2", "-y", out + ".tmp"}
 	return t.write(ctx, nil, frameTimeout, args, map[string]string{out: out + ".tmp"})
 }
 
 // Thumbnail writes an item's thumbnail: one JPEG frame, 640 pixels wide,
-// from at seconds into the video at a loopback URL. Unlike Frame it needs
-// only ffmpeg, has no limit on runs and waits up to a minute; the caller
-// makes one at a time per item.
+// from at seconds into the video at a loopback URL. It reads the video with
+// the same limits as Frame; unlike Frame it needs only ffmpeg, has no limit
+// on runs and waits up to a minute; the caller makes one at a time per item.
 func (t *Tools) Thumbnail(ctx context.Context, url string, at float64, out string) error {
 	if !t.ThumbnailsAvailable() {
 		return ErrUnavailable
 	}
 	tmp := out + ".tmp.jpg"
 	args := []string{"-nostdin", "-loglevel", "error",
+		"-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats,
 		"-ss", strconv.FormatFloat(at, 'f', 2, 64), "-i", url,
 		"-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y", tmp}
 	return t.write(ctx, nil, thumbTimeout, args, map[string]string{out: tmp})
