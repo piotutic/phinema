@@ -559,17 +559,16 @@ func (l *Library) DeleteTorrent(infoHash string) error {
 }
 
 // Titles returns every title with its counts.
-func (l *Library) Titles() ([]store.Title, error) {
+func (l *Library) Titles() ([]Title, error) {
 	titles, err := l.store.Titles()
-	return titles, mapErr(err)
-}
-
-// TitleDetail is a title with its cast, its known episodes and its items.
-type TitleDetail struct {
-	store.Title
-	Cast     []store.Credit
-	Episodes []store.Episode
-	Items    []Item
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]Title, 0, len(titles))
+	for _, t := range titles {
+		out = append(out, toTitle(t))
+	}
+	return out, nil
 }
 
 // Title returns one title in full.
@@ -578,11 +577,12 @@ func (l *Library) Title(id int64) (TitleDetail, error) {
 	if err != nil {
 		return TitleDetail{}, mapErr(err)
 	}
-	d := TitleDetail{Title: t, Items: []Item{}}
+	d := TitleDetail{Title: toTitle(t), Items: []Item{}}
 	if d.Cast, err = l.store.Credits(id); err != nil {
 		return TitleDetail{}, mapErr(err)
 	}
-	if d.Episodes, err = l.store.Episodes(id); err != nil {
+	episodes, err := l.store.Episodes(id)
+	if err != nil {
 		return TitleDetail{}, mapErr(err)
 	}
 	items, err := l.store.Items()
@@ -596,14 +596,28 @@ func (l *Library) Title(id int64) (TitleDetail, error) {
 			d.Items = append(d.Items, withStats(it, stats, next))
 		}
 	}
+	if t.Kind == store.Show {
+		d.Seasons = seasons(episodes, d.Items)
+	}
 	return d, nil
 }
 
 // UpdateTitle corrects a title's name and year, which drops its match so it
-// is looked up again under the new name. When a title of that name and year
-// already exists, the two are merged. It returns the title the items now
-// belong to.
-func (l *Library) UpdateTitle(id int64, name string, year *int) (TitleDetail, error) {
+// is looked up again under the new name. What the patch leaves out keeps
+// its value. When a title of that name and year already exists, the two
+// are merged. It returns the title the items now belong to.
+func (l *Library) UpdateTitle(id int64, patch TitlePatch) (TitleDetail, error) {
+	cur, err := l.store.Title(id)
+	if err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
+	name, year := cur.LocalTitle, cur.LocalYear
+	if patch.Title != nil {
+		name = *patch.Title
+	}
+	if patch.SetYear {
+		year = patch.Year
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return TitleDetail{}, fmt.Errorf("%w: title cannot be empty", ErrInvalid)

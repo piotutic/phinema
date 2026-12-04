@@ -56,11 +56,11 @@ alone ties `store`, `engine`, `media` and `metadata` together.
 **server** is the HTTP layer: routes, JSON shapes, the stream endpoint, the
 host and origin guard, the embedded UI. Rule: a handler turns the request
 into a call to the owning module and the result into JSON. Exceptions today:
-title and media handlers that decide things themselves (B5, B6).
+media handlers that decide things themselves (B6).
 
 **testutil** holds test torrents, seeders and a fake TMDB. **cmd/phinema**
 wires every module; rule: it is the only package that knows them all
-(exception today: `server` imports six of the seven others, B5-B6). **cmd/devseed**
+(exception today: `server` imports five of the seven others, B6). **cmd/devseed**
 seeds a local file for offline development.
 
 ### Import table
@@ -76,7 +76,7 @@ an architecture decision: say why in the commit.
 | `metadata` | `settings`, `store` |
 | `convert` | `media`, `settings` |
 | `library` | `engine`, `media`, `metadata`, `settings`, `store` |
-| `server` | `convert`, `library`, `media`, `metadata`, `settings`, `store` (target: `convert`, `library`, `metadata`, `settings`) |
+| `server` | `convert`, `library`, `media`, `metadata`, `settings` (target: `convert`, `library`, `metadata`, `settings`) |
 | `testutil` | `engine` |
 | `cmd/phinema` | all of the above except `testutil`, and `web` |
 | `cmd/devseed` | `engine` |
@@ -85,9 +85,13 @@ Rules the table does not show:
 
 - `server` stays thin: no business rules, SQL, ffmpeg or torrent knowledge.
   A decision about titles, items or media belongs in the module.
-- `store` types stay inside the modules that own the concept (`library`,
-  `metadata`) and do not reach `server`. Exception today: `server/titles.go`
-  (B5).
+- `server` does not import `store`. The modules that own a concept
+  (`library`, `metadata`) shape what they return: a type of their own where
+  the shape or meaning differs from the store's (`library.Title`,
+  `library.TitleDetail`), and no mirror types. A store type that is already
+  the right shape is embedded or reused as it is (`library.Item` embeds
+  `store.Item`, `library.Episode` embeds `store.Episode`, `TitleDetail.Cast`
+  is `[]store.Credit`), so `server` reads its fields but never names it.
 - `testutil` is imported from `_test.go` files only.
 - A module that needs another it may not import declares a small interface
   (`settings.Store`, `convert.Source`); `cmd/phinema` passes the implementation.
@@ -184,17 +188,6 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B5. Titles shaped in library.** `library.Titles` passes `store.Title`
-  straight to `server`; `TitleDetail` embeds `store.Title` and has
-  `Cast []store.Credit`, `Episodes []store.Episode`; `Item` embeds
-  `store.Item`. `server.toTitleDetailJSON` groups episodes and files by
-  season, and `patchTitle` reads the title to merge a partial update: both
-  are business rules, as are listing a multi-episode file under each episode
-  it covers (`toTitleDetailJSON`) and normalising genres with
-  `metadata.Genres` (`toTitleJSON`). Move them into `library` (seasons in
-  `TitleDetail`, a `TitlePatch` for `UpdateTitle`). Give `library` its own type only where the
-  shape or meaning differs from the store type; no mirror types. `server`
-  drops `store`.
 - **B6. Media info shaped in library.** `server.toMediaJSON` calls
   `media.VideoHint`/`AudioHint`, tests `media.Text`, builds track ids
   (`"e"+index`, `"s"+fileIndex`, parsed by `library.trackRe`) and maps

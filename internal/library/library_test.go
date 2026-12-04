@@ -680,7 +680,7 @@ func TestHealReparsesStoredItems(t *testing.T) {
 	if err := db.SetMetadata(manual, store.Metadata{Title: "Saga Two"}, store.MatchManual, 0, 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, "My Sintel", nil); err != nil {
+	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, TitlePatch{Title: ptr("My Sintel"), SetYear: true}); err != nil {
 		t.Fatal(err)
 	}
 	backup := filepath.Join(root, "db", "phinema.db.pre-reparse-1.bak")
