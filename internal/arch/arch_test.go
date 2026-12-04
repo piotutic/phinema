@@ -34,7 +34,7 @@ var allowed = map[string][]string{
 	"internal/metadata": {"internal/settings", "internal/store"},
 	"internal/convert":  {"internal/media", "internal/settings"},
 	"internal/library":  {"internal/engine", "internal/media", "internal/metadata", "internal/settings", "internal/store"},
-	"internal/server": {"internal/convert", "internal/engine", "internal/library", "internal/media",
+	"internal/server": {"internal/convert", "internal/library", "internal/media",
 		"internal/metadata", "internal/settings", "internal/store"},
 	"internal/testutil": {"internal/engine"},
 	"cmd/phinema": {"internal/convert", "internal/engine", "internal/library", "internal/media",

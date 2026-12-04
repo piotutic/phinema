@@ -84,7 +84,7 @@ func (s *stack) readAll(t *testing.T, seed *testutil.Seeded, index int) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	r, err := s.lib.Open(ctx, seed.Meta.InfoHash, index)
+	r, err := s.lib.Open(ctx, seed.Meta.InfoHash, index, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,8 +245,8 @@ func TestOpenReturnsLibraryErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	_, openErr := s.lib.Open(ctx, added.InfoHash, 0)
-	_, cachedErr := s.lib.OpenCached(added.InfoHash, 0)
+	_, openErr := s.lib.Open(ctx, added.InfoHash, 0, false)
+	_, cachedErr := s.lib.Open(ctx, added.InfoHash, 0, true)
 	for name, err := range map[string]error{"Open": openErr, "OpenCached": cachedErr} {
 		if !errors.Is(err, ErrPending) || errors.Is(err, engine.ErrNotReady) ||
 			err.Error() != "not ready: torrent metadata not fetched yet" {
@@ -255,12 +255,49 @@ func TestOpenReturnsLibraryErrors(t *testing.T) {
 	}
 
 	const unknown = "abababababababababababababababababababab"
-	_, openErr = s.lib.Open(ctx, unknown, 0)
-	_, cachedErr = s.lib.OpenCached(unknown, 0)
+	_, openErr = s.lib.Open(ctx, unknown, 0, false)
+	_, cachedErr = s.lib.Open(ctx, unknown, 0, true)
 	for name, err := range map[string]error{"Open": openErr, "OpenCached": cachedErr} {
 		if err != ErrNotFound {
 			t.Errorf("%s of an unknown torrent: %v, want ErrNotFound", name, err)
 		}
+	}
+}
+
+// TestOpenCached checks that a cached stream reads only what is downloaded,
+// and all of it once the file is.
+func TestOpenCached(t *testing.T) {
+	movie := testutil.RandomBytes(11, 600_000)
+	seed := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{"Sintel.2010.mp4": movie})
+	s := open(t, t.TempDir())
+	if _, err := s.lib.AddTorrentFile(seed.TorrentFile); err != nil {
+		t.Fatal(err)
+	}
+	it := s.items(t)[0]
+	ctx := context.Background()
+
+	r, err := s.lib.Open(ctx, it.InfoHash, it.FileIndex, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Name != "Sintel.2010.mp4" || r.Size != int64(len(movie)) {
+		t.Errorf("cached stream: name %q, size %d", r.Name, r.Size)
+	}
+	if _, err := io.ReadAll(r); err == nil {
+		t.Error("a cached stream read data that is not downloaded")
+	}
+	r.Close()
+
+	if got := s.readAll(t, seed, it.FileIndex); !bytes.Equal(got, movie) {
+		t.Fatal("streamed bytes differ from the source")
+	}
+	r, err = s.lib.Open(ctx, it.InfoHash, it.FileIndex, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, movie) {
+		t.Errorf("cached stream after download: %d bytes, %v", len(got), err)
 	}
 }
 
@@ -332,7 +369,7 @@ func TestRestartKeepsLibraryProgressAndCache(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	r, err := s.lib.Open(ctx, got.InfoHash, got.FileIndex)
+	r, err := s.lib.Open(ctx, got.InfoHash, got.FileIndex, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +449,7 @@ func TestEviction(t *testing.T) {
 	clock = clock.Add(time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	stream, err := s.lib.Open(ctx, newItem.InfoHash, newItem.FileIndex)
+	stream, err := s.lib.Open(ctx, newItem.InfoHash, newItem.FileIndex, false)
 	if err != nil {
 		t.Fatal(err)
 	}

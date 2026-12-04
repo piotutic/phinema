@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/media"
 	"github.com/piotutic/phinema/internal/testutil"
 )
@@ -83,7 +82,7 @@ func liveStack(t *testing.T, video string, holdFrom, holdTo int64) (*stack, Item
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(r.URL.Path, "/") // /stream/{hash}/{index}
 		index, _ := strconv.Atoi(parts[3])
-		f, err := s.lib.Open(r.Context(), parts[2], index)
+		f, err := s.lib.Open(r.Context(), parts[2], index, false)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -113,7 +112,7 @@ func liveStack(t *testing.T, video string, holdFrom, holdTo int64) (*stack, Item
 }
 
 type heldReader struct {
-	*engine.Stream
+	*Stream
 	pos      int64
 	from, to int64
 	done     <-chan struct{}

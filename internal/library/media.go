@@ -294,7 +294,7 @@ func (l *Library) Subtitle(ctx context.Context, id int64, track string, c Cursor
 func (l *Library) convertSidecar(it store.Item, s media.Sidecar, out string) error {
 	ctx, cancel := context.WithTimeout(l.ctx, sidecarFetch)
 	defer cancel()
-	r, err := l.Open(ctx, it.InfoHash, s.FileIndex)
+	r, err := l.Open(ctx, it.InfoHash, s.FileIndex, false)
 	if err != nil {
 		return err
 	}

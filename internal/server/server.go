@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/piotutic/phinema/internal/convert"
-	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/library"
 	"github.com/piotutic/phinema/internal/metadata"
 	"github.com/piotutic/phinema/internal/settings"
@@ -403,12 +402,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	var f *engine.Stream
-	if r.URL.Query().Get("cached") == "1" {
-		f, err = s.lib.OpenCached(r.PathValue("hash"), index)
-	} else {
-		f, err = s.lib.Open(r.Context(), r.PathValue("hash"), index)
-	}
+	f, err := s.lib.Open(r.Context(), r.PathValue("hash"), index, r.URL.Query().Get("cached") == "1")
 	if err != nil {
 		s.fail(w, err)
 		return

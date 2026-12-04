@@ -60,7 +60,7 @@ title and media handlers that decide things themselves (B5, B6).
 
 **testutil** holds test torrents, seeders and a fake TMDB. **cmd/phinema**
 wires every module; rule: it is the only package that knows them all
-(exception today: `server` imports all seven others, B3-B6). **cmd/devseed**
+(exception today: `server` imports six of the seven others, B5-B6). **cmd/devseed**
 seeds a local file for offline development.
 
 ### Import table
@@ -76,7 +76,7 @@ an architecture decision: say why in the commit.
 | `metadata` | `settings`, `store` |
 | `convert` | `media`, `settings` |
 | `library` | `engine`, `media`, `metadata`, `settings`, `store` |
-| `server` | `convert`, `engine`, `library`, `media`, `metadata`, `settings`, `store` (target: `convert`, `library`, `metadata`, `settings`) |
+| `server` | `convert`, `library`, `media`, `metadata`, `settings`, `store` (target: `convert`, `library`, `metadata`, `settings`) |
 | `testutil` | `engine` |
 | `cmd/phinema` | all of the above except `testutil`, and `web` |
 | `cmd/devseed` | `engine` |
@@ -184,9 +184,6 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B4. Streams without engine types.** `library.Open`/`OpenCached` return
-  `*engine.Stream`. Return a library-owned stream, one method with a
-  cached-only flag. With B3, `server` drops `engine`.
 - **B5. Titles shaped in library.** `library.Titles` passes `store.Title`
   straight to `server`; `TitleDetail` embeds `store.Title` and has
   `Cast []store.Credit`, `Episodes []store.Episode`; `Item` embeds
