@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -70,7 +71,11 @@ func TestLiveSubtitlesLongerThanVideo(t *testing.T) {
 		"-i", "IN.SRT", "-map", "0", "-map", "1", "-map", "2",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-c:s", "srt")
 	s, it := liveStack(t, video, 0, 0)
-	if got := wholeTrack(t, s, it.ID, "e2"); !strings.Contains(got, "00:50.100 --> 00:50.900\nLine 50") {
+	// The exact times are not checked: with a sound track, some ffmpeg
+	// versions start the file a few milliseconds late (the encoder's lead-in)
+	// and every cue moves with it.
+	last := regexp.MustCompile(`00:50\.\d{3} --> 00:50\.\d{3}\nLine 50`)
+	if got := wholeTrack(t, s, it.ID, "e2"); !last.MatchString(got) {
 		t.Fatalf("whole track: %q", got)
 	}
 	if m, err := s.lib.Media(context.Background(), it.ID); err != nil || m.Extraction.State != extractReady {
