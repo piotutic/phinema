@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/anacrolix/torrent"
+	"golang.org/x/time/rate"
 )
 
 // rateEvery is how often transfer rates are sampled.
@@ -81,4 +82,36 @@ func (r *rates) get(infoHash string) (down, up int64) {
 func (r *rates) stop() {
 	close(r.done)
 	r.wg.Wait()
+}
+
+// rateBurst is the token bucket size of both rate limiters. The client
+// requires it to hold a whole upload chunk, and truncates each read from a
+// peer to it, so a small burst would stall downloads in tiny reads. Peer
+// requests are capped at 1 MiB (the client's MaxAllocPeerRequestDataPerConn),
+// so a fixed 1 MiB fits every chunk, whatever the limit is changed to.
+const rateBurst = 1 << 20
+
+func newLimiter(bytesPerSec int) *rate.Limiter {
+	l := rate.NewLimiter(rate.Inf, rateBurst)
+	setRate(l, bytesPerSec)
+	return l
+}
+
+func setRate(l *rate.Limiter, bytesPerSec int) {
+	if bytesPerSec <= 0 {
+		l.SetLimit(rate.Inf)
+	} else {
+		l.SetLimit(rate.Limit(bytesPerSec))
+	}
+}
+
+// SetUploadRate changes the upload cap in bytes per second; 0 is unlimited.
+func (e *Engine) SetUploadRate(bytesPerSec int) {
+	setRate(e.up, bytesPerSec)
+}
+
+// SetDownloadRate changes the download cap in bytes per second; 0 is
+// unlimited.
+func (e *Engine) SetDownloadRate(bytesPerSec int) {
+	setRate(e.down, bytesPerSec)
 }
