@@ -4,9 +4,9 @@ import { App } from "./App";
 
 // Phinema: near-black with a warm amber accent, system fonts only.
 //
-// All CSS loads here, in this order, which is the cascade's: rules of equal
-// specificity rely on it (a feature's rules come after the shared ones they
-// refine). A feature's styles come in through its index.css.
+// All CSS loads here, a feature's through its index.css. This order is the
+// cascade's, which rules of equal specificity rely on: keep it, and put a
+// new file after the rules it refines.
 import "./base.css";
 import "../shared/ui/controls.css";
 import "./shell.css";

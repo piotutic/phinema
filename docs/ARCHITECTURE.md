@@ -122,11 +122,10 @@ web/src/
 - Nothing new at the top of `web/src` or in the legacy folders.
 - The URL helpers live in `shared/nav/router.ts` because every feature
   links; `app/App.tsx` only maps routes to screens.
-- All CSS loads from `app/main.tsx`, and its import order there is the
-  cascade order: the global and `shared/ui` styles first, then each
-  feature's `index.css`, so a feature's rules come after the shared rules
-  they refine. A new CSS file goes in that list at the place its rules
-  belong.
+- All CSS loads from `app/main.tsx`, a feature's through its `index.css`.
+  The order of those imports is the cascade order, which rules of equal
+  specificity rely on: keep it, and put a new file after the rules it
+  refines (a feature's after the shared ones it uses).
 
 `pnpm check` enforces these for `app/`, `features/` and `shared/`, fails on a
 relative import that names no file, and holds the legacy layout to
@@ -183,7 +182,7 @@ errors with `s.fail`, write JSON. Add the call to the `api` object of
 `shared/nav/router.ts`; create `features/<name>/index.ts` exporting the
 page; render it in `Screen` and `titleFor` in `app/App.tsx`, and link it
 from `app/Rail.tsx`. Its styles go in `features/<name>/<name>.css`, imported
-by its `index.css`, which `app/main.tsx` imports after the shared CSS.
+by its `index.css`, which `app/main.tsx` imports after the CSS it refines.
 
 ## Backlog: where things are today and what moves
 
