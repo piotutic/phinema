@@ -83,7 +83,7 @@ func (l *Library) Preview(ctx context.Context, id int64, t float64) (string, err
 
 	url, err := l.streamURL(it, true)
 	if err != nil {
-		return "", err
+		return "", mapErr(err)
 	}
 	err = l.previews.do(ctx, &l.wg, file, func() error {
 		if err := os.MkdirAll(l.previewDir(id), 0o755); err != nil {

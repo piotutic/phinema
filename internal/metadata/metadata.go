@@ -15,8 +15,8 @@ var (
 	// ErrDisabled is returned when no API key is set. Phinema then makes no
 	// metadata requests at all.
 	ErrDisabled = errors.New("metadata is off: set a TMDB API key in Settings")
-	// ErrUnauthorized is returned when the provider refuses the API key.
-	ErrUnauthorized = errors.New("TMDB refused the API key")
+	// errUnauthorized is returned when the provider refuses the API key.
+	errUnauthorized = errors.New("TMDB refused the API key")
 	// ErrNotFound is returned for a title, entry or image that does not exist.
 	ErrNotFound = errors.New("not found")
 )
@@ -32,22 +32,22 @@ type Candidate struct {
 	Poster string
 }
 
-// Details is everything the provider says about one entry, except the
+// details is everything the provider says about one entry, except the
 // episodes of a show, which come one season at a time. Its image paths are
 // the provider's, not yet downloaded.
-type Details struct {
+type details struct {
 	store.Metadata
 	// Seasons lists a show's season numbers.
 	Seasons []int
 }
 
-// Provider is a metadata service.
-type Provider interface {
+// provider is a metadata service.
+type provider interface {
 	// Search looks up entries of a kind (store.Movie or store.Show) by name,
 	// narrowed to a year when one is given. Adult entries are left out.
 	Search(ctx context.Context, kind, query string, year *int, lang string) ([]Candidate, error)
 	// Details fetches one entry with its cast.
-	Details(ctx context.Context, kind string, id int64, lang string) (Details, error)
+	Details(ctx context.Context, kind string, id int64, lang string) (details, error)
 	// Season fetches the episodes of one season of a show.
 	Season(ctx context.Context, showID int64, season int, lang string) ([]store.Episode, error)
 	// Image downloads an image by its provider path at a provider size.

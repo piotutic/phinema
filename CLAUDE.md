@@ -13,8 +13,9 @@ moved type, a new import between modules. It is the source of truth.
   default; each package has a budget in `internal/arch/arch_test.go`.
 - Keep `server` thin: parse the request, call the owning module, map the
   error, write JSON. No business rules, SQL, ffmpeg or torrent logic there.
-- Add no new uses of `store` types in `server` (see B5). Test helpers
-  (`internal/testutil`) are for `_test.go` files only.
+- `server` imports only `convert`, `library`, `metadata` and `settings`:
+  never `store`, `engine` or `media`. The owning module shapes what it
+  returns. Test helpers (`internal/testutil`) are for `_test.go` files only.
 - Web: import a feature only through its `features/<name>/index.ts`;
   `shared/` never imports `features/`, `app/` or legacy code. Add nothing at
   the top of `web/src` or to the legacy folders.

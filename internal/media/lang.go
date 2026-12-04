@@ -60,11 +60,11 @@ func init() {
 	languages["brazilian"] = "pt-BR"
 }
 
-// Language turns a stream's language tag ("eng", "en", "pt-BR") into a BCP
+// language turns a stream's language tag ("eng", "en", "pt-BR") into a BCP
 // 47 tag ("en", "pt-BR"). Codes it does not know are kept as they are, since
 // ISO 639 codes are valid BCP 47; it returns "" for tags meaning "unknown"
 // and for anything that is not a code.
-func Language(tag string) string {
+func language(tag string) string {
 	if code := knownLanguage(tag); code != "" {
 		return code
 	}

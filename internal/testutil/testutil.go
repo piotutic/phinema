@@ -3,7 +3,6 @@ package testutil
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"math/rand"
 	"net/url"
@@ -114,12 +113,9 @@ func seed(t *testing.T, root string, damage func()) (*Seeded, int64) {
 		t.Fatal(err)
 	}
 	t.Cleanup(eng.Close)
+	// A flat engine checks the files in place as it adds the torrent.
 	meta, err := eng.AddTorrentFile(torrentFile.Bytes())
 	if err != nil {
-		t.Fatal(err)
-	}
-	tor, _ := eng.Client().Torrent(metainfo.NewHashFromHex(meta.InfoHash))
-	if err := tor.VerifyDataContext(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	return &Seeded{Engine: eng, Meta: meta, TorrentFile: torrentFile.Bytes()}, eng.Stats()[meta.InfoHash].Completed
@@ -138,7 +134,7 @@ func (s *Seeded) size() int64 {
 func (s *Seeded) Magnet() string {
 	q := url.Values{
 		"dn":   {s.Meta.Name},
-		"x.pe": {fmt.Sprintf("127.0.0.1:%d", s.Engine.Client().LocalPort())},
+		"x.pe": {fmt.Sprintf("127.0.0.1:%d", s.Engine.Port())},
 	}
 	return "magnet:?xt=urn:btih:" + s.Meta.InfoHash + "&" + q.Encode()
 }
@@ -146,12 +142,7 @@ func (s *Seeded) Magnet() string {
 // Connect points a downloading engine at the seeder for this torrent. It
 // reports false while the torrent is not loaded in the downloader.
 func (s *Seeded) Connect(downloader *engine.Engine) bool {
-	tor, ok := downloader.Client().Torrent(metainfo.NewHashFromHex(s.Meta.InfoHash))
-	if !ok {
-		return false
-	}
-	tor.AddClientPeer(s.Engine.Client())
-	return true
+	return downloader.Connect(s.Meta.InfoHash, s.Engine)
 }
 
 // FileIndex returns the index of the file whose path ends in suffix.

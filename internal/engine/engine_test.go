@@ -196,3 +196,32 @@ func TestTransferRates(t *testing.T) {
 		up = up || seed.Engine.Stats()[meta.InfoHash].UploadRate > 0
 	}
 }
+
+// TestSeederWiring checks what testutil and cmd/devseed rely on: a flat
+// engine has its files checked as the torrent is added, it listens on a
+// port, and Connect works only for a torrent the engine has loaded.
+func TestSeederWiring(t *testing.T) {
+	data := testutil.RandomBytes(13, 600_000)
+	seed := testutil.Seed(t, "synthetic.mp4", map[string][]byte{"synthetic.mp4": data})
+	if st := seed.Engine.Stats()[seed.Meta.InfoHash]; st.Completed != int64(len(data)) {
+		t.Errorf("flat seeder has %d of %d bytes", st.Completed, len(data))
+	}
+	if seed.Engine.Port() <= 0 {
+		t.Errorf("port = %d", seed.Engine.Port())
+	}
+
+	eng, err := engine.New(engine.Config{DataDir: t.TempDir(), Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	if eng.Connect(seed.Meta.InfoHash, seed.Engine) {
+		t.Error("Connect reported true for a torrent not loaded")
+	}
+	if _, err := eng.AddTorrentFile(seed.TorrentFile); err != nil {
+		t.Fatal(err)
+	}
+	if !eng.Connect(seed.Meta.InfoHash, seed.Engine) {
+		t.Error("Connect reported false for a loaded torrent")
+	}
+}

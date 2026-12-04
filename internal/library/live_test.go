@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/piotutic/phinema/internal/engine"
 	"github.com/piotutic/phinema/internal/media"
 	"github.com/piotutic/phinema/internal/testutil"
 )
@@ -83,7 +82,7 @@ func liveStack(t *testing.T, video string, holdFrom, holdTo int64) (*stack, Item
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(r.URL.Path, "/") // /stream/{hash}/{index}
 		index, _ := strconv.Atoi(parts[3])
-		f, err := s.lib.Open(r.Context(), parts[2], index)
+		f, err := s.lib.Open(r.Context(), parts[2], index, false)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -113,7 +112,7 @@ func liveStack(t *testing.T, video string, holdFrom, holdTo int64) (*stack, Item
 }
 
 type heldReader struct {
-	*engine.Stream
+	*Stream
 	pos      int64
 	from, to int64
 	done     <-chan struct{}
@@ -256,7 +255,7 @@ func TestLiveSubtitlesWhole(t *testing.T) {
 	}
 	eventually(t, "the run to end", func() bool { return s.lib.liveRunOf(it.ID) == nil })
 	m, err := s.lib.Media(context.Background(), it.ID)
-	if err != nil || m.Extraction.State != ExtractReady {
+	if err != nil || m.Extraction.State != extractReady {
 		t.Errorf("extraction: %+v, %v", m.Extraction, err)
 	}
 	if parts, _ := filepath.Glob(filepath.Join(s.lib.itemDir(it.ID), "*.part")); len(parts) > 0 {
@@ -290,7 +289,7 @@ func TestLiveSubtitlesFollowThePlayer(t *testing.T) {
 	if first == nil || first.x.From != 0 {
 		t.Fatalf("run: %+v", first)
 	}
-	if m, err := s.lib.Media(context.Background(), it.ID); err != nil || m.Extraction.State != ExtractRunning ||
+	if m, err := s.lib.Media(context.Background(), it.ID); err != nil || m.Extraction.State != extractRunning ||
 		m.Extraction.Progress <= 0 || m.Extraction.Progress >= 0.5 {
 		t.Errorf("extraction while running: %+v, %v", m.Extraction, err)
 	}

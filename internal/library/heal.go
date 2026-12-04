@@ -139,7 +139,7 @@ func userSet(it store.Item, t store.Title, torrentName string) bool {
 // new reading, when that reading is of the same kind and name, so the item
 // stays in its title. An episode the user placed keeps its season and
 // episode, and only takes the last episode of a reading that agrees on them.
-func renumbered(it store.Item, p Parsed) (store.Item, bool) {
+func renumbered(it store.Item, p parsed) (store.Item, bool) {
 	if it.Kind != p.Kind || metadata.Normalize(it.Title) != metadata.Normalize(p.Title) {
 		return it, false
 	}
@@ -159,7 +159,7 @@ func renumbered(it store.Item, p Parsed) (store.Item, bool) {
 func eqInt(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
 // sameReading reports whether an item already holds what was parsed.
-func sameReading(it store.Item, p Parsed) bool {
+func sameReading(it store.Item, p parsed) bool {
 	return it.Title == p.Title && it.Kind == p.Kind && eqInt(it.Year, p.Year) &&
 		eqInt(it.Season, p.Season) && eqInt(it.Episode, p.Episode) && eqInt(it.EpisodeEnd, p.EpisodeEnd)
 }

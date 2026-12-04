@@ -41,7 +41,7 @@ func (l *Library) ItemStats(id int64) (ItemStats, error) {
 		return out, nil
 	}
 	if err != nil {
-		return ItemStats{}, err
+		return ItemStats{}, mapErr(err)
 	}
 	out.Loaded = true
 	out.Peers, out.Seeders = st.Peers, st.Seeders
@@ -51,7 +51,7 @@ func (l *Library) ItemStats(id int64) (ItemStats, error) {
 		return out, nil
 	}
 	if err != nil {
-		return ItemStats{}, err
+		return ItemStats{}, mapErr(err)
 	}
 	out.Completed = rangeBytes(ranges)
 	if size > 0 {
@@ -115,28 +115,39 @@ func round4(f float64) float64 {
 
 // Transfer states.
 const (
-	TransferMetadata    = "metadata"
-	TransferDownloading = "downloading"
-	TransferSeeding     = "seeding"
-	TransferIdle        = "idle"
+	transferMetadata    = "metadata"
+	transferDownloading = "downloading"
+	transferSeeding     = "seeding"
+	transferIdle        = "idle"
 )
 
 // Transfer is a torrent loaded in the engine, for the activity screen.
 type Transfer struct {
 	InfoHash string
-	engine.Stats
+	// Name is the torrent's name, or the magnet's display name until the
+	// metadata has arrived.
+	Name string
 	// State is what the torrent is doing now: fetching its metadata,
-	// downloading, uploading (seeding), or nothing.
-	State     string
-	Streaming bool
-	ItemIDs   []int64
+	// downloading, uploading (seeding), or nothing ("metadata",
+	// "downloading", "seeding", "idle").
+	State string
+	// Peers is the number of connected peers, Seeders those of them that
+	// have the whole torrent.
+	Peers, Seeders int
+	// Size is the torrent's total size; nil until its metadata has arrived.
+	Size      *int64
+	Completed int64
+	// DownloadRate and UploadRate are in bytes per second.
+	DownloadRate, UploadRate int64
+	Streaming                bool
+	ItemIDs                  []int64
 }
 
 // Activity returns every torrent loaded in the engine, by name.
 func (l *Library) Activity() ([]Transfer, error) {
 	items, err := l.store.Items()
 	if err != nil {
-		return nil, err
+		return nil, mapErr(err)
 	}
 	ids := map[string][]int64{}
 	for _, it := range items {
@@ -144,17 +155,23 @@ func (l *Library) Activity() ([]Transfer, error) {
 	}
 	out := []Transfer{}
 	for hash, s := range l.engine.Stats() {
-		s.FileCompleted = nil
-		t := Transfer{InfoHash: hash, Stats: s, Streaming: l.engine.Streaming(hash), ItemIDs: ids[hash]}
+		t := Transfer{
+			InfoHash: hash, Name: s.Name, Peers: s.Peers, Seeders: s.Seeders, Completed: s.Completed,
+			DownloadRate: s.DownloadRate, UploadRate: s.UploadRate,
+			Streaming: l.engine.Streaming(hash), ItemIDs: ids[hash],
+		}
+		if s.Ready {
+			t.Size = &s.Size
+		}
 		switch {
 		case !s.Ready:
-			t.State = TransferMetadata
+			t.State = transferMetadata
 		case s.DownloadRate > 0:
-			t.State = TransferDownloading
+			t.State = transferDownloading
 		case s.UploadRate > 0:
-			t.State = TransferSeeding
+			t.State = transferSeeding
 		default:
-			t.State = TransferIdle
+			t.State = transferIdle
 		}
 		if t.ItemIDs == nil {
 			t.ItemIDs = []int64{}
