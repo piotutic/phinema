@@ -3,8 +3,8 @@
 
 import { useState } from "react";
 import type { Item, Season, TitleDetail } from "../shared/api/library";
-import { Art } from "../components/Art";
-import { Icon } from "../components/Icons";
+import { Art } from "../shared/ui/Art";
+import { Icon } from "../shared/ui/Icons";
 import { episodeCode } from "../shared/lib/titles";
 import { fraction, isWatched } from "../shared/lib/progress";
 

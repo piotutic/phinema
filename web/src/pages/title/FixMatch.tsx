@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { errorText } from "../../shared/api/client";
 import { api, type MatchCandidate, type Title, type TitleDetail } from "../../shared/api/library";
-import { Art } from "../../components/Art";
-import { Picker, Segmented } from "../../components/Controls";
-import { Modal } from "../../components/Dialog";
-import { Icon } from "../../components/Icons";
+import { Art } from "../../shared/ui/Art";
+import { Picker, Segmented } from "../../shared/ui/Controls";
+import { Modal } from "../../shared/ui/Dialog";
+import { Icon } from "../../shared/ui/Icons";
 import { fileName } from "../../shared/lib/format";
 import { refreshLibrary, useLibrary } from "../../shared/api/useLibrary";
 import { href, navigate } from "../../shared/nav/router";
 import { useStatus } from "../../shared/api/status";
-import { toast } from "../../toast";
+import { toast } from "../../shared/ui/toast";
 
 type Mode = "find" | "edit" | "episode";
 

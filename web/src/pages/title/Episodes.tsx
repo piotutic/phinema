@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { Episode, Item, Season } from "../../shared/api/library";
-import { Art } from "../../components/Art";
-import { Progress } from "../../components/Cards";
-import { Icon } from "../../components/Icons";
+import { Art } from "../../shared/ui/Art";
+import { Progress } from "../../shared/ui/Cards";
+import { Icon } from "../../shared/ui/Icons";
 import { formatRemaining, formatRuntime } from "../../shared/lib/format";
 import { fraction, isInProgress, isWatched } from "../../shared/lib/progress";
 import { href } from "../../shared/nav/router";

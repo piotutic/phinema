@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Item, Title } from "../shared/api/library";
-import { TitleCard } from "../components/Cards";
-import { Picker, Segmented } from "../components/Controls";
-import { ErrorState, GridSkeleton } from "../components/States";
+import { TitleCard } from "../shared/ui/Cards";
+import { Picker, Segmented } from "../shared/ui/Controls";
+import { ErrorState, GridSkeleton } from "../shared/ui/States";
 import { genreCounts, itemsByTitle, sortTitles } from "../shared/lib/titles";
 import { plural } from "../shared/lib/format";
 import { useLibrary } from "../shared/api/useLibrary";

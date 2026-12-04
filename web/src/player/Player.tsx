@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type WheelEvent } from "react";
 import type { Item } from "../shared/api/library";
 import { previewUrl, type Quality } from "../shared/api/playback";
-import { CopyLink } from "../components/CopyLink";
-import { Icon } from "../components/Icons";
+import { CopyLink } from "../shared/ui/CopyLink";
+import { Icon } from "../shared/ui/Icons";
 import { episodeCode } from "../shared/lib/titles";
 import { formatClock, formatRate } from "../shared/lib/format";
 import { useLibraryTitle } from "../shared/api/useLibrary";

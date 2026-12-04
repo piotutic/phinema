@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { Setting, SettingValue } from "../../shared/api/settings";
-import { Picker, Segmented, Switch } from "../../components/Controls";
-import { Icon } from "../../components/Icons";
+import { Picker, Segmented, Switch } from "../../shared/ui/Controls";
+import { Icon } from "../../shared/ui/Icons";
 import { focusables, focusElement } from "../../shared/nav/focus";
 import type { Save } from "../SettingsPage";
 import { suggestionsFor } from "../../features/settings";

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect } from "react";
 import { AddDialog, DropTarget } from "./components/AddDialog";
-import { Icon } from "./components/Icons";
+import { Icon } from "./shared/ui/Icons";
 import { Rail } from "./components/Rail";
 import { useLibrary } from "./shared/api/useLibrary";
 import { restoreFocus } from "./shared/nav/focus";
@@ -15,7 +15,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { TitlePage } from "./pages/TitlePage";
 import { entryKey, useLocation, type Route } from "./shared/nav/router";
 import { useStatus } from "./shared/api/status";
-import { useToasts } from "./toast";
+import { Toasts } from "./shared/ui/Toasts";
 import { useAddOpen } from "./ui";
 
 export function App() {
@@ -93,20 +93,6 @@ function Notices() {
           {status.libraryNotice}
         </p>
       )}
-    </div>
-  );
-}
-
-function Toasts() {
-  const toasts = useToasts();
-  return (
-    <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((t) => (
-        <p key={t.id} className={t.kind === "error" ? "toast toast-error" : "toast"}>
-          <Icon name={t.kind === "error" ? "alert" : "check"} />
-          {t.text}
-        </p>
-      ))}
     </div>
   );
 }

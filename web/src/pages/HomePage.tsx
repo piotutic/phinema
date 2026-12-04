@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import type { Item, Library, Title } from "../shared/api/library";
-import { Backdrop } from "../components/Art";
-import { ResumeCard, SeeAllCard, TitleCard } from "../components/Cards";
-import { EmptyLibrary, ErrorState, HomeSkeleton } from "../components/States";
-import { Icon } from "../components/Icons";
+import { Backdrop } from "../shared/ui/Art";
+import { ResumeCard, SeeAllCard, TitleCard } from "../shared/ui/Cards";
+import { EmptyLibrary, HomeSkeleton } from "../components/States";
+import { ErrorState } from "../shared/ui/States";
+import { Icon } from "../shared/ui/Icons";
 import { continueWatching, episodeCode, genreCounts, itemsByTitle, playTarget, sortTitles, type ResumeEntry } from "../shared/lib/titles";
 import { formatRemaining, formatRuntime, plural, resolutionOf } from "../shared/lib/format";
 import { useLibrary } from "../shared/api/useLibrary";

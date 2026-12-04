@@ -5,7 +5,6 @@
 # allows, with the reason in the commit message.
 
 entry App.tsx -> components/AddDialog.tsx
-entry App.tsx -> components/Icons.tsx
 entry App.tsx -> components/Rail.tsx
 entry App.tsx -> pages/ActivityPage.tsx
 entry App.tsx -> pages/BrowsePage.tsx
@@ -15,55 +14,9 @@ entry App.tsx -> pages/PlayerPage.tsx
 entry App.tsx -> pages/SearchPage.tsx
 entry App.tsx -> pages/SettingsPage.tsx
 entry App.tsx -> pages/TitlePage.tsx
-entry pages/ActivityPage.tsx -> components/Icons.tsx
-entry pages/ActivityPage.tsx -> components/States.tsx
-entry pages/BrowsePage.tsx -> components/Cards.tsx
-entry pages/BrowsePage.tsx -> components/Controls.tsx
-entry pages/BrowsePage.tsx -> components/States.tsx
-entry pages/HomePage.tsx -> components/Art.tsx
-entry pages/HomePage.tsx -> components/Cards.tsx
-entry pages/HomePage.tsx -> components/Icons.tsx
 entry pages/HomePage.tsx -> components/States.tsx
-entry pages/NotFoundPage.tsx -> components/Icons.tsx
-entry pages/PlayerPage.tsx -> components/Icons.tsx
 entry pages/PlayerPage.tsx -> player/Player.tsx
-entry pages/SearchPage.tsx -> components/Cards.tsx
-entry pages/SearchPage.tsx -> components/Icons.tsx
-entry pages/SearchPage.tsx -> components/States.tsx
-entry pages/SettingsPage.tsx -> components/Icons.tsx
-entry pages/SettingsPage.tsx -> components/States.tsx
-entry pages/TitlePage.tsx -> components/Art.tsx
-entry pages/TitlePage.tsx -> components/CopyLink.tsx
-entry pages/TitlePage.tsx -> components/Dialog.tsx
-entry pages/TitlePage.tsx -> components/Icons.tsx
-entry pages/TitlePage.tsx -> components/States.tsx
-entry pages/activity/TorrentRow.tsx -> components/Icons.tsx
-entry pages/settings/SettingRow.tsx -> components/Controls.tsx
-entry pages/settings/SettingRow.tsx -> components/Icons.tsx
-entry pages/title/Episodes.tsx -> components/Art.tsx
-entry pages/title/Episodes.tsx -> components/Cards.tsx
-entry pages/title/Episodes.tsx -> components/Icons.tsx
-entry pages/title/Extras.tsx -> components/Art.tsx
-entry pages/title/Extras.tsx -> components/Cards.tsx
-entry pages/title/Extras.tsx -> components/Icons.tsx
-entry pages/title/FixMatch.tsx -> components/Art.tsx
-entry pages/title/FixMatch.tsx -> components/Controls.tsx
-entry pages/title/FixMatch.tsx -> components/Dialog.tsx
-entry pages/title/FixMatch.tsx -> components/Icons.tsx
-entry pages/title/RemoveDialog.tsx -> components/Dialog.tsx
-entry player/Panel.tsx -> components/Icons.tsx
-entry player/Player.tsx -> components/CopyLink.tsx
-entry player/Player.tsx -> components/Icons.tsx
-entry player/controls.tsx -> components/Icons.tsx
-entry player/episodes.tsx -> components/Art.tsx
-entry player/episodes.tsx -> components/Icons.tsx
 file components/AddDialog.tsx
-file components/Art.tsx
-file components/Cards.tsx
-file components/Controls.tsx
-file components/CopyLink.tsx
-file components/Dialog.tsx
-file components/Icons.tsx
 file components/Rail.tsx
 file components/States.tsx
 file pages/ActivityPage.tsx
@@ -104,8 +57,6 @@ file player/useSource.ts
 file player/useVideo.ts
 file player/vtt.ts
 file styles/base.css
-file styles/cards.css
-file styles/controls.css
 file styles/detail.css
 file styles/dialogs.css
 file styles/home.css
@@ -121,5 +72,4 @@ root main.tsx
 root pages/
 root player/
 root styles/
-root toast.ts
 root ui.ts

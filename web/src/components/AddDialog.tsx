@@ -3,10 +3,10 @@ import { errorText } from "../shared/api/client";
 import { api } from "../shared/api/library";
 import { refreshLibrary } from "../shared/api/useLibrary";
 import { href, navigate } from "../shared/nav/router";
-import { toast } from "../toast";
+import { toast } from "../shared/ui/toast";
 import { closeAdd } from "../ui";
-import { Modal } from "./Dialog";
-import { Icon } from "./Icons";
+import { Modal } from "../shared/ui/Dialog";
+import { Icon } from "../shared/ui/Icons";
 
 const isTorrentFile = (f: File) =>
   f.name.toLowerCase().endsWith(".torrent") || f.type === "application/x-bittorrent";

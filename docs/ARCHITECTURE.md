@@ -176,8 +176,7 @@ errors with `s.fail`, write JSON. Add the call to the `api` object of
 **Add a page.** Add the route to `Route`, `parseHash` and `href` in
 `shared/nav/router.ts`; create `features/<name>/index.ts` exporting the
 page; render it in `Screen` and `titleFor` in `App.tsx`, and link it from
-`Rail.tsx`. Before W3 lands, each legacy import of the new feature needs a
-baseline line.
+`Rail.tsx`.
 
 ## Backlog: where things are today and what moves
 
@@ -237,22 +236,17 @@ the table, budgets and baseline in the same commit.
 
 ### Web
 
-Today: 5 files at the top of `web/src`, plus `pages/`, `components/`,
-`player/` (22 files, no entry point) and `styles/` (all CSS).
-Concepts with copies: qualities (`player/direct.ts`,
-`media`, the settings schema), subtitle sizes (`player/prefs.ts`, the
-schema), codec names (`player/labels.ts`, `media.codecName`), and the schema
-itself in `web/mock/settings.ts`. Serve them from the API instead.
+Today: 4 files at the top of `web/src`, plus `pages/`, `components/`,
+`player/` (22 files, no entry point) and `styles/` (the CSS not yet in
+`shared/ui`). Concepts with copies: qualities (`player/direct.ts`, `media`,
+the settings schema), subtitle sizes (`player/prefs.ts`, the schema), codec
+names (`player/labels.ts`, `media.codecName`), and the schema itself in
+`web/mock/settings.ts`. Serve them from the API instead.
 
 Moves, in order. `shared/` may not import legacy code, so each step only
 moves code whose imports have moved already; in this order no step needs a
 new baseline line. Each runs `pnpm check --prune`.
 
-- **W3. shared/ui.** `components/Icons`, `Art` (with `titleHue`), `Cards`,
-  `Controls`, `CopyLink`, `Dialog`, `ErrorState` and `GridSkeleton` from
-  `States.tsx`; `toast.ts` and `Toasts` from `App.tsx`. CSS: `cards.css`,
-  `controls.css`, `dialogs.css` (minus Add and Fix match), the full-page
-  states of `shell.css`.
 - **W4. features/add.** `components/AddDialog.tsx`, `ui.ts`, the Add part of
   `dialogs.css`, the drop target of `shell.css`.
 - **W5. features/home.** `HomePage.tsx`, `EmptyLibrary` and `HomeSkeleton`,

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { focusables, focusElement, focusStart, isNavigable } from "../shared/nav/focus";
+import { focusables, focusElement, focusStart, isNavigable } from "../nav/focus";
 import { Icon, type IconName } from "./Icons";
 
 type ModalProps = {

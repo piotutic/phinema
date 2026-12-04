@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { Icon } from "../components/Icons";
+import { Icon } from "../shared/ui/Icons";
 import { focusables, focusElement, isNavigable } from "../shared/nav/focus";
 
 type Props = {

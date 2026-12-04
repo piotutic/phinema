@@ -2,7 +2,7 @@
 
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import type { ItemStats } from "../shared/api/playback";
-import { Icon, type IconName } from "../components/Icons";
+import { Icon, type IconName } from "../shared/ui/Icons";
 import { formatClock, formatRate, peersText } from "../shared/lib/format";
 
 type RoundProps = {

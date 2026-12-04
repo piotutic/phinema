@@ -1,5 +1,4 @@
 import { useState, type CSSProperties } from "react";
-import { titleHue } from "../shared/lib/format";
 
 export type ArtSource = { url: string | null | undefined; kind: "poster" | "frame" };
 
@@ -73,4 +72,15 @@ export function Backdrop({ urls, name, className = "" }: { urls: (string | null 
       )}
     </div>
   );
+}
+
+/** Stable hue (0-359) for a title, used to tint generated art. */
+export function titleHue(title: string): number {
+  // FNV-1a: tiny, deterministic, and spreads similar titles apart.
+  let h = 0x811c9dc5;
+  for (let i = 0; i < title.length; i++) {
+    h ^= title.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0) % 360;
 }

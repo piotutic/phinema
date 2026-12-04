@@ -1,11 +1,14 @@
 /* Phinema: near-black with a warm amber accent, system fonts only. */
 @import "./base.css";
-@import "./controls.css";
+@import "../shared/ui/controls.css";
 @import "./shell.css";
-@import "./cards.css";
+@import "../shared/ui/toasts.css";
+@import "../shared/ui/states.css";
+@import "../shared/ui/cards.css";
 @import "./home.css";
 @import "./pages.css";
 @import "./detail.css";
 @import "./settings.css";
+@import "../shared/ui/dialogs.css";
 @import "./dialogs.css";
 @import "./player.css";

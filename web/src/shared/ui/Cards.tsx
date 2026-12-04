@@ -1,9 +1,9 @@
 import { memo } from "react";
-import type { Item, Title } from "../shared/api/library";
-import { episodeCode } from "../shared/lib/titles";
-import { formatRemaining } from "../shared/lib/format";
-import { fraction, isInProgress } from "../shared/lib/progress";
-import { href } from "../shared/nav/router";
+import type { Item, Title } from "../api/library";
+import { episodeCode } from "../lib/titles";
+import { formatRemaining } from "../lib/format";
+import { fraction, isInProgress } from "../lib/progress";
+import { href } from "../nav/router";
 import { Art } from "./Art";
 import { Icon } from "./Icons";
 

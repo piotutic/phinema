@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { api, type Item, type Title } from "../../shared/api/library";
-import { ConfirmDialog } from "../../components/Dialog";
+import { ConfirmDialog } from "../../shared/ui/Dialog";
 import { fileName, formatSize, plural } from "../../shared/lib/format";
 import { dropItem, refreshLibrary } from "../../shared/api/useLibrary";
 import { href, navigate } from "../../shared/nav/router";
-import { toast } from "../../toast";
+import { toast } from "../../shared/ui/toast";
 
 type Props = {
   title: Title;

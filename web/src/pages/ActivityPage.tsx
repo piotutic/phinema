@@ -2,12 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api, type Transfer } from "../shared/api/activity";
 import { errorText } from "../shared/api/client";
 import { api as libraryApi, type Pending } from "../shared/api/library";
-import { Icon } from "../components/Icons";
-import { ErrorState } from "../components/States";
+import { Icon } from "../shared/ui/Icons";
+import { ErrorState } from "../shared/ui/States";
 import { formatSize, peersText, percent, plural, timeAgo } from "../shared/lib/format";
 import { dropTorrent, refreshLibrary, useLibrary } from "../shared/api/useLibrary";
 import { useStatus } from "../shared/api/status";
-import { toast } from "../toast";
+import { toast } from "../shared/ui/toast";
 import { openAdd } from "../ui";
 import { Meter, TorrentRow } from "./activity/TorrentRow";
 import { holdActive, torrentSections, type Section } from "./activity/torrents";

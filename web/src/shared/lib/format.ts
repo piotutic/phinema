@@ -57,17 +57,6 @@ export function timeAgo(seconds: number): string {
   return `${plural(Math.floor(d / 86400), "day")} ago`;
 }
 
-/** Stable hue (0-359) for a title, used to tint generated art. */
-export function titleHue(title: string): number {
-  // FNV-1a: tiny, deterministic, and spreads similar titles apart.
-  let h = 0x811c9dc5;
-  for (let i = 0; i < title.length; i++) {
-    h ^= title.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0) % 360;
-}
-
 /** "2160p" / "1080p" / "720p" when the file name says so. */
 export function resolutionOf(path: string): string | null {
   const m = /(2160|1080|720|480)p/i.exec(path);
