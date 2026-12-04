@@ -33,13 +33,19 @@ behind typed methods on `Store`. No other package writes SQL.
 
 **engine** owns the BitTorrent client: storage, rate limits, peers.
 Interface: `AddMagnet`, `AddTorrentFile`, `WaitMeta`, `Open`/`OpenCached`,
-`Stats`, `FileRanges`, `Purge`. Exception today: `Client()` (B7).
+`Stats`, `FileRanges`, `Purge`; for seeders in tests and `cmd/devseed`,
+`Port` and `Connect` (a `Flat` engine checks its files as it adds them). No
+type of the torrent library appears in the interface.
 
 **media** owns ffprobe and ffmpeg: arguments, timeouts and process limits
-(`Tools`), `Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`, `Extract`
-(live subtitle extraction) and `ReadCues`. Rule: no
-other package builds an ffmpeg command line. Exception today:
-`library.makeThumb` (B2).
+(`Tools`, one shared by `library` and `convert`, built in `cmd/phinema`),
+`Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`, `Extract` (live
+subtitle extraction), `Thumbnail` and `ReadCues`. Rule: no other package
+builds an ffmpeg command line. Because there is one `Tools`, its limits are
+shared: the two ffprobe slots serve both media-info probes and the keyframe
+lookups that start conversions, so one can wait behind the other. Failures
+come back as Tools' errors (program, exit status, start of stderr), which is
+how a failed thumbnail is logged.
 
 **metadata** owns matching titles to TMDB and their images: the TMDB client
 (rate limit, retries, what may be fetched), scoring, the background worker,
@@ -55,12 +61,10 @@ alone ties `store`, `engine`, `media` and `metadata` together.
 
 **server** is the HTTP layer: routes, JSON shapes, the stream endpoint, the
 host and origin guard, the embedded UI. Rule: a handler turns the request
-into a call to the owning module and the result into JSON. Exceptions today:
-title and media handlers that decide things themselves (B5, B6).
+into a call to the owning module and the result into JSON.
 
 **testutil** holds test torrents, seeders and a fake TMDB. **cmd/phinema**
-wires every module; rule: it is the only package that knows them all
-(exception today: `server` imports all seven others, B3-B6). **cmd/devseed**
+wires every module; rule: it is the only package that knows them all. **cmd/devseed**
 seeds a local file for offline development.
 
 ### Import table
@@ -72,12 +76,11 @@ an architecture decision: say why in the commit.
 
 | Package | May import |
 |---|---|
-| `settings`, `store`, `engine` | nothing internal |
-| `media` | `engine` (until B1) |
+| `settings`, `store`, `engine`, `media` | nothing internal |
 | `metadata` | `settings`, `store` |
 | `convert` | `media`, `settings` |
 | `library` | `engine`, `media`, `metadata`, `settings`, `store` |
-| `server` | `convert`, `engine`, `library`, `media`, `metadata`, `settings`, `store` (target: `convert`, `library`, `metadata`, `settings`) |
+| `server` | `convert`, `library`, `metadata`, `settings` |
 | `testutil` | `engine` |
 | `cmd/phinema` | all of the above except `testutil`, and `web` |
 | `cmd/devseed` | `engine` |
@@ -86,9 +89,13 @@ Rules the table does not show:
 
 - `server` stays thin: no business rules, SQL, ffmpeg or torrent knowledge.
   A decision about titles, items or media belongs in the module.
-- `store` types stay inside the modules that own the concept (`library`,
-  `metadata`) and do not reach `server`. Exception today: `server/titles.go`
-  (B5).
+- `server` does not import `store`. The modules that own a concept
+  (`library`, `metadata`) shape what they return: a type of their own where
+  the shape or meaning differs from the store's (`library.Title`,
+  `library.TitleDetail`), and no mirror types. A store type that is already
+  the right shape is embedded or reused as it is (`library.Item` embeds
+  `store.Item`, `library.Episode` embeds `store.Episode`, `TitleDetail.Cast`
+  is `[]store.Credit`), so `server` reads its fields but never names it.
 - `testutil` is imported from `_test.go` files only.
 - A module that needs another it may not import declares a small interface
   (`settings.Store`, `convert.Source`); `cmd/phinema` passes the implementation.
@@ -185,54 +192,9 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B1. media stops importing engine.** `media.Sidecars` takes
-  `[]engine.File`, its only use of `engine`. Give it a media-owned file list,
-  converted in `library.Media`.
-- **B2. One ffmpeg owner.** `library.makeThumb` runs ffmpeg through `os/exec`
-  with its own arguments beside `media.Tools.Frame`. And `library.New` and
-  `cmd/phinema` each build a `media.Tools`, so the process limits are per
-  copy. Build one in `cmd/phinema`, pass it to both, make thumbnails with it.
-- **B3. library returns only its own errors.** `server.fail` matches
-  `engine.ErrNotFound`, `engine.ErrNotReady` and `store.ErrNotFound` because
-  `Open`/`OpenCached` return `engine.ErrNotReady` and `probe` returns
-  `store.Media`'s error unmapped. Map them to `library` errors.
-- **B4. Streams without engine types.** `library.Open`/`OpenCached` return
-  `*engine.Stream`. Return a library-owned stream, one method with a
-  cached-only flag. With B3, `server` drops `engine`.
-- **B5. Titles shaped in library.** `library.Titles` passes `store.Title`
-  straight to `server`; `TitleDetail` embeds `store.Title` and has
-  `Cast []store.Credit`, `Episodes []store.Episode`; `Item` embeds
-  `store.Item`. `server.toTitleDetailJSON` groups episodes and files by
-  season, and `patchTitle` reads the title to merge a partial update: both
-  are business rules, as are listing a multi-episode file under each episode
-  it covers (`toTitleDetailJSON`) and normalising genres with
-  `metadata.Genres` (`toTitleJSON`). Move them into `library` (seasons in
-  `TitleDetail`, a `TitlePatch` for `UpdateTitle`). Give `library` its own type only where the
-  shape or meaning differs from the store type; no mirror types. `server`
-  drops `store`.
-- **B6. Media info shaped in library.** `server.toMediaJSON` calls
-  `media.VideoHint`/`AudioHint`, tests `media.Text`, builds track ids
-  (`"e"+index`, `"s"+fileIndex`, parsed by `library.trackRe`) and maps
-  sidecar formats to codecs (`sidecarCodecs`). Let `library.MediaInfo` carry
-  per-stream verdicts and one subtitle list with ids and codecs; `Transfer`
-  stops embedding `engine.Stats`. `server` drops `media`.
-- **B7. engine without the torrent library in its interface.**
-  `Engine.Client()` serves `testutil` and `cmd/devseed`, which verify data,
-  read the port and connect peers. Replace it with those three operations.
-- **B8. Unexport what only the package uses.** `library`: `ParseName`,
-  `Parsed`, `CacheLimit`, `Evict`. `media`: `ContainerHint`, `SubtitleKind`,
-  `Language`, `QualityHeight`, `ValidQuality`, `Original`, `Q1080`, `Q720`,
-  `Yes`/`Maybe`/`No`, `Image`/`Unknown`, and `Q480` once `convert`'s test
-  stops using it; fold `HLSArgs` into `Tools.ConvertHLS`, since `convert`
-  only hands the arguments back. `metadata`: `APIBase`, `ImageBase`, the five
-  `*Size` constants, `Score`, `Best`; `Provider`, `Details`, `TMDB` once the
-  server tests reach the fake TMDB through `Options` instead of `NewTMDB`.
-  `store`: `TitleKind`. `settings`: `Def`, `Group`, `Key.Def`. `convert`: the
-  session states and `Slow*` reasons.
-- **B9. Split long files** without changing behaviour: `library.go` (917
-  lines), `metadata/service.go` (680), `settings.go` (660), `store/store.go`
-  (659), `store/titles.go` (607), `engine.go` (604), `library/live.go` (548),
-  `server.go` (528).
+Nothing left: B1-B9 have landed. `convert/convert.go` (425 lines) and
+`metadata/tmdb.go` (445) are each one concept, the conversion manager and
+the TMDB client, and stay whole.
 
 ### Web
 

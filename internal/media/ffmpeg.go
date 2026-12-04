@@ -26,6 +26,9 @@ const (
 	convertTimeout = 30 * time.Second
 	frameTimeout   = 15 * time.Second
 	extractTimeout = 4 * time.Hour
+	// thumbTimeout is longer than frameTimeout: a thumbnail is made in the
+	// background, and nobody is waiting for it.
+	thumbTimeout = time.Minute
 	// keyframeTimeout bounds finding where a conversion starts, which reads
 	// a little of the file around that point.
 	keyframeTimeout = time.Minute
@@ -47,8 +50,9 @@ type Tools struct {
 	extract         chan struct{}
 }
 
-// NewTools returns Tools for the given programs; either path may be "",
-// which makes every method return ErrUnavailable.
+// NewTools returns Tools for the given programs; either path may be "".
+// Without ffmpeg every method returns ErrUnavailable; without ffprobe every
+// method but Thumbnail does.
 func NewTools(ffmpeg, ffprobe string) *Tools {
 	return &Tools{
 		ffmpeg: ffmpeg, ffprobe: ffprobe,
@@ -71,9 +75,18 @@ func (t *Tools) Available() bool {
 	return t != nil && t.ffmpeg != "" && t.ffprobe != ""
 }
 
+// ThumbnailsAvailable reports whether ffmpeg is installed, which is all
+// Thumbnail needs.
+func (t *Tools) ThumbnailsAvailable() bool {
+	return t != nil && t.ffmpeg != ""
+}
+
 // Probe runs ffprobe on a loopback URL and returns its JSON output, for
 // Parse.
 func (t *Tools) Probe(ctx context.Context, url string) ([]byte, error) {
+	if !t.Available() {
+		return nil, ErrUnavailable
+	}
 	out, err := t.run(ctx, t.probe, probeTimeout, t.ffprobe,
 		"-v", "error", "-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
 		"-print_format", "json", "-show_format", "-show_streams", url)
@@ -93,6 +106,9 @@ const maxProbeOutput = 1 << 20
 // the given format ("srt", "vtt" or "ass") to WebVTT at out. charenc names
 // the file's character encoding when it is not UTF-8.
 func (t *Tools) ConvertSubtitle(ctx context.Context, src, format, charenc, out string) error {
+	if !t.Available() {
+		return ErrUnavailable
+	}
 	demuxer, ok := map[string]string{"srt": "srt", "vtt": "webvtt", "ass": "ass"}[format]
 	if !ok {
 		return fmt.Errorf("unknown subtitle format %q", format)
@@ -115,11 +131,29 @@ func (t *Tools) Frame(ctx context.Context, url string, at float64, width int, ou
 		return ErrBusy
 	}
 	defer func() { <-t.frame }()
+	if !t.Available() {
+		return ErrUnavailable
+	}
 	args := []string{"-nostdin", "-loglevel", "error",
 		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
 		"-ss", strconv.FormatFloat(at, 'f', 2, 64), "-i", url,
 		"-frames:v", "1", "-vf", fmt.Sprintf("scale=%d:-2", width), "-q:v", "5", "-f", "image2", "-y", out + ".tmp"}
 	return t.write(ctx, nil, frameTimeout, args, map[string]string{out: out + ".tmp"})
+}
+
+// Thumbnail writes an item's thumbnail: one JPEG frame, 640 pixels wide,
+// from at seconds into the video at a loopback URL. Unlike Frame it needs
+// only ffmpeg, has no limit on runs and waits up to a minute; the caller
+// makes one at a time per item.
+func (t *Tools) Thumbnail(ctx context.Context, url string, at float64, out string) error {
+	if !t.ThumbnailsAvailable() {
+		return ErrUnavailable
+	}
+	tmp := out + ".tmp.jpg"
+	args := []string{"-nostdin", "-loglevel", "error",
+		"-ss", strconv.FormatFloat(at, 'f', 2, 64), "-i", url,
+		"-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y", tmp}
+	return t.write(ctx, nil, thumbTimeout, args, map[string]string{out: tmp})
 }
 
 // write runs ffmpeg to produce files: tmps maps each final path to the
@@ -145,9 +179,10 @@ func (t *Tools) write(ctx context.Context, slots chan struct{}, limit time.Durat
 }
 
 // run waits for a slot (when slots is not nil), then runs a program with a
-// time limit and returns its standard output.
+// time limit and returns its standard output. The caller checks first that
+// the programs it needs are installed.
 func (t *Tools) run(ctx context.Context, slots chan struct{}, limit time.Duration, prog string, args ...string) ([]byte, error) {
-	if !t.Available() {
+	if t == nil || prog == "" {
 		return nil, ErrUnavailable
 	}
 	if slots != nil {

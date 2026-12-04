@@ -58,10 +58,7 @@ func newEnv(t *testing.T, key string) *env {
 func (e *env) service() *Service {
 	svc := New(Options{
 		Store: e.store, Settings: e.cfg, Dir: e.dir, Logger: slog.New(slog.DiscardHandler),
-		Provider: NewTMDB(TMDBOptions{
-			Key:     func() string { return settings.Get(e.cfg, settings.TMDBKey) },
-			APIBase: e.tmdb.APIBase, ImageBase: e.tmdb.ImageBase, Retry: time.Millisecond,
-		}),
+		APIBase: e.tmdb.APIBase, ImageBase: e.tmdb.ImageBase, Retry: time.Millisecond,
 	})
 	e.t.Cleanup(svc.Close)
 	return svc

@@ -11,8 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/piotutic/phinema/internal/engine"
 )
 
 func parseFixture(t *testing.T, name, fileName string) Info {
@@ -47,7 +45,7 @@ func TestParseHEVCWithImageSubtitles(t *testing.T) {
 		t.Errorf("audio = %+v", info.Audio)
 	}
 	wantSubs := []Subtitle{
-		{Index: 4, Codec: "hdmv_pgs_subtitle", Language: "en", Kind: Image},
+		{Index: 4, Codec: "hdmv_pgs_subtitle", Language: "en", Kind: image},
 		{Index: 5, Codec: "subrip", Language: "de", Title: "Forced", Default: true, Forced: true, Kind: Text},
 		{Index: 6, Codec: "ass", HearingImpaired: true, Kind: Text},
 	}
@@ -56,7 +54,7 @@ func TestParseHEVCWithImageSubtitles(t *testing.T) {
 	}
 
 	d := DirectPlay(info)
-	if d.Verdict != No || len(d.Reasons) != 3 {
+	if d.Verdict != no || len(d.Reasons) != 3 {
 		t.Fatalf("direct = %+v, want no with reasons for MKV, HEVC and E-AC-3", d)
 	}
 	for i, want := range []string{"Matroska", "HEVC", "Dolby Digital"} {
@@ -64,10 +62,10 @@ func TestParseHEVCWithImageSubtitles(t *testing.T) {
 			t.Errorf("reason %d = %q, want it to mention %s", i, d.Reasons[i], want)
 		}
 	}
-	if h := AudioHint(info.Audio[1]); h.Verdict != No || !strings.Contains(h.Reason, "DTS") {
+	if h := AudioHint(info.Audio[1]); h.Verdict != no || !strings.Contains(h.Reason, "DTS") {
 		t.Errorf("DTS hint = %+v", h)
 	}
-	if h := AudioHint(info.Audio[2]); h.Verdict != Yes || h.Reason != "" {
+	if h := AudioHint(info.Audio[2]); h.Verdict != yes || h.Reason != "" {
 		t.Errorf("AAC hint = %+v", h)
 	}
 }
@@ -80,7 +78,7 @@ func TestParseMP4(t *testing.T) {
 	if len(info.Subtitles) != 1 || info.Subtitles[0].Kind != Text || info.Subtitles[0].Language != "fr" {
 		t.Errorf("subtitles = %+v", info.Subtitles)
 	}
-	if d := DirectPlay(info); d.Verdict != Yes || len(d.Reasons) != 0 {
+	if d := DirectPlay(info); d.Verdict != yes || len(d.Reasons) != 0 {
 		t.Errorf("direct = %+v, want yes", d)
 	}
 	if info := parseFixture(t, "h264-aac-mp4.json", "Clip.MOV"); info.Container != "mov" {
@@ -98,11 +96,11 @@ func TestParseOddFile(t *testing.T) {
 		t.Errorf("video = %+v", v)
 	}
 	// No track is marked default, so the first one plays.
-	if a := info.DefaultAudio(); a == nil || a.Codec != "mp3" {
+	if a := info.defaultAudio(); a == nil || a.Codec != "mp3" {
 		t.Errorf("default audio = %+v", a)
 	}
 	d := DirectPlay(info)
-	if d.Verdict != No || len(d.Reasons) != 2 || !strings.Contains(d.Reasons[0], "AVI") || !strings.Contains(d.Reasons[1], "High 10") {
+	if d.Verdict != no || len(d.Reasons) != 2 || !strings.Contains(d.Reasons[0], "AVI") || !strings.Contains(d.Reasons[1], "High 10") {
 		t.Errorf("direct = %+v", d)
 	}
 	if _, err := Parse([]byte(`{"streams":[]}`), "x.mkv"); err == nil {
@@ -118,28 +116,28 @@ func TestHints(t *testing.T) {
 		hint Hint
 		want string
 	}{
-		{ContainerHint("webm"), Yes},
-		{ContainerHint("mkv"), Maybe},
-		{ContainerHint("ts"), No},
-		{VideoHint(Video{Codec: "h264", Profile: "High", BitDepth: 8}), Yes},
-		{VideoHint(Video{Codec: "h264", Profile: "High 4:4:4 Predictive"}), No},
-		{VideoHint(Video{Codec: "vp9", BitDepth: 10}), Yes},
-		{VideoHint(Video{Codec: "av1"}), Maybe},
-		{VideoHint(Video{Codec: "mpeg4"}), No},
-		{AudioHint(Audio{Codec: "opus"}), Yes},
-		{AudioHint(Audio{Codec: "vorbis"}), Maybe},
-		{AudioHint(Audio{Codec: "ac3"}), No},
-		{AudioHint(Audio{Codec: "truehd"}), No},
-		{AudioHint(Audio{Codec: "pcm_s16le"}), No},
+		{containerHint("webm"), yes},
+		{containerHint("mkv"), maybe},
+		{containerHint("ts"), no},
+		{VideoHint(Video{Codec: "h264", Profile: "High", BitDepth: 8}), yes},
+		{VideoHint(Video{Codec: "h264", Profile: "High 4:4:4 Predictive"}), no},
+		{VideoHint(Video{Codec: "vp9", BitDepth: 10}), yes},
+		{VideoHint(Video{Codec: "av1"}), maybe},
+		{VideoHint(Video{Codec: "mpeg4"}), no},
+		{AudioHint(Audio{Codec: "opus"}), yes},
+		{AudioHint(Audio{Codec: "vorbis"}), maybe},
+		{AudioHint(Audio{Codec: "ac3"}), no},
+		{AudioHint(Audio{Codec: "truehd"}), no},
+		{AudioHint(Audio{Codec: "pcm_s16le"}), no},
 	}
 	for i, c := range cases {
-		if c.hint.Verdict != c.want || (c.want != Yes) != (c.hint.Reason != "") {
+		if c.hint.Verdict != c.want || (c.want != yes) != (c.hint.Reason != "") {
 			t.Errorf("case %d: %+v, want %s", i, c.hint, c.want)
 		}
 	}
 	// The worst part decides; a "maybe" does not hide a "no".
 	d := DirectPlay(Info{Container: "mkv", Video: &Video{Codec: "h264"}, Audio: []Audio{{Codec: "ac3"}}})
-	if d.Verdict != No || len(d.Reasons) != 2 {
+	if d.Verdict != no || len(d.Reasons) != 2 {
 		t.Errorf("mkv with AC-3: %+v", d)
 	}
 }
@@ -149,7 +147,7 @@ func TestLanguage(t *testing.T) {
 		"eng": "en", "EN": "en", "fre": "fr", "fra": "fr", "ger": "de", "pt-br": "pt-BR", "pt_BR": "pt-BR",
 		"pob": "pt-BR", "und": "", "": "", "tam": "tam", "english": "en", "x1": "", "toolong": "",
 	} {
-		if got := Language(in); got != want {
+		if got := language(in); got != want {
 			t.Errorf("Language(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -158,11 +156,11 @@ func TestLanguage(t *testing.T) {
 	}
 }
 
-func files(paths ...string) []engine.File {
-	var out []engine.File
+func files(paths ...string) []File {
+	var out []File
 	for i, p := range paths {
 		ext := strings.ToLower(filepath.Ext(p))
-		out = append(out, engine.File{Index: i, Path: p, Video: ext == ".mkv" || ext == ".mp4"})
+		out = append(out, File{Index: i, Path: p, Video: ext == ".mkv" || ext == ".mp4"})
 	}
 	return out
 }
@@ -237,6 +235,24 @@ func TestWithoutTools(t *testing.T) {
 	}
 	if _, err := tools.Extract(ctx, "http://127.0.0.1:1/x", 0, 0, map[int]string{2: out}); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("extract: %v", err)
+	}
+	if tools.ThumbnailsAvailable() {
+		t.Error("tools without ffmpeg report thumbnails available")
+	}
+	if err := tools.Thumbnail(ctx, "http://127.0.0.1:1/x", 1, out); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("thumbnail: %v", err)
+	}
+
+	// Thumbnails need only ffmpeg; everything else needs ffprobe too.
+	half := NewTools("/no/ffmpeg", "")
+	if half.Available() || !half.ThumbnailsAvailable() {
+		t.Errorf("ffmpeg alone: available %v, thumbnails %v", half.Available(), half.ThumbnailsAvailable())
+	}
+	if err := half.Frame(ctx, "http://127.0.0.1:1/x", 1, 320, out); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("frame with ffmpeg alone: %v", err)
+	}
+	if _, err := half.Keyframe(ctx, "http://127.0.0.1:1/x", 1); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("keyframe with ffmpeg alone: %v", err)
 	}
 }
 
@@ -316,6 +332,16 @@ func TestToolsEndToEnd(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(jpg); len(got) < 100 || got[0] != 0xFF || got[1] != 0xD8 {
 		t.Errorf("frame is not a JPEG: %d bytes", len(got))
+	}
+	thumb := filepath.Join(dir, "thumb.jpg")
+	if err := tools.Thumbnail(ctx, ts.URL+"/stream", 2, thumb); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(thumb); len(got) < 100 || got[0] != 0xFF || got[1] != 0xD8 {
+		t.Errorf("thumbnail is not a JPEG: %d bytes", len(got))
+	}
+	if _, err := os.Stat(thumb + ".tmp.jpg"); !os.IsNotExist(err) {
+		t.Error("temporary thumbnail left behind")
 	}
 
 	// A file that only pretends to be a video is refused, not followed.

@@ -23,18 +23,18 @@ import (
 
 // The TMDB hosts. Phinema fetches only from these.
 const (
-	APIBase   = "https://api.themoviedb.org/3"
-	ImageBase = "https://image.tmdb.org/t/p"
+	apiBase   = "https://api.themoviedb.org/3"
+	imageBase = "https://image.tmdb.org/t/p"
 )
 
 // TMDB image sizes Phinema downloads, from the sizes TMDB's configuration
 // lists for each kind of image.
 const (
-	PosterSize    = "w500"
-	BackdropSize  = "w1280"
-	StillSize     = "w300"
-	ProfileSize   = "w185"
-	ThumbnailSize = "w185" // candidate posters in the fix-match list
+	posterSize    = "w500"
+	backdropSize  = "w1280"
+	stillSize     = "w300"
+	profileSize   = "w185"
+	thumbnailSize = "w185" // candidate posters in the fix-match list
 )
 
 const (
@@ -50,7 +50,7 @@ const (
 )
 
 // imagePathRe is what an image path in a TMDB response looks like. Only such
-// paths are appended to ImageBase; nothing else from a response is fetched.
+// paths are appended to imageBase; nothing else from a response is fetched.
 var imagePathRe = regexp.MustCompile(`^/[A-Za-z0-9]{1,64}\.(jpg|png)$`)
 
 // validImagePath reports whether p looks like a TMDB image path.
@@ -58,10 +58,10 @@ func validImagePath(p string) bool {
 	return imagePathRe.MatchString(p)
 }
 
-var imageSizes = map[string]bool{PosterSize: true, BackdropSize: true, StillSize: true, ProfileSize: true}
+var imageSizes = map[string]bool{posterSize: true, backdropSize: true, stillSize: true, profileSize: true}
 
-// TMDBOptions configures a TMDB client.
-type TMDBOptions struct {
+// tmdbOptions configures a TMDB client.
+type tmdbOptions struct {
 	// Key returns the current credential: a v3 API key or a v4 read access
 	// token. While it returns "", every call fails with ErrDisabled without a
 	// request.
@@ -75,9 +75,9 @@ type TMDBOptions struct {
 	Retry time.Duration
 }
 
-// TMDB is a client for The Movie Database: polite (rate limited, bounded
+// tmdb is a client for The Movie Database: polite (rate limited, bounded
 // concurrency, backoff on 429 and 5xx) and careful with what it fetches.
-type TMDB struct {
+type tmdb struct {
 	key       func() string
 	userAgent string
 	api       string
@@ -88,13 +88,13 @@ type TMDB struct {
 	slots     chan struct{}
 }
 
-// NewTMDB builds a TMDB client.
-func NewTMDB(o TMDBOptions) *TMDB {
-	return &TMDB{
+// newTMDB builds a TMDB client.
+func newTMDB(o tmdbOptions) *tmdb {
+	return &tmdb{
 		key:       o.Key,
 		userAgent: "Phinema/" + cmp.Or(o.Version, "dev"),
-		api:       strings.TrimRight(cmp.Or(o.APIBase, APIBase), "/"),
-		images:    strings.TrimRight(cmp.Or(o.ImageBase, ImageBase), "/"),
+		api:       strings.TrimRight(cmp.Or(o.APIBase, apiBase), "/"),
+		images:    strings.TrimRight(cmp.Or(o.ImageBase, imageBase), "/"),
 		retry:     cmp.Or(o.Retry, time.Second),
 		http: &http.Client{
 			Timeout: 30 * time.Second,
@@ -106,8 +106,8 @@ func NewTMDB(o TMDBOptions) *TMDB {
 	}
 }
 
-// Search implements Provider.
-func (c *TMDB) Search(ctx context.Context, kind, query string, year *int, lang string) ([]Candidate, error) {
+// Search implements provider.
+func (c *tmdb) Search(ctx context.Context, kind, query string, year *int, lang string) ([]Candidate, error) {
 	q := url.Values{"query": {query}, "include_adult": {"false"}, "language": {lang}}
 	path, yearParam := "/search/movie", "primary_release_year"
 	if kind == store.Show {
@@ -165,9 +165,9 @@ type tmdbCast struct {
 	} `json:"roles"`
 }
 
-// Details implements Provider. Movies come with their credits, shows with
+// Details implements provider. Movies come with their credits, shows with
 // the cast of all their seasons.
-func (c *TMDB) Details(ctx context.Context, kind string, id int64, lang string) (Details, error) {
+func (c *tmdb) Details(ctx context.Context, kind string, id int64, lang string) (details, error) {
 	var res struct {
 		ID           int64       `json:"id"`
 		Adult        bool        `json:"adult"`
@@ -195,12 +195,12 @@ func (c *TMDB) Details(ctx context.Context, kind string, id int64, lang string) 
 	}
 	q := url.Values{"language": {lang}, "append_to_response": {extra}}
 	if err := c.getJSON(ctx, path, q, &res); err != nil {
-		return Details{}, err
+		return details{}, err
 	}
 	if res.Adult || res.ID != id {
-		return Details{}, ErrNotFound
+		return details{}, ErrNotFound
 	}
-	d := Details{Metadata: store.Metadata{
+	d := details{Metadata: store.Metadata{
 		Provider:   "tmdb",
 		ProviderID: res.ID,
 		Language:   lang,
@@ -242,8 +242,8 @@ func (c *TMDB) Details(ctx context.Context, kind string, id int64, lang string) 
 	return d, nil
 }
 
-// Season implements Provider.
-func (c *TMDB) Season(ctx context.Context, showID int64, season int, lang string) ([]store.Episode, error) {
+// Season implements provider.
+func (c *tmdb) Season(ctx context.Context, showID int64, season int, lang string) ([]store.Episode, error) {
 	var res struct {
 		Episodes []struct {
 			SeasonNumber  int    `json:"season_number"`
@@ -279,9 +279,9 @@ func (c *TMDB) Season(ctx context.Context, showID int64, season int, lang string
 	return out, nil
 }
 
-// Image implements Provider. The path must look like a TMDB image path and
+// Image implements provider. The path must look like a TMDB image path and
 // the answer must be a JPEG or PNG image.
-func (c *TMDB) Image(ctx context.Context, size, path string) ([]byte, error) {
+func (c *tmdb) Image(ctx context.Context, size, path string) ([]byte, error) {
 	if !validImagePath(path) || !imageSizes[size] {
 		return nil, fmt.Errorf("%w: not a TMDB image path", ErrNotFound)
 	}
@@ -299,7 +299,7 @@ func (c *TMDB) Image(ctx context.Context, size, path string) ([]byte, error) {
 	return body, nil
 }
 
-func (c *TMDB) getJSON(ctx context.Context, path string, q url.Values, v any) error {
+func (c *tmdb) getJSON(ctx context.Context, path string, q url.Values, v any) error {
 	key := strings.TrimSpace(c.key())
 	if key == "" {
 		return ErrDisabled
@@ -330,7 +330,7 @@ func isAccessToken(key string) bool {
 
 // get fetches a URL, waiting its turn and retrying on 429, 5xx and network
 // errors. It returns the body and its media type.
-func (c *TMDB) get(ctx context.Context, u string, header http.Header, limit int64) ([]byte, string, error) {
+func (c *tmdb) get(ctx context.Context, u string, header http.Header, limit int64) ([]byte, string, error) {
 	wait := c.retry
 	for attempt := 0; ; attempt++ {
 		body, ctype, retryAfter, err := c.once(ctx, u, header, limit)
@@ -365,10 +365,10 @@ func failed(temporary bool, format string, args ...any) error {
 // a refused key, an unreachable host) rather than of Phinema.
 func IsProviderError(err error) bool {
 	var pe *providerError
-	return errors.As(err, &pe) || errors.Is(err, ErrUnauthorized)
+	return errors.As(err, &pe) || errors.Is(err, errUnauthorized)
 }
 
-func (c *TMDB) once(ctx context.Context, u string, header http.Header, limit int64) ([]byte, string, time.Duration, error) {
+func (c *tmdb) once(ctx context.Context, u string, header http.Header, limit int64) ([]byte, string, time.Duration, error) {
 	if err := c.limiter.Wait(ctx); err != nil {
 		return nil, "", 0, err
 	}
@@ -407,7 +407,7 @@ func (c *TMDB) once(ctx context.Context, u string, header http.Header, limit int
 		}
 		return nil, "", after, failed(true, "TMDB answered %d", res.StatusCode)
 	case res.StatusCode == http.StatusUnauthorized:
-		return nil, "", 0, ErrUnauthorized
+		return nil, "", 0, errUnauthorized
 	case res.StatusCode == http.StatusNotFound:
 		return nil, "", 0, ErrNotFound
 	case res.StatusCode != http.StatusOK:

@@ -49,8 +49,8 @@ const (
 	wrongYear = -0.4
 )
 
-// Score rates how well a candidate fits a title parsed from file names.
-func Score(name string, year *int, c Candidate) float64 {
+// matchScore rates how well a candidate fits a title parsed from file names.
+func matchScore(name string, year *int, c Candidate) float64 {
 	q := Normalize(name)
 	s := max(similarity(q, Normalize(c.Title)), similarity(q, Normalize(c.OriginalTitle)))
 	if year != nil && c.Year != nil {
@@ -64,16 +64,16 @@ func Score(name string, year *int, c Candidate) float64 {
 	return s
 }
 
-// Best picks the candidate to match automatically, if any scores high
+// best picks the candidate to match automatically, if any scores high
 // enough. On a tie the provider's order (its relevance ranking) wins.
-func Best(name string, year *int, cs []Candidate) (Candidate, bool) {
+func best(name string, year *int, cs []Candidate) (Candidate, bool) {
 	var (
 		best  Candidate
 		score = minScore
 		found bool
 	)
 	for _, c := range cs {
-		if s := Score(name, year, c); s > score || (!found && s >= score) {
+		if s := matchScore(name, year, c); s > score || (!found && s >= score) {
 			best, score, found = c, s, true
 		}
 	}

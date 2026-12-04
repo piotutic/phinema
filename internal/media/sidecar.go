@@ -4,9 +4,16 @@ import (
 	"path"
 	"sort"
 	"strings"
-
-	"github.com/piotutic/phinema/internal/engine"
 )
+
+// File is a file of a torrent, as much of it as Sidecars needs. The caller
+// converts its own file list, so media knows nothing of the torrent engine.
+type File struct {
+	// Index is the file's index in the torrent.
+	Index int
+	Path  string
+	Video bool
+}
 
 // Sidecar is a subtitle file that belongs to a video in the same torrent.
 type Sidecar struct {
@@ -39,7 +46,7 @@ var subsDirs = map[string]bool{"subs": true, "sub": true, "subtitles": true, "su
 //
 // Language and the forced and hearing-impaired flags are read from the rest
 // of the name.
-func Sidecars(videoPath string, files []engine.File) []Sidecar {
+func Sidecars(videoPath string, files []File) []Sidecar {
 	dir := path.Dir(videoPath)
 	stem := strings.TrimSuffix(path.Base(videoPath), path.Ext(videoPath))
 	videos := 0

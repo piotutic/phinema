@@ -15,17 +15,17 @@ var (
 // The player reads the Playback settings; they are shared by every device.
 // Volume and speed are per device and stay in the browser.
 
-// AutoplayNext starts the next episode when one ends, after a countdown.
-var AutoplayNext = declare(Def{
-	Key: "playback.autoplay_next", Type: Bool, Group: groupPlayback,
+// autoplayNext starts the next episode when one ends, after a countdown.
+var autoplayNext = declare(decl{
+	Key: "playback.autoplay_next", Type: typeBool, Group: groupPlayback,
 	Label: "Play next episode",
 	Help:  "Starts the next episode after a short countdown.",
 	Env:   "PHINEMA_AUTOPLAY_NEXT",
 }, true)
 
-// SkipSeconds is how far the skip buttons and arrow keys jump.
-var SkipSeconds = declare(Def{
-	Key: "playback.skip_seconds", Type: Int, Group: groupPlayback,
+// skipSeconds is how far the skip buttons and arrow keys jump.
+var skipSeconds = declare(decl{
+	Key: "playback.skip_seconds", Type: typeInt, Group: groupPlayback,
 	Label: "Skip length",
 	Help:  "How far skip back, skip forward and the arrow keys jump.",
 	Unit:  "s", Min: ptr(5), Max: ptr(120), Step: ptr(5),
@@ -37,30 +37,30 @@ var (
 	audioRules    = trackLanguage("a language code such as en or ja, or empty")
 )
 
-// SubtitleLanguage turns on the subtitles in that language when a video
+// subtitleLanguage turns on the subtitles in that language when a video
 // starts; empty leaves them off.
-var SubtitleLanguage = declare(Def{
-	Key: "playback.subtitle_language", Type: String, Group: groupPlayback,
+var subtitleLanguage = declare(decl{
+	Key: "playback.subtitle_language", Type: typeString, Group: groupPlayback,
 	Label: "Subtitle language",
 	Help:  "Shows subtitles in this language when there are some, for example en or pt-BR. Empty is off.",
 	Env:   "PHINEMA_SUBTITLE_LANGUAGE",
 	Parse: subtitleRules.parse, Repair: subtitleRules.repair,
 }, "")
 
-// AudioLanguage picks the audio track in that language; empty keeps the
+// audioLanguage picks the audio track in that language; empty keeps the
 // file's default. Another track than the default plays through a
 // conversion where the browser cannot switch tracks itself.
-var AudioLanguage = declare(Def{
-	Key: "playback.audio_language", Type: String, Group: groupPlayback,
+var audioLanguage = declare(decl{
+	Key: "playback.audio_language", Type: typeString, Group: groupPlayback,
 	Label: "Audio language",
 	Help:  "Plays the audio track in this language, for example en or ja. Empty keeps the file's default.",
 	Env:   "PHINEMA_AUDIO_LANGUAGE",
 	Parse: audioRules.parse, Repair: audioRules.repair,
 }, "")
 
-// SubtitleSize is the size of subtitle text, relative to the video.
-var SubtitleSize = declare(Def{
-	Key: "playback.subtitle_size", Type: Enum, Group: groupPlayback,
+// subtitleSize is the size of subtitle text, relative to the video.
+var subtitleSize = declare(decl{
+	Key: "playback.subtitle_size", Type: typeEnum, Group: groupPlayback,
 	Label: "Subtitle size",
 	Options: []Option{
 		{Value: "small", Label: "Small"},
@@ -73,16 +73,16 @@ var SubtitleSize = declare(Def{
 
 // Conversion lets the player have files the browser cannot play converted
 // on the fly with ffmpeg.
-var Conversion = declare(Def{
-	Key: "playback.conversion", Type: Bool, Group: groupPlayback,
+var Conversion = declare(decl{
+	Key: "playback.conversion", Type: typeBool, Group: groupPlayback,
 	Label: "Convert when needed",
 	Help:  "Converts video or sound the browser can't play while it plays. Turn off on a machine too slow for it.",
 	Env:   "PHINEMA_CONVERSION",
 }, true)
 
 // MaxConversions caps how many conversions run at once.
-var MaxConversions = declare(Def{
-	Key: "playback.max_conversions", Type: Int, Group: groupPlayback,
+var MaxConversions = declare(decl{
+	Key: "playback.max_conversions", Type: typeInt, Group: groupPlayback,
 	Label: "Simultaneous conversions",
 	Help:  "Each one keeps a processor core or more busy.",
 	Min:   ptr(1), Max: ptr(8), Step: ptr(1),
@@ -91,8 +91,8 @@ var MaxConversions = declare(Def{
 
 // Quality is the picture quality the player starts with. Below Original,
 // videos taller than it are converted to it.
-var Quality = declare(Def{
-	Key: "playback.quality", Type: Enum, Group: groupPlayback,
+var Quality = declare(decl{
+	Key: "playback.quality", Type: typeEnum, Group: groupPlayback,
 	Label: "Default quality",
 	Help:  "Lower qualities convert the video, for slow networks.",
 	Options: []Option{
@@ -105,8 +105,8 @@ var Quality = declare(Def{
 }, "original")
 
 // CacheLimitGB is how large the download cache may grow, in GiB.
-var CacheLimitGB = declare(Def{
-	Key: "cache.limit_gb", Type: Number, Group: groupCache,
+var CacheLimitGB = declare(decl{
+	Key: "cache.limit_gb", Type: typeNumber, Group: groupCache,
 	Label: "Cache limit",
 	Help:  "Past this size, the least recently watched items leave the disk. They stay in your library.",
 	Unit:  "GB", Min: ptr(1),
@@ -116,8 +116,8 @@ var CacheLimitGB = declare(Def{
 // TMDBKey is the credential for TMDB, the metadata service: either a v3 API
 // key or a v4 read access token. Without it Phinema makes no metadata
 // requests at all.
-var TMDBKey = declare(Def{
-	Key: "metadata.tmdb_key", Type: Secret, Group: groupMetadata,
+var TMDBKey = declare(decl{
+	Key: "metadata.tmdb_key", Type: typeSecret, Group: groupMetadata,
 	Label: "TMDB API key",
 	Help:  "Fetches posters, descriptions and cast. Sends the titles in your library to TMDB. Free key at themoviedb.org.",
 	Env:   "PHINEMA_TMDB_KEY",
@@ -125,8 +125,8 @@ var TMDBKey = declare(Def{
 
 // MetadataLanguage is the language titles, overviews and episode names are
 // fetched in.
-var MetadataLanguage = declare(Def{
-	Key: "metadata.language", Type: String, Group: groupMetadata,
+var MetadataLanguage = declare(decl{
+	Key: "metadata.language", Type: typeString, Group: groupMetadata,
 	Label: "Metadata language",
 	Help:  "For example en-US or pt-BR.",
 	Env:   "PHINEMA_METADATA_LANGUAGE",
@@ -136,8 +136,8 @@ var MetadataLanguage = declare(Def{
 
 // PeerPort is the port other BitTorrent clients connect to. 0 picks a random
 // free port at startup.
-var PeerPort = declare(Def{
-	Key: "torrent.peer_port", Type: Int, Group: groupTorrent,
+var PeerPort = declare(decl{
+	Key: "torrent.peer_port", Type: typeInt, Group: groupTorrent,
 	Label: "Peer port",
 	Help:  "Forward it on your router for more peers. 0 picks a random port.",
 	Min:   ptr(0), Max: ptr(65535), Step: ptr(1),
@@ -145,16 +145,16 @@ var PeerPort = declare(Def{
 }, 42069)
 
 // Seed keeps uploading data that is already in the cache.
-var Seed = declare(Def{
-	Key: "torrent.seed", Type: Bool, Group: groupTorrent,
+var Seed = declare(decl{
+	Key: "torrent.seed", Type: typeBool, Group: groupTorrent,
 	Label: "Seed",
 	Help:  "Keep sharing what is in the cache.",
 	Env:   "PHINEMA_SEED", Restart: true,
 }, true)
 
 // UploadLimitKBps caps upload speed in KiB/s; 0 is unlimited.
-var UploadLimitKBps = declare(Def{
-	Key: "torrent.upload_limit_kbps", Type: Int, Group: groupTorrent,
+var UploadLimitKBps = declare(decl{
+	Key: "torrent.upload_limit_kbps", Type: typeInt, Group: groupTorrent,
 	Label: "Upload limit",
 	Help:  "0 is unlimited.",
 	Unit:  "KB/s", Min: ptr(0), Step: ptr(1),
@@ -162,8 +162,8 @@ var UploadLimitKBps = declare(Def{
 }, 0)
 
 // DownloadLimitKBps caps download speed in KiB/s; 0 is unlimited.
-var DownloadLimitKBps = declare(Def{
-	Key: "torrent.download_limit_kbps", Type: Int, Group: groupTorrent,
+var DownloadLimitKBps = declare(decl{
+	Key: "torrent.download_limit_kbps", Type: typeInt, Group: groupTorrent,
 	Label: "Download limit",
 	Help:  "0 is unlimited. Too low and video stalls.",
 	Unit:  "KB/s", Min: ptr(0), Step: ptr(1),
@@ -172,31 +172,31 @@ var DownloadLimitKBps = declare(Def{
 
 // AllowedHosts lists extra Host header values the server accepts, comma
 // separated. "*" accepts any host.
-var AllowedHosts = declare(Def{
-	Key: "server.allowed_hosts", Type: String, Group: groupServer,
+var AllowedHosts = declare(decl{
+	Key: "server.allowed_hosts", Type: typeString, Group: groupServer,
 	Label: "Allowed hosts",
 	Help:  "Extra hostnames Phinema may be opened under, comma separated. * allows any.",
 	Env:   "PHINEMA_ALLOWED_HOSTS",
 }, "")
 
 // Listen is the address the web server listens on.
-var Listen = declare(Def{
-	Key: "server.listen", Type: String, Group: groupServer,
+var Listen = declare(decl{
+	Key: "server.listen", Type: typeString, Group: groupServer,
 	Label: "Listen address",
 	Env:   "PHINEMA_LISTEN", EnvOnly: true,
 }, ":8080")
 
 // DataDir holds the cache and the database.
-var DataDir = declare(Def{
-	Key: "server.data_dir", Type: String, Group: groupServer,
+var DataDir = declare(decl{
+	Key: "server.data_dir", Type: typeString, Group: groupServer,
 	Label: "Data directory",
 	Env:   "PHINEMA_DATA", EnvOnly: true,
 }, "data")
 
 // Offline starts the engine without DHT, trackers or port forwarding, on
 // loopback only. A development aid.
-var Offline = declare(Def{
-	Key: "server.offline", Type: Bool, Group: groupServer,
+var Offline = declare(decl{
+	Key: "server.offline", Type: typeBool, Group: groupServer,
 	Label: "Offline mode",
 	Help:  "No DHT or trackers. For development.",
 	Env:   "PHINEMA_OFFLINE", EnvOnly: true,

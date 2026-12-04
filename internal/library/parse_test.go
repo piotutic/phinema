@@ -27,11 +27,11 @@ func TestParseName(t *testing.T) {
 		{"1080p.mkv", "Elephants.Dream.2006", want{"Elephants Dream", 2006, "movie", 0, 0}},
 	}
 	for _, c := range cases {
-		got := ParseName(c.path, c.torrent)
+		got := parseName(c.path, c.torrent)
 		if got.Title != c.want.title || got.Kind != c.want.kind ||
 			deref(got.Year) != c.want.year || deref(got.Season) != c.want.season ||
 			deref(got.Episode) != c.want.episode {
-			t.Errorf("ParseName(%q, %q) = {%q %d %s S%dE%d}, want %+v",
+			t.Errorf("parseName(%q, %q) = {%q %d %s S%dE%d}, want %+v",
 				c.path, c.torrent, got.Title, deref(got.Year), got.Kind,
 				deref(got.Season), deref(got.Episode), c.want)
 		}
@@ -62,10 +62,10 @@ func TestParseDoubleEpisodes(t *testing.T) {
 		{"Pioneer.One.S01E01-02x264.mkv", "Pioneer One", 1, 1, 0},
 	}
 	for _, c := range cases {
-		got := ParseName(c.path, "")
+		got := parseName(c.path, "")
 		if got.Title != c.title || got.Kind != "episode" || deref(got.Season) != c.season ||
 			deref(got.Episode) != c.episode || deref(got.EpisodeEnd) != c.end {
-			t.Errorf("ParseName(%q) = {%q %s S%dE%d-%d}, want {%q S%dE%d-%d}", c.path,
+			t.Errorf("parseName(%q) = {%q %s S%dE%d-%d}, want {%q S%dE%d-%d}", c.path,
 				got.Title, got.Kind, deref(got.Season), deref(got.Episode), deref(got.EpisodeEnd),
 				c.title, c.season, c.episode, c.end)
 		}

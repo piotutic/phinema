@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/piotutic/phinema/internal/library"
-	"github.com/piotutic/phinema/internal/media"
 )
 
 // JSON shapes of the player endpoints. Durations and times are in seconds,
@@ -87,16 +86,13 @@ type directJSON struct {
 	Reasons []string `json:"reasons"`
 }
 
-func toHintJSON(h media.Hint) hintJSON {
-	return hintJSON{Verdict: h.Verdict, Reason: nonEmpty(h.Reason)}
+func toHintJSON(verdict, reason string) hintJSON {
+	return hintJSON{Verdict: verdict, Reason: nonEmpty(reason)}
 }
 
 func toExtractionJSON(e library.Extraction) *extractionJSON {
 	return &extractionJSON{State: e.State, Progress: e.Progress, Error: nonEmpty(e.Error)}
 }
-
-// sidecarCodecs names subtitle file formats as ffprobe names the codecs.
-var sidecarCodecs = map[string]string{"srt": "subrip", "vtt": "webvtt", "ass": "ass"}
 
 func toMediaJSON(id int64, m library.MediaInfo) mediaJSON {
 	out := mediaJSON{
@@ -115,46 +111,37 @@ func toMediaJSON(id int64, m library.MediaInfo) mediaJSON {
 		out.Video = &videoJSON{
 			Index: v.Index, Codec: v.Codec, Profile: v.Profile, Width: v.Width, Height: v.Height,
 			FrameRate: v.FrameRate, BitDepth: v.BitDepth, PixelFormat: v.PixelFormat, HDR: nonEmpty(v.HDR),
-			Direct: toHintJSON(media.VideoHint(*v)),
+			Direct: toHintJSON(v.Direct.Verdict, v.Direct.Reason),
 		}
 	}
 	for _, a := range m.Audio {
 		out.Audio = append(out.Audio, audioJSON{
 			Index: a.Index, Codec: a.Codec, Profile: a.Profile, Channels: a.Channels, ChannelLayout: a.ChannelLayout,
-			Language: nonEmpty(a.Language), Title: a.Title, Default: a.Default, Direct: toHintJSON(media.AudioHint(a)),
+			Language: nonEmpty(a.Language), Title: a.Title, Default: a.Default,
+			Direct: toHintJSON(a.Direct.Verdict, a.Direct.Reason),
 		})
 	}
 	for _, s := range m.Subtitles {
-		// Embedded text tracks are extracted as they are asked for, so they
-		// are ready at once (see getSubtitle).
+		// Every supported track is ready at once: embedded text tracks are
+		// extracted as they are asked for (see getSubtitle).
 		sj := subtitleJSON{
-			ID: "e" + strconv.Itoa(s.Index), Source: "embedded", Index: &s.Index, Codec: s.Codec, Kind: s.Kind,
-			Supported: s.Kind == media.Text, Ready: s.Kind == media.Text,
-			Language: nonEmpty(s.Language), Title: s.Title,
+			ID: s.ID, Source: "embedded", Index: s.Index, FileIndex: s.FileIndex, Codec: s.Codec, Kind: s.Kind,
+			Supported: s.Supported, Ready: s.Supported, Language: nonEmpty(s.Language), Title: s.Title,
 			Default: s.Default, Forced: s.Forced, HearingImpaired: s.HearingImpaired,
 		}
-		out.Subtitles = append(out.Subtitles, withURL(id, sj))
-	}
-	for _, s := range m.Sidecars {
-		sj := subtitleJSON{
-			ID: "s" + strconv.Itoa(s.FileIndex), Source: "file", FileIndex: &s.FileIndex, Path: &s.Path,
-			Codec: sidecarCodecs[s.Format], Kind: media.Text, Supported: true, Ready: true,
-			Language: nonEmpty(s.Language), Title: s.Title, Forced: s.Forced, HearingImpaired: s.HearingImpaired,
+		if s.File {
+			sj.Source, sj.Path = "file", &s.Path
 		}
-		out.Subtitles = append(out.Subtitles, withURL(id, sj))
+		if s.Supported {
+			u := fmt.Sprintf("/api/items/%d/subtitles/%s", id, s.ID)
+			sj.URL = &u
+		}
+		out.Subtitles = append(out.Subtitles, sj)
 	}
 	if m.Extraction != nil {
 		out.Extraction = toExtractionJSON(*m.Extraction)
 	}
 	return out
-}
-
-func withURL(id int64, s subtitleJSON) subtitleJSON {
-	if s.Supported {
-		u := fmt.Sprintf("/api/items/%d/subtitles/%s", id, s.ID)
-		s.URL = &u
-	}
-	return s
 }
 
 func nonEmpty(s string) *string {
@@ -310,15 +297,11 @@ func (s *Server) getActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]transferJSON, 0, len(transfers))
 	for _, t := range transfers {
-		tj := transferJSON{
+		out = append(out, transferJSON{
 			InfoHash: t.InfoHash, Name: t.Name, State: t.State,
 			DownloadRate: t.DownloadRate, UploadRate: t.UploadRate, Peers: t.Peers, Seeders: t.Seeders,
-			Completed: t.Completed, Streaming: t.Streaming, ItemIDs: t.ItemIDs,
-		}
-		if t.Ready {
-			tj.Size = &t.Size
-		}
-		out = append(out, tj)
+			Completed: t.Completed, Size: t.Size, Streaming: t.Streaming, ItemIDs: t.ItemIDs,
+		})
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"torrents": out})

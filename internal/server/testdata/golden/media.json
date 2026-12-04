@@ -1,0 +1,149 @@
+{
+  "audio": [
+    {
+      "channelLayout": "mono",
+      "channels": 1,
+      "codec": "aac",
+      "default": false,
+      "direct": {
+        "reason": null,
+        "verdict": "yes"
+      },
+      "index": 1,
+      "language": "en",
+      "profile": "LC",
+      "title": ""
+    },
+    {
+      "channelLayout": "mono",
+      "channels": 1,
+      "codec": "ac3",
+      "default": false,
+      "direct": {
+        "reason": "Dolby Digital audio (AC-3) plays only in Safari and Edge on some systems",
+        "verdict": "no"
+      },
+      "index": 2,
+      "language": "fr",
+      "profile": "",
+      "title": "Commentary"
+    }
+  ],
+  "bitrate": "\u003cmasked\u003e",
+  "container": "mkv",
+  "direct": {
+    "reasons": [
+      "Matroska (MKV) plays in Chromium-based browsers and recent Firefox, not in Safari"
+    ],
+    "verdict": "maybe"
+  },
+  "duration": "\u003cmasked\u003e",
+  "previewInterval": 10,
+  "subtitleExtraction": {
+    "error": null,
+    "progress": 0,
+    "state": "none"
+  },
+  "subtitles": [
+    {
+      "codec": "subrip",
+      "default": false,
+      "fileIndex": null,
+      "forced": false,
+      "hearingImpaired": false,
+      "id": "e3",
+      "index": 3,
+      "kind": "text",
+      "language": "en",
+      "path": null,
+      "ready": true,
+      "source": "embedded",
+      "supported": true,
+      "title": "",
+      "url": "/api/items/1/subtitles/e3"
+    },
+    {
+      "codec": "subrip",
+      "default": false,
+      "fileIndex": null,
+      "forced": true,
+      "hearingImpaired": false,
+      "id": "e4",
+      "index": 4,
+      "kind": "text",
+      "language": "es",
+      "path": null,
+      "ready": true,
+      "source": "embedded",
+      "supported": true,
+      "title": "",
+      "url": "/api/items/1/subtitles/e4"
+    },
+    {
+      "codec": "ass",
+      "default": false,
+      "fileIndex": 3,
+      "forced": false,
+      "hearingImpaired": true,
+      "id": "s3",
+      "index": null,
+      "kind": "text",
+      "language": "de",
+      "path": "Subs/Show.S01E01.de.SDH.ass",
+      "ready": true,
+      "source": "file",
+      "supported": true,
+      "title": "Show.S01E01.de.SDH",
+      "url": "/api/items/1/subtitles/s3"
+    },
+    {
+      "codec": "subrip",
+      "default": false,
+      "fileIndex": 0,
+      "forced": false,
+      "hearingImpaired": false,
+      "id": "s0",
+      "index": null,
+      "kind": "text",
+      "language": "en",
+      "path": "Show.S01E01.en.srt",
+      "ready": true,
+      "source": "file",
+      "supported": true,
+      "title": "Show.S01E01.en",
+      "url": "/api/items/1/subtitles/s0"
+    },
+    {
+      "codec": "webvtt",
+      "default": false,
+      "fileIndex": 1,
+      "forced": true,
+      "hearingImpaired": false,
+      "id": "s1",
+      "index": null,
+      "kind": "text",
+      "language": "fr",
+      "path": "Show.S01E01.fr.forced.vtt",
+      "ready": true,
+      "source": "file",
+      "supported": true,
+      "title": "Show.S01E01.fr.forced",
+      "url": "/api/items/1/subtitles/s1"
+    }
+  ],
+  "video": {
+    "bitDepth": 8,
+    "codec": "h264",
+    "direct": {
+      "reason": null,
+      "verdict": "yes"
+    },
+    "frameRate": 12,
+    "hdr": null,
+    "height": 180,
+    "index": 0,
+    "pixelFormat": "yuv420p",
+    "profile": "High",
+    "width": 320
+  }
+}

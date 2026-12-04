@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -83,7 +84,7 @@ func (s *stack) readAll(t *testing.T, seed *testutil.Seeded, index int) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	r, err := s.lib.Open(ctx, seed.Meta.InfoHash, index)
+	r, err := s.lib.Open(ctx, seed.Meta.InfoHash, index, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,6 +235,100 @@ func TestCancelPendingMagnet(t *testing.T) {
 	}
 }
 
+// TestOpenReturnsLibraryErrors checks that opening a file the engine cannot
+// serve yet, or does not have, gives the library's errors, not the engine's.
+func TestOpenReturnsLibraryErrors(t *testing.T) {
+	s := open(t, t.TempDir())
+	// No peer is named, so metadata never arrives.
+	added, err := s.lib.AddMagnet("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=never")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	_, openErr := s.lib.Open(ctx, added.InfoHash, 0, false)
+	_, cachedErr := s.lib.Open(ctx, added.InfoHash, 0, true)
+	for name, err := range map[string]error{"Open": openErr, "OpenCached": cachedErr} {
+		if !errors.Is(err, ErrPending) || errors.Is(err, engine.ErrNotReady) ||
+			err.Error() != "not ready: torrent metadata not fetched yet" {
+			t.Errorf("%s before metadata: %v, want ErrPending", name, err)
+		}
+	}
+
+	const unknown = "abababababababababababababababababababab"
+	_, openErr = s.lib.Open(ctx, unknown, 0, false)
+	_, cachedErr = s.lib.Open(ctx, unknown, 0, true)
+	for name, err := range map[string]error{"Open": openErr, "OpenCached": cachedErr} {
+		if err != ErrNotFound {
+			t.Errorf("%s of an unknown torrent: %v, want ErrNotFound", name, err)
+		}
+	}
+}
+
+// TestOpenCached checks that a cached stream reads only what is downloaded,
+// and all of it once the file is.
+func TestOpenCached(t *testing.T) {
+	movie := testutil.RandomBytes(11, 600_000)
+	seed := testutil.Seed(t, "Sintel.2010.mp4", map[string][]byte{"Sintel.2010.mp4": movie})
+	s := open(t, t.TempDir())
+	if _, err := s.lib.AddTorrentFile(seed.TorrentFile); err != nil {
+		t.Fatal(err)
+	}
+	it := s.items(t)[0]
+	ctx := context.Background()
+
+	r, err := s.lib.Open(ctx, it.InfoHash, it.FileIndex, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Name != "Sintel.2010.mp4" || r.Size != int64(len(movie)) {
+		t.Errorf("cached stream: name %q, size %d", r.Name, r.Size)
+	}
+	if _, err := io.ReadAll(r); err == nil {
+		t.Error("a cached stream read data that is not downloaded")
+	}
+	r.Close()
+
+	if got := s.readAll(t, seed, it.FileIndex); !bytes.Equal(got, movie) {
+		t.Fatal("streamed bytes differ from the source")
+	}
+	r, err = s.lib.Open(ctx, it.InfoHash, it.FileIndex, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, movie) {
+		t.Errorf("cached stream after download: %d bytes, %v", len(got), err)
+	}
+}
+
+func TestMapErr(t *testing.T) {
+	other := errors.New("disk full")
+	for _, c := range []struct {
+		in   error
+		want error
+		msg  string
+	}{
+		{store.ErrNotFound, ErrNotFound, "not found"},
+		{fmt.Errorf("read: %w", store.ErrNotFound), ErrNotFound, "not found"},
+		{engine.ErrNotFound, ErrNotFound, "not found"},
+		{engine.ErrNotReady, ErrPending, "not ready: torrent metadata not fetched yet"},
+		{other, other, "disk full"},
+		{nil, nil, ""},
+	} {
+		got := mapErr(c.in)
+		if !errors.Is(got, c.want) || (got == nil) != (c.want == nil) {
+			t.Errorf("mapErr(%v) = %v, want %v", c.in, got, c.want)
+			continue
+		}
+		if got != nil && got.Error() != c.msg {
+			t.Errorf("mapErr(%v) says %q, want %q", c.in, got, c.msg)
+		}
+		if errors.Is(got, store.ErrNotFound) || errors.Is(got, engine.ErrNotFound) || errors.Is(got, engine.ErrNotReady) {
+			t.Errorf("mapErr(%v) = %v still wraps another package's error", c.in, got)
+		}
+	}
+}
+
 func TestRestartKeepsLibraryProgressAndCache(t *testing.T) {
 	movie := testutil.RandomBytes(5, 2_000_000)
 	seed := testutil.Seed(t, "Big.Buck.Bunny.2008.mp4", map[string][]byte{"Big.Buck.Bunny.2008.mp4": movie})
@@ -274,7 +369,7 @@ func TestRestartKeepsLibraryProgressAndCache(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	r, err := s.lib.Open(ctx, got.InfoHash, got.FileIndex)
+	r, err := s.lib.Open(ctx, got.InfoHash, got.FileIndex, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +425,7 @@ func TestEviction(t *testing.T) {
 	}
 
 	// Under the limit: nothing happens.
-	if ev := s.lib.Evict(); len(ev) != 0 {
+	if ev := s.lib.evict(); len(ev) != 0 {
 		t.Fatalf("evicted %v while under the limit", ev)
 	}
 
@@ -343,10 +438,10 @@ func TestEviction(t *testing.T) {
 	if err := s.settings.Update(map[string]json.RawMessage{"cache.limit_gb": json.RawMessage("2")}); err != nil {
 		t.Fatal(err)
 	}
-	if limit := s.lib.CacheLimit(); limit < int64(len(newData)) || limit >= int64(len(oldData)+len(newData)) {
+	if limit := s.lib.cacheLimit(); limit < int64(len(newData)) || limit >= int64(len(oldData)+len(newData)) {
 		t.Fatalf("cache limit = %d, want room for one of the two torrents", limit)
 	}
-	if ev := s.lib.Evict(); len(ev) != 0 {
+	if ev := s.lib.evict(); len(ev) != 0 {
 		t.Fatalf("evicted %v: one is kept, the other was just watched", ev)
 	}
 
@@ -354,11 +449,11 @@ func TestEviction(t *testing.T) {
 	clock = clock.Add(time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	stream, err := s.lib.Open(ctx, newItem.InfoHash, newItem.FileIndex)
+	stream, err := s.lib.Open(ctx, newItem.InfoHash, newItem.FileIndex, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev := s.lib.Evict(); len(ev) != 0 {
+	if ev := s.lib.evict(); len(ev) != 0 {
 		t.Fatalf("evicted %v while a stream was open", ev)
 	}
 	stream.Close()
@@ -367,7 +462,7 @@ func TestEviction(t *testing.T) {
 	if _, err := s.lib.UpdateItem(oldItem.ID, ItemPatch{Pinned: ptr(false)}); err != nil {
 		t.Fatal(err)
 	}
-	ev := s.lib.Evict()
+	ev := s.lib.evict()
 	if len(ev) != 1 || ev[0] != oldItem.InfoHash {
 		t.Fatalf("evicted %v, want only the older torrent %s", ev, oldItem.InfoHash)
 	}
@@ -585,7 +680,7 @@ func TestHealReparsesStoredItems(t *testing.T) {
 	if err := db.SetMetadata(manual, store.Metadata{Title: "Saga Two"}, store.MatchManual, 0, 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, "My Sintel", nil); err != nil {
+	if _, err := s.lib.UpdateTitle(must(db.Item(renamed[0])).TitleID, TitlePatch{Title: ptr("My Sintel"), SetYear: true}); err != nil {
 		t.Fatal(err)
 	}
 	backup := filepath.Join(root, "db", "phinema.db.pre-reparse-1.bak")

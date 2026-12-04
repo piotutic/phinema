@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/piotutic/phinema/internal/engine"
+	"github.com/piotutic/phinema/internal/media"
 	"github.com/piotutic/phinema/internal/store"
 	"github.com/piotutic/phinema/internal/testutil"
 )
@@ -97,7 +98,7 @@ func TestMediaFilesFollowTheData(t *testing.T) {
 	if err := s.settings.Update(map[string]json.RawMessage{"cache.limit_gb": json.RawMessage("1")}); err != nil {
 		t.Fatal(err)
 	}
-	s.lib.Evict()
+	s.lib.evict()
 	if _, err := os.Stat(s.cacheDir(it.InfoHash)); !os.IsNotExist(err) {
 		t.Fatal("the torrent was not evicted")
 	}
@@ -144,5 +145,60 @@ func TestMediaWithoutFFmpeg(t *testing.T) {
 	}
 	if s.lib.Status().Media {
 		t.Error("status reports media tools")
+	}
+}
+
+// TestShapeMediaInfo checks what Media adds to a probe: a verdict per
+// stream, and one subtitle list with track ids, codecs and support.
+func TestShapeMediaInfo(t *testing.T) {
+	p := probed{
+		Info: media.Info{
+			Container: "mkv", Duration: 60, Bitrate: 1000,
+			Video: &media.Video{Index: 0, Codec: "hevc"},
+			Audio: []media.Audio{{Index: 1, Codec: "aac"}, {Index: 2, Codec: "ac3"}},
+			Subtitles: []media.Subtitle{
+				{Index: 3, Codec: "subrip", Kind: media.Text, Language: "en", Default: true},
+				{Index: 4, Codec: "hdmv_pgs_subtitle", Kind: "image", Forced: true},
+			},
+		},
+		sidecars: []media.Sidecar{
+			{FileIndex: 7, Path: "Subs/x.de.ass", Format: "ass", Language: "de", HearingImpaired: true, Title: "x.de"},
+			{FileIndex: 5, Path: "x.en.srt", Format: "srt", Title: "x.en"},
+			{FileIndex: 6, Path: "x.vtt", Format: "vtt", Title: "x"},
+		},
+		extraction: &Extraction{State: extractNone},
+	}
+	got := p.shape()
+	if got.Container != "mkv" || got.Duration != 60 || got.Bitrate != 1000 || got.Extraction != p.extraction ||
+		!reflect.DeepEqual(got.Direct, media.DirectPlay(p.Info)) {
+		t.Errorf("file: %+v", got)
+	}
+	if got.Video == nil || got.Video.Codec != "hevc" || got.Video.Direct != media.VideoHint(*p.Video) {
+		t.Errorf("video: %+v", got.Video)
+	}
+	if len(got.Audio) != 2 || got.Audio[0].Direct != media.AudioHint(p.Audio[0]) || got.Audio[1].Direct != media.AudioHint(p.Audio[1]) {
+		t.Errorf("audio: %+v", got.Audio)
+	}
+	n := func(v int) *int { return &v }
+	want := []Subtitle{
+		{ID: "e3", Index: n(3), Codec: "subrip", Kind: media.Text, Supported: true, Language: "en", Default: true},
+		{ID: "e4", Index: n(4), Codec: "hdmv_pgs_subtitle", Kind: "image", Forced: true},
+		{ID: "s7", File: true, FileIndex: n(7), Path: "Subs/x.de.ass", Codec: "ass", Kind: media.Text, Supported: true,
+			Language: "de", Title: "x.de", HearingImpaired: true},
+		{ID: "s5", File: true, FileIndex: n(5), Path: "x.en.srt", Codec: "subrip", Kind: media.Text, Supported: true, Title: "x.en"},
+		{ID: "s6", File: true, FileIndex: n(6), Path: "x.vtt", Codec: "webvtt", Kind: media.Text, Supported: true, Title: "x"},
+	}
+	if !reflect.DeepEqual(got.Subtitles, want) {
+		t.Errorf("subtitles:\n got  %+v\n want %+v", got.Subtitles, want)
+	}
+	for _, s := range want {
+		if trackRe.FindStringSubmatch(s.ID) == nil {
+			t.Errorf("Subtitle cannot read the id %q", s.ID)
+		}
+	}
+
+	empty := probed{}.shape()
+	if empty.Video != nil || empty.Audio == nil || empty.Subtitles == nil || empty.Extraction != nil {
+		t.Errorf("no streams: %+v", empty)
 	}
 }
