@@ -3,7 +3,8 @@
 // its states: sidecar subtitles, embedded subtitles being extracted, a second
 // audio track, sound the browser cannot play, video it cannot play.
 
-import type { AudioStream, Extraction, ItemStats, MediaInfo, SubtitleTrack, Transfer } from "../src/api";
+import type { Transfer } from "../src/shared/api/activity";
+import type { AudioStream, Extraction, ItemStats, MediaInfo, SubtitleTrack } from "../src/shared/api/playback";
 
 /** What the mock needs of an item. */
 export type MediaSource = {

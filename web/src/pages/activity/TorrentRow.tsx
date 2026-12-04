@@ -1,8 +1,9 @@
 import { memo, useState, type CSSProperties } from "react";
-import type { Item, TransferState } from "../../api";
+import type { TransferState } from "../../shared/api/activity";
+import type { Item } from "../../shared/api/library";
 import { Icon } from "../../components/Icons";
-import { episodeCode } from "../../derive";
-import { fileName, formatRate, formatSize, peersText, percent, plural, titleHue } from "../../format";
+import { episodeCode } from "../../shared/lib/titles";
+import { fileName, formatRate, formatSize, peersText, percent, plural, titleHue } from "../../shared/lib/format";
 import { href } from "../../shared/nav/router";
 import { isActive, type Torrent } from "./torrents";
 

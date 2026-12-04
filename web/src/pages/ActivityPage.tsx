@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, type Pending, type Transfer } from "../api";
+import { api, type Transfer } from "../shared/api/activity";
+import { errorText } from "../shared/api/client";
+import { api as libraryApi, type Pending } from "../shared/api/library";
 import { Icon } from "../components/Icons";
 import { ErrorState } from "../components/States";
-import { formatSize, peersText, percent, plural, timeAgo } from "../format";
-import { dropTorrent, refreshLibrary, useLibrary } from "../library";
-import { useStatus } from "../status";
+import { formatSize, peersText, percent, plural, timeAgo } from "../shared/lib/format";
+import { dropTorrent, refreshLibrary, useLibrary } from "../shared/api/useLibrary";
+import { useStatus } from "../shared/api/status";
 import { toast } from "../toast";
 import { openAdd } from "../ui";
 import { Meter, TorrentRow } from "./activity/TorrentRow";
@@ -127,7 +129,7 @@ function PendingRow({ pending }: { pending: Pending }) {
   const cancel = async () => {
     setBusy(true);
     try {
-      await api.removeTorrent(pending.infoHash);
+      await libraryApi.removeTorrent(pending.infoHash);
       dropTorrent(pending.infoHash);
       void refreshLibrary();
     } catch (err) {

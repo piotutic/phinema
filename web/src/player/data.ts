@@ -3,7 +3,8 @@
 // the show's episodes. Every poll stops when the player closes.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type ItemStats, type MediaInfo, type TitleDetail } from "../api";
+import { api as libraryApi, type TitleDetail } from "../shared/api/library";
+import { api, type ItemStats, type MediaInfo } from "../shared/api/playback";
 
 const STATS_MS = 1000;
 
@@ -73,7 +74,7 @@ export function useTitleDetail(titleId: number | null): TitleDetail | null {
   useEffect(() => {
     if (titleId == null) return;
     let cancelled = false;
-    api
+    libraryApi
       .title(titleId)
       .then((d) => !cancelled && setDetail(d))
       .catch(() => {

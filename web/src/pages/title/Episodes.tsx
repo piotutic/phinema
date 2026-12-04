@@ -1,9 +1,10 @@
 import { useState } from "react";
-import type { Episode, Item, Season } from "../../api";
+import type { Episode, Item, Season } from "../../shared/api/library";
 import { Art } from "../../components/Art";
 import { Progress } from "../../components/Cards";
 import { Icon } from "../../components/Icons";
-import { formatRemaining, formatRuntime, fraction, isInProgress, isWatched } from "../../format";
+import { formatRemaining, formatRuntime } from "../../shared/lib/format";
+import { fraction, isInProgress, isWatched } from "../../shared/lib/progress";
 import { href } from "../../shared/nav/router";
 
 type Props = {

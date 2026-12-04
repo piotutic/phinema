@@ -3,8 +3,10 @@
 // viewer left off; later changes of track, quality or conversion switch it.
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import type { Item, MediaInfo, Progress, Quality, Status } from "../api";
-import { fraction } from "../format";
+import type { Item, Progress } from "../shared/api/library";
+import type { MediaInfo, Quality } from "../shared/api/playback";
+import type { Status } from "../shared/api/status";
+import { fraction } from "../shared/lib/progress";
 import { chooseTarget, type Target } from "./direct";
 import { Source, type SourceState } from "./source";
 import type { Timeline } from "./timeline";

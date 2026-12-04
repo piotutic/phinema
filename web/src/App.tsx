@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect } from "react";
 import { AddDialog, DropTarget } from "./components/AddDialog";
 import { Icon } from "./components/Icons";
 import { Rail } from "./components/Rail";
-import { useLibrary } from "./library";
+import { useLibrary } from "./shared/api/useLibrary";
 import { restoreFocus } from "./shared/nav/focus";
 import { installRemote } from "./shared/nav/keys";
 import { ActivityPage } from "./pages/ActivityPage";
@@ -14,7 +14,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TitlePage } from "./pages/TitlePage";
 import { entryKey, useLocation, type Route } from "./shared/nav/router";
-import { useStatus } from "./status";
+import { useStatus } from "./shared/api/status";
 import { useToasts } from "./toast";
 import { useAddOpen } from "./ui";
 

@@ -1,4 +1,4 @@
-import type { Item, Progress } from "./api";
+import type { Progress } from "../api/library";
 
 export function formatSize(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -35,20 +35,6 @@ export function formatRuntime(minutes: number): string {
 /** Remaining time as "1 h 12 min left" / "8 min left". */
 export function formatRemaining(p: Progress): string {
   return `${formatRuntime(Math.max(1, Math.round((p.duration - p.position) / 60)))} left`;
-}
-
-export function fraction(p: Progress | null): number {
-  if (!p || !(p.duration > 0)) return 0;
-  return Math.min(1, Math.max(0, p.position / p.duration));
-}
-
-export function isWatched(item: Item): boolean {
-  return fraction(item.progress) >= 0.95;
-}
-
-export function isInProgress(item: Item): boolean {
-  const f = fraction(item.progress);
-  return f > 0.01 && f < 0.95;
 }
 
 export function percent(part: number, whole: number): number {

@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { titleHue } from "../format";
+import { titleHue } from "../shared/lib/format";
 
 export type ArtSource = { url: string | null | undefined; kind: "poster" | "frame" };
 

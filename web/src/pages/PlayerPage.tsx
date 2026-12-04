@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, errorText, type Item } from "../api";
+import { ApiError, errorText } from "../shared/api/client";
+import { api, type Item } from "../shared/api/library";
 import { Icon } from "../components/Icons";
 import { focusElement } from "../shared/nav/focus";
 import { Player } from "../player/Player";

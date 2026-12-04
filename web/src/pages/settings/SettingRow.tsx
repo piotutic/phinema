@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { Setting, SettingValue } from "../../api";
+import type { Setting, SettingValue } from "../../shared/api/settings";
 import { Picker, Segmented, Switch } from "../../components/Controls";
 import { Icon } from "../../components/Icons";
 import { focusables, focusElement } from "../../shared/nav/focus";

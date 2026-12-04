@@ -2,7 +2,7 @@
 // verdict, the browser's own answer for the codecs, the audio track and the
 // quality chosen.
 
-import type { AudioStream, MediaInfo, Quality } from "../api";
+import type { AudioStream, MediaInfo, Quality } from "../shared/api/playback";
 
 /** What the player loads: the file itself, or a conversion of it. */
 export type Target =

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Item, Title } from "../api";
+import type { Item, Title } from "../shared/api/library";
 import { TitleCard } from "../components/Cards";
 import { Picker, Segmented } from "../components/Controls";
 import { ErrorState, GridSkeleton } from "../components/States";
-import { genreCounts, itemsByTitle, sortTitles } from "../derive";
-import { plural } from "../format";
-import { useLibrary } from "../library";
+import { genreCounts, itemsByTitle, sortTitles } from "../shared/lib/titles";
+import { plural } from "../shared/lib/format";
+import { useLibrary } from "../shared/api/useLibrary";
 import { entryKey, href, navigate, useLocation, type BrowseKind, type SortKey } from "../shared/nav/router";
 
 const sortOptions: { value: SortKey; label: string }[] = [

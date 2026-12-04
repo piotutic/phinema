@@ -5,7 +5,7 @@
 // files answer 404 and the player shows its "keeps stopping" failure.
 
 import { randomBytes } from "node:crypto";
-import type { ConversionSession, MediaInfo, Quality } from "../src/api";
+import type { ConversionSession, MediaInfo, Quality } from "../src/shared/api/playback";
 
 const STARTUP_MS = 1200;
 const SPEED = 3;

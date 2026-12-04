@@ -1,8 +1,8 @@
-import { refreshLibrary } from "../library";
+import { refreshLibrary } from "../shared/api/useLibrary";
 import { href } from "../shared/nav/router";
 import { openAdd } from "../ui";
 import { Icon } from "./Icons";
-import { plural } from "../format";
+import { plural } from "../shared/lib/format";
 
 /** First run: nothing added yet (or only torrents still fetching details). */
 export function EmptyLibrary({ pending }: { pending: number }) {

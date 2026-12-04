@@ -1,6 +1,6 @@
 // The control row's menus: subtitles, audio, quality and speed.
 
-import type { AudioStream, Quality, SubtitleTrack } from "../api";
+import type { AudioStream, Quality, SubtitleTrack } from "../shared/api/playback";
 import { audioDetail, audioLabel, codecName, speedLabel, subtitleLabel } from "./labels";
 import { Option } from "./Panel";
 import { subtitleSizes, type SubtitleSize } from "./prefs";

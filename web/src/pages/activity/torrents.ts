@@ -1,4 +1,5 @@
-import type { Item, Title, Transfer } from "../../api";
+import type { Transfer } from "../../shared/api/activity";
+import type { Item, Title } from "../../shared/api/library";
 
 /**
  * Where a torrent is listed: doing something now, partly or fully on disk,

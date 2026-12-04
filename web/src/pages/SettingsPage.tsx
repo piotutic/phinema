@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, errorText, type Setting, type Settings, type SettingsPatch, type Status } from "../api";
+import { ApiError, errorText } from "../shared/api/client";
+import { api, type Setting, type Settings, type SettingsPatch } from "../shared/api/settings";
+import type { Status } from "../shared/api/status";
 import { Icon } from "../components/Icons";
 import { ErrorState } from "../components/States";
-import { formatSize, percent, plural } from "../format";
-import { refreshStatus, useStatus } from "../status";
+import { formatSize, percent, plural } from "../shared/lib/format";
+import { refreshStatus, useStatus } from "../shared/api/status";
 import { SettingRow, displayValue } from "./settings/SettingRow";
 
 // Drawn from the schema GET /api/settings sends: one section per group, one

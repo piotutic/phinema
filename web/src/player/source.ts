@@ -5,7 +5,8 @@
 // and ends it when the player goes.
 
 import type Hls from "hls.js";
-import { api, ApiError, errorText, type ConversionSession } from "../api";
+import { ApiError, errorText } from "../shared/api/client";
+import { api, type ConversionSession } from "../shared/api/playback";
 import { sameTarget, type Target } from "./direct";
 import { fileTime, timelineChanged, type Timeline } from "./timeline";
 

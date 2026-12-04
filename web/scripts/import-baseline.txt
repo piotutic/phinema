@@ -115,16 +115,11 @@ file styles/player.css
 file styles/settings.css
 file styles/shell.css
 root App.tsx
-root api.ts
 root components/
-root derive.ts
-root format.ts
 root hls-light.d.ts
-root library.ts
 root main.tsx
 root pages/
 root player/
-root status.ts
 root styles/
 root toast.ts
 root ui.ts

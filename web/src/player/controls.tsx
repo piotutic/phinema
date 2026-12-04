@@ -1,9 +1,9 @@
 // Small pieces of the player's chrome: buttons, volume, time, the stats chip.
 
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
-import type { ItemStats } from "../api";
+import type { ItemStats } from "../shared/api/playback";
 import { Icon, type IconName } from "../components/Icons";
-import { formatClock, formatRate, peersText } from "../format";
+import { formatClock, formatRate, peersText } from "../shared/lib/format";
 
 type RoundProps = {
   icon: IconName;

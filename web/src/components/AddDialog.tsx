@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api";
-import { refreshLibrary } from "../library";
+import { errorText } from "../shared/api/client";
+import { api } from "../shared/api/library";
+import { refreshLibrary } from "../shared/api/useLibrary";
 import { href, navigate } from "../shared/nav/router";
 import { toast } from "../toast";
 import { closeAdd } from "../ui";

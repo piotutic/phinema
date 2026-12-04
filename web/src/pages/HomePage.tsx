@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
-import type { Item, Library, Title } from "../api";
+import type { Item, Library, Title } from "../shared/api/library";
 import { Backdrop } from "../components/Art";
 import { ResumeCard, SeeAllCard, TitleCard } from "../components/Cards";
 import { EmptyLibrary, ErrorState, HomeSkeleton } from "../components/States";
 import { Icon } from "../components/Icons";
-import { continueWatching, episodeCode, genreCounts, itemsByTitle, playTarget, sortTitles, type ResumeEntry } from "../derive";
-import { formatRemaining, formatRuntime, plural, resolutionOf } from "../format";
-import { useLibrary } from "../library";
+import { continueWatching, episodeCode, genreCounts, itemsByTitle, playTarget, sortTitles, type ResumeEntry } from "../shared/lib/titles";
+import { formatRemaining, formatRuntime, plural, resolutionOf } from "../shared/lib/format";
+import { useLibrary } from "../shared/api/useLibrary";
 import { focusElement, scrollBehavior } from "../shared/nav/focus";
 import { useBackHandler } from "../shared/nav/keys";
 import { href } from "../shared/nav/router";
-import { useStatus } from "../status";
+import { useStatus } from "../shared/api/status";
 
 const ROW_CAP = 12;
 const GENRE_MIN = 3;

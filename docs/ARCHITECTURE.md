@@ -170,13 +170,13 @@ uses it.
 **Add an endpoint.** Put the work in the owning module, with a test.
 Register the route in `server.New`; the handler goes in the server file for
 its resource, its JSON type beside it: parse, call the owning module, map
-errors with `s.fail`, write JSON. Add the call to `web/src/api.ts` (later
-`shared/api/<domain>.ts`) and a fake to `web/mock/plugin.ts`.
+errors with `s.fail`, write JSON. Add the call to the `api` object of
+`web/src/shared/api/<domain>.ts` and a fake to `web/mock/plugin.ts`.
 
 **Add a page.** Add the route to `Route`, `parseHash` and `href` in
 `shared/nav/router.ts`; create `features/<name>/index.ts` exporting the
 page; render it in `Screen` and `titleFor` in `App.tsx`, and link it from
-`Rail.tsx`. Before W2-W3 land, each legacy import of the new feature needs a
+`Rail.tsx`. Before W3 lands, each legacy import of the new feature needs a
 baseline line.
 
 ## Backlog: where things are today and what moves
@@ -237,9 +237,9 @@ the table, budgets and baseline in the same commit.
 
 ### Web
 
-Today: 10 files at the top of `web/src`, plus `pages/`, `components/`,
+Today: 5 files at the top of `web/src`, plus `pages/`, `components/`,
 `player/` (22 files, no entry point) and `styles/` (all CSS).
-`api.ts` has 40 exports. Concepts with copies: qualities (`player/direct.ts`,
+Concepts with copies: qualities (`player/direct.ts`,
 `media`, the settings schema), subtitle sizes (`player/prefs.ts`, the
 schema), codec names (`player/labels.ts`, `media.codecName`), and the schema
 itself in `web/mock/settings.ts`. Serve them from the API instead.
@@ -248,14 +248,6 @@ Moves, in order. `shared/` may not import legacy code, so each step only
 moves code whose imports have moved already; in this order no step needs a
 new baseline line. Each runs `pnpm check --prune`.
 
-- **W2. shared/api, shared/lib.** `api.ts` splits into `shared/api/client.ts`
-  (`request`, `ApiError`, `errorText`), `library.ts` (items, titles,
-  torrents, matching, progress), `playback.ts` (media info, subtitles,
-  sessions, stats, `previewUrl`), `activity.ts`, `settings.ts`, `status.ts`
-  (with the `status.ts` poll). `library.ts` becomes `shared/api/useLibrary.ts`;
-  `format.ts` becomes `shared/lib/format.ts`, with `fraction`, `isWatched`,
-  `isInProgress` in `shared/lib/progress.ts`; `derive.ts` becomes
-  `shared/lib/titles.ts`. Update the `src/api` imports in `web/mock/*`.
 - **W3. shared/ui.** `components/Icons`, `Art` (with `titleHue`), `Cards`,
   `Controls`, `CopyLink`, `Dialog`, `ErrorState` and `GridSkeleton` from
   `States.tsx`; `toast.ts` and `Toasts` from `App.tsx`. CSS: `cards.css`,

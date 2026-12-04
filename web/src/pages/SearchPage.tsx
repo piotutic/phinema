@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TitleCard } from "../components/Cards";
 import { Icon } from "../components/Icons";
 import { ErrorState, GridSkeleton } from "../components/States";
-import { itemsByTitle, searchIndex, searchLibrary, sortTitles, type SearchResults } from "../derive";
-import { plural } from "../format";
-import { useLibrary } from "../library";
+import { itemsByTitle, searchIndex, searchLibrary, sortTitles, type SearchResults } from "../shared/lib/titles";
+import { plural } from "../shared/lib/format";
+import { useLibrary } from "../shared/api/useLibrary";
 import { focusElement } from "../shared/nav/focus";
 import { href, navigate } from "../shared/nav/router";
 

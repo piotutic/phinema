@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { api, type Item, type Title } from "../../api";
+import { api, type Item, type Title } from "../../shared/api/library";
 import { ConfirmDialog } from "../../components/Dialog";
-import { fileName, formatSize, plural } from "../../format";
-import { dropItem, refreshLibrary } from "../../library";
+import { fileName, formatSize, plural } from "../../shared/lib/format";
+import { dropItem, refreshLibrary } from "../../shared/api/useLibrary";
 import { href, navigate } from "../../shared/nav/router";
 import { toast } from "../../toast";
 

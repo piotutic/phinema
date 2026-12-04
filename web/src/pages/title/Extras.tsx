@@ -1,8 +1,9 @@
-import type { CastMember, Item, TitleDetail } from "../../api";
+import type { CastMember, Item, TitleDetail } from "../../shared/api/library";
 import { Art } from "../../components/Art";
 import { Progress } from "../../components/Cards";
 import { Icon } from "../../components/Icons";
-import { fileName, formatRemaining, formatSize, fraction, isInProgress, isWatched, percent, plural, resolutionOf } from "../../format";
+import { fileName, formatRemaining, formatSize, percent, plural, resolutionOf } from "../../shared/lib/format";
+import { fraction, isInProgress, isWatched } from "../../shared/lib/progress";
 import { href } from "../../shared/nav/router";
 
 /** A movie's files when there is more than one: pick which to play. */

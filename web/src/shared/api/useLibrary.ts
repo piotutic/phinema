@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
-import { api, errorText, type Item, type Library, type Title } from "./api";
-import { currentRoute } from "./shared/nav/router";
+import { errorText } from "./client";
+import { api, type Item, type Library, type Title } from "./library";
+import { currentRoute } from "../nav/router";
 
 // One shared poll of GET /api/library for every screen that shows library
 // data. Polling runs only while something is subscribed and the page is

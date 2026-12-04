@@ -1,9 +1,9 @@
 // Views of the library the screens share: what to play next, what is in
 // progress, genre and sort helpers.
 
-import type { Item, Library, Title } from "./api";
-import { isInProgress, isWatched } from "./format";
-import type { SortKey } from "./shared/nav/router";
+import type { Item, Library, Title } from "../api/library";
+import { isInProgress, isWatched } from "./progress";
+import type { SortKey } from "../nav/router";
 
 export function itemsByTitle(lib: Library): Map<number, Item[]> {
   const map = new Map<number, Item[]>();
