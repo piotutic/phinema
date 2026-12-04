@@ -250,9 +250,8 @@ new baseline line. Each runs `pnpm check --prune`. Until W12,
 `index.css`, at the place its rules held before, so the cascade keeps its
 order.
 
-- **W8-W9. features/activity, settings**, one step each: `ActivityPage.tsx`;
-  `SettingsPage.tsx` with `pages/settings/SettingRow.tsx` and `settings.css`.
-  `pages.css` splits by its sections.
+- **W9. features/settings.** `SettingsPage.tsx` with
+  `pages/settings/SettingRow.tsx` and `settings.css`.
 - **W10. features/title.** `TitlePage.tsx`, `pages/title/*`, `detail.css`,
   the Fix match part of `dialogs.css`.
 - **W11. features/player.** `player/*`, `PlayerPage.tsx`, `hls-light.d.ts`,

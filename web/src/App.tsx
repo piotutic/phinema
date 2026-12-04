@@ -5,7 +5,7 @@ import { Rail } from "./components/Rail";
 import { useLibrary } from "./shared/api/useLibrary";
 import { restoreFocus } from "./shared/nav/focus";
 import { installRemote } from "./shared/nav/keys";
-import { ActivityPage } from "./pages/ActivityPage";
+import { ActivityPage } from "./features/activity";
 import { BrowsePage } from "./features/browse";
 import { HomePage } from "./features/home";
 import { NotFoundPage } from "./pages/NotFoundPage";

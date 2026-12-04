@@ -36,7 +36,7 @@ function bytesText(cached: number, size: number): string {
 }
 
 /**
- * The art of components/Art (same classes, no label) built of spans, since
+ * The art of shared/ui/Art (same classes, no label) built of spans, since
  * it sits inside a button, where only phrasing content belongs.
  */
 function Thumb({ urls, name }: { urls: (string | null | undefined)[]; name: string }) {

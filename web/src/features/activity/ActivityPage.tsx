@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, type Transfer } from "../shared/api/activity";
-import { errorText } from "../shared/api/client";
-import { api as libraryApi, type Pending } from "../shared/api/library";
-import { Icon } from "../shared/ui/Icons";
-import { ErrorState } from "../shared/ui/States";
-import { formatSize, peersText, percent, plural, timeAgo } from "../shared/lib/format";
-import { dropTorrent, refreshLibrary, useLibrary } from "../shared/api/useLibrary";
-import { useStatus } from "../shared/api/status";
-import { toast } from "../shared/ui/toast";
-import { openAdd } from "../features/add";
-import { Meter, TorrentRow } from "./activity/TorrentRow";
-import { holdActive, torrentSections, type Section } from "./activity/torrents";
+import { api, type Transfer } from "../../shared/api/activity";
+import { errorText } from "../../shared/api/client";
+import { api as libraryApi, type Pending } from "../../shared/api/library";
+import { Icon } from "../../shared/ui/Icons";
+import { ErrorState } from "../../shared/ui/States";
+import { formatSize, peersText, percent, plural, timeAgo } from "../../shared/lib/format";
+import { dropTorrent, refreshLibrary, useLibrary } from "../../shared/api/useLibrary";
+import { useStatus } from "../../shared/api/status";
+import { toast } from "../../shared/ui/toast";
+import { openAdd } from "../add";
+import { Meter, TorrentRow } from "./TorrentRow";
+import { holdActive, torrentSections, type Section } from "./torrents";
 
 const sectionList: [Exclude<Section, "empty">, string][] = [
   ["active", "Active"],

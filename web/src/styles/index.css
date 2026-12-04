@@ -9,6 +9,7 @@
 @import "./pages.css";
 @import "../features/browse/index.css";
 @import "../features/search/index.css";
+@import "../features/activity/index.css";
 @import "./detail.css";
 @import "./settings.css";
 @import "../shared/ui/dialogs.css";
