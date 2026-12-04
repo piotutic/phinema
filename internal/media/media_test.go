@@ -362,11 +362,15 @@ func TestToolsEndToEnd(t *testing.T) {
 
 // makeVideo writes a two-second synthetic video without sound to path, in
 // the container its extension names, with ffmpeg's default codec for it
-// unless args name one.
+// unless args name one. A build of ffmpeg without that encoder skips the
+// test rather than failing it.
 func makeVideo(t *testing.T, tools *Tools, path string, args ...string) {
 	t.Helper()
 	all := append([]string{"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=duration=2:size=160x90:rate=10", "-an"}, args...)
 	if out, err := exec.Command(tools.ffmpeg, append(all, "-y", path)...).CombinedOutput(); err != nil {
+		if s := string(out); strings.Contains(s, "Unknown encoder") || strings.Contains(s, "Automatic encoder selection failed") {
+			t.Skipf("this ffmpeg cannot encode %s: %s", filepath.Base(path), out)
+		}
 		t.Fatalf("ffmpeg could not make %s: %v: %s", filepath.Base(path), err, out)
 	}
 }
@@ -450,6 +454,30 @@ func TestThumbnailRefusesPlaylists(t *testing.T) {
 			thumb := filepath.Join(dir, "thumb.jpg")
 			if err := tools.Thumbnail(context.Background(), ts.URL+"/stream", 1, thumb); err == nil {
 				t.Error("a thumbnail was made from another input than the video")
+			}
+			if _, err := os.Stat(thumb); !os.IsNotExist(err) {
+				t.Error("thumbnail written")
+			}
+			if _, err := os.Stat(thumb + ".tmp.jpg"); !os.IsNotExist(err) {
+				t.Error("temporary thumbnail left behind")
+			}
+		})
+	}
+}
+
+// TestThumbnailRefusesLocalFiles checks the protocol half of Thumbnail's
+// limits on its own: a real video in an allowed container, named by a local
+// path rather than a loopback URL, gets no thumbnail.
+func TestThumbnailRefusesLocalFiles(t *testing.T) {
+	tools := realTools(t)
+	dir := t.TempDir()
+	video := filepath.Join(dir, "local.mkv")
+	makeVideo(t, tools, video, "-pix_fmt", "yuv420p")
+	for name, input := range map[string]string{"path": video, "file URL": "file:" + video} {
+		t.Run(name, func(t *testing.T) {
+			thumb := filepath.Join(t.TempDir(), "thumb.jpg")
+			if err := tools.Thumbnail(context.Background(), input, 1, thumb); err == nil {
+				t.Error("a thumbnail was made from a local file")
 			}
 			if _, err := os.Stat(thumb); !os.IsNotExist(err) {
 				t.Error("thumbnail written")

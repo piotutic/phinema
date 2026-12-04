@@ -37,6 +37,11 @@ const (
 // videoFormats are the demuxers allowed to read a video. Naming them keeps
 // ffmpeg from treating a file that only claims to be a video as a playlist
 // or a list of other files to open.
+//
+// loopbackProtocols is safe only because none of these demuxers opens
+// another input: allowing http lets any such demuxer fetch other loopback
+// URLs. Never add one that does (hls, concat, dash and the like), and never
+// enable mov's external references (enable_drefs).
 const videoFormats = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,asf,flv,ogg"
 
 // loopbackProtocols are the protocols allowed to read a video at a loopback
