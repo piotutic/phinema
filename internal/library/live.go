@@ -39,7 +39,6 @@ package library
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -77,103 +76,6 @@ const (
 // use: it is then not replaced when another of its players moves away, nor
 // stopped to make way for a new region. A variable for tests.
 var liveShared = 5 * time.Second
-
-// liveRun is one extraction run of an item.
-type liveRun struct {
-	id   string // never reused, so a cursor cannot mix two runs' files
-	x    *media.Extraction
-	outs map[int]string // stream index to the file being written
-	ctx  context.Context
-	stop context.CancelFunc
-	done chan struct{} // closed once the run has ended and been cleaned up
-
-	// Guarded by Library.mu.
-	seen     time.Time          // the last ask
-	players  map[string]liveAsk // each player's last ask
-	sizes    map[int]int64      // each file's size at the last look (see media.ReadCues)
-	complete bool               // its files have become the item's subtitle files
-	// readEnd and readErr are what its input saw (see pacedRun): a read
-	// that reached the end of the file, and a read that failed.
-	readEnd, readErr bool
-}
-
-// liveAsk is a player's last ask of a run.
-type liveAsk struct {
-	at   float64
-	seen time.Time
-}
-
-// present forgets the players that have not asked for the run lately, a
-// third of liveIdle (players that left, or reloaded under a new name), and
-// returns the others; l.mu is held.
-func (r *liveRun) present(now time.Time) map[string]liveAsk {
-	for p, a := range r.players {
-		if now.Sub(a.seen) > liveIdle/3 {
-			delete(r.players, p)
-		}
-	}
-	return r.players
-}
-
-// ahead says whether the run has read more than liveWindow past the
-// furthest position its present players asked from; l.mu is held.
-func (r *liveRun) ahead() bool {
-	furthest := r.x.From
-	for _, a := range r.present(time.Now()) {
-		furthest = max(furthest, a.at)
-	}
-	return r.x.Reached() > furthest+liveWindow
-}
-
-// covers says whether the run answers a player at position at; l.mu is
-// held.
-func (r *liveRun) covers(at float64) bool {
-	if r.ctx.Err() != nil || at < r.x.From {
-		return false
-	}
-	select {
-	case <-r.x.Done():
-		if r.x.Err() != nil || r.readWhole() {
-			// It failed, which is reported rather than tried again at
-			// once, or it read on to the end of the file.
-			return true
-		}
-		// Its input ended early (ffmpeg takes that for the end): it has
-		// nothing past where it read, and a new run starts there.
-		return at <= r.x.Reached()
-	default:
-		return at <= r.x.Reached()+liveAhead
-	}
-}
-
-// readWhole says whether the run's input reached the end of the file
-// without a failed read; l.mu is held.
-func (r *liveRun) readWhole() bool {
-	return r.readEnd && !r.readErr
-}
-
-// sharedWith says whether a player other than player asked for the run in
-// the last liveShared; l.mu is held.
-func (r *liveRun) sharedWith(player string, now time.Time) bool {
-	for p, a := range r.present(now) {
-		if p != player && now.Sub(a.seen) < liveShared {
-			return true
-		}
-	}
-	return false
-}
-
-// failed reports a run whose ffmpeg ended with an error without being
-// stopped. A run whose ffmpeg ended cleanly has not failed, even if its
-// input ended early; it is only not kept (see watchLive).
-func (r *liveRun) failed() bool {
-	select {
-	case <-r.x.Done():
-		return r.ctx.Err() == nil && r.x.Err() != nil
-	default:
-		return false
-	}
-}
 
 // StopSubtitles stops every extraction run and refuses new ones. The server
 // calls it before it closes its connections: closing a run's stream first
@@ -273,80 +175,6 @@ func (l *Library) liveCues(it store.Item, info media.Info, stream int, c Cursor)
 	r.sizes[stream] = size
 	l.mu.Unlock()
 	return SubtitleText{Cues: cues, Run: r.id, Next: next, Reached: r.x.Reached(), State: state}, nil
-}
-
-// PaceSubtitles wraps the stream a run reads (the run named by the
-// stream URL's subtitles= parameter) so that its reads wait while the run
-// is too far ahead of its players, and so that the run learns whether its
-// input reached the end of the file. ctx is the reading request's, size the
-// file's.
-func (l *Library) PaceSubtitles(ctx context.Context, run string, r io.ReadSeeker, size int64) (io.ReadSeeker, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, runs := range l.live {
-		for _, lr := range runs {
-			if lr.id == run {
-				return &pacedRun{ReadSeeker: r, l: l, r: lr, ctx: ctx, size: size}, nil
-			}
-		}
-	}
-	return nil, ErrNotFound
-}
-
-// livePace is how often a held read looks again.
-const livePace = 250 * time.Millisecond
-
-// pacedRun is a run's input: reads wait while the run is ahead. It also
-// notes on the run a read that reaches the end of the file, and a read that
-// fails while the request is still wanted (ffmpeg drops requests when it
-// seeks; reads then fail for that reason alone).
-type pacedRun struct {
-	io.ReadSeeker
-	l    *Library
-	r    *liveRun
-	ctx  context.Context
-	size int64
-	pos  int64
-}
-
-func (p *pacedRun) Seek(off int64, whence int) (int64, error) {
-	pos, err := p.ReadSeeker.Seek(off, whence)
-	if err == nil {
-		p.pos = pos
-	}
-	return pos, err
-}
-
-func (p *pacedRun) Read(b []byte) (int, error) {
-	for {
-		p.l.mu.Lock()
-		ahead := p.r.ahead()
-		p.l.mu.Unlock()
-		if !ahead {
-			break
-		}
-		t := time.NewTimer(livePace)
-		select {
-		case <-p.ctx.Done():
-			t.Stop()
-			return 0, p.ctx.Err()
-		case <-p.r.ctx.Done():
-			t.Stop()
-			return 0, p.r.ctx.Err()
-		case <-t.C:
-		}
-	}
-	n, err := p.ReadSeeker.Read(b)
-	p.pos += int64(n)
-	failed := err != nil && err != io.EOF && p.ctx.Err() == nil && p.r.ctx.Err() == nil
-	end := p.pos >= p.size && (err == nil || err == io.EOF)
-	if failed || end {
-		p.l.mu.Lock()
-		p.r.readErr = p.r.readErr || failed
-		p.r.readEnd = p.r.readEnd || end
-		p.l.mu.Unlock()
-	}
-	return n, err
 }
 
 // liveRunFor returns the run that answers an ask from position at, starting

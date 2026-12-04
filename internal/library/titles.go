@@ -1,8 +1,11 @@
 package library
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/piotutic/phinema/internal/metadata"
 	"github.com/piotutic/phinema/internal/store"
@@ -130,4 +133,149 @@ type TitlePatch struct {
 	// SetYear says the year changes to Year, which may be nil to clear it.
 	SetYear bool
 	Year    *int
+}
+
+// DeleteTitle removes a title with all its items: each torrent left without
+// items goes with its cached data (see DeleteItem), and the title goes with
+// its last item.
+func (l *Library) DeleteTitle(id int64) error {
+	if _, err := l.store.Title(id); err != nil {
+		return mapErr(err)
+	}
+	items, err := l.store.Items()
+	if err != nil {
+		return mapErr(err)
+	}
+	for _, it := range items {
+		if it.TitleID != id {
+			continue
+		}
+		if err := l.DeleteItem(it.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			return mapErr(err)
+		}
+	}
+	return nil
+}
+
+// Titles returns every title with its counts.
+func (l *Library) Titles() ([]Title, error) {
+	titles, err := l.store.Titles()
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]Title, 0, len(titles))
+	for _, t := range titles {
+		out = append(out, toTitle(t))
+	}
+	return out, nil
+}
+
+// Title returns one title in full.
+func (l *Library) Title(id int64) (TitleDetail, error) {
+	t, err := l.store.Title(id)
+	if err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
+	d := TitleDetail{Title: toTitle(t), Items: []Item{}}
+	if d.Cast, err = l.store.Credits(id); err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
+	episodes, err := l.store.Episodes(id)
+	if err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
+	items, err := l.store.Items()
+	if err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
+	stats := l.engine.Stats()
+	next := nextEpisodes(items)
+	for _, it := range items {
+		if it.TitleID == id {
+			d.Items = append(d.Items, withStats(it, stats, next))
+		}
+	}
+	if t.Kind == store.Show {
+		d.Seasons = seasons(episodes, d.Items)
+	}
+	return d, nil
+}
+
+// UpdateTitle corrects a title's name and year, which drops its match so it
+// is looked up again under the new name. What the patch leaves out keeps
+// its value. When a title of that name and year already exists, the two
+// are merged. It returns the title the items now belong to.
+func (l *Library) UpdateTitle(id int64, patch TitlePatch) (TitleDetail, error) {
+	cur, err := l.store.Title(id)
+	if err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
+	name, year := cur.LocalTitle, cur.LocalYear
+	if patch.Title != nil {
+		name = *patch.Title
+	}
+	if patch.SetYear {
+		year = patch.Year
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return TitleDetail{}, fmt.Errorf("%w: title cannot be empty", ErrInvalid)
+	}
+	if year != nil && (*year < 1870 || *year > 2200) {
+		return TitleDetail{}, fmt.Errorf("%w: year must be from 1870 to 2200", ErrInvalid)
+	}
+	target, err := l.store.RenameTitle(id, name, metadata.Normalize(name), year, now())
+	if err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
+	// Either the title is gone (merged) or its metadata was dropped: its
+	// images are no longer used.
+	l.meta.Forget(id)
+	l.meta.Wake()
+	return l.Title(target)
+}
+
+// ImagePath returns the file of one of a title's images: its poster or
+// backdrop, the still of episode b of season a, or the photo of cast member a.
+func (l *Library) ImagePath(titleID int64, role string, a, b int) (string, error) {
+	var path string
+	switch role {
+	case metadata.Poster, metadata.Backdrop:
+		t, err := l.store.Title(titleID)
+		if err != nil {
+			return "", mapErr(err)
+		}
+		path = t.Poster
+		if role == metadata.Backdrop {
+			path = t.Backdrop
+		}
+	case metadata.Still:
+		eps, err := l.store.Episodes(titleID)
+		if err != nil {
+			return "", mapErr(err)
+		}
+		for _, e := range eps {
+			if e.Season == a && e.Episode == b {
+				path = e.Still
+			}
+		}
+	case metadata.Profile:
+		cast, err := l.store.Credits(titleID)
+		if err != nil {
+			return "", mapErr(err)
+		}
+		for _, c := range cast {
+			if c.Position == a {
+				path = c.Photo
+			}
+		}
+	}
+	if path == "" {
+		return "", ErrNotFound
+	}
+	file, err := l.meta.ImageFile(titleID, role, path)
+	if err != nil {
+		return "", ErrNotFound
+	}
+	return file, nil
 }
