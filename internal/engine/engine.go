@@ -30,7 +30,8 @@ type Config struct {
 	// does not re-hash the cache. Empty keeps that record in memory only.
 	StateDir string
 	// Flat stores a torrent's files directly under DataDir instead of in a
-	// per-torrent directory. Used to seed files that are already in place.
+	// per-torrent directory. Used to seed files that are already in place:
+	// AddTorrentFile checks them, so they count as downloaded.
 	Flat bool
 	// ListenPort is the peer port. 0 picks a random free port.
 	ListenPort int
@@ -219,9 +220,22 @@ func (e *Engine) Close() {
 	e.storage.Close()
 }
 
-// Client exposes the underlying client. Tests use it to wire peers together.
-func (e *Engine) Client() *torrent.Client {
-	return e.client
+// Port returns the port the engine listens on for peers.
+func (e *Engine) Port() int {
+	return e.client.LocalPort()
+}
+
+// Connect hands peer, another engine in this process, to this one as a
+// source for a torrent. It reports false while the torrent is not loaded
+// here. Tests and cmd/devseed wire engines together this way, since they run
+// without DHT and trackers.
+func (e *Engine) Connect(infoHash string, peer *Engine) bool {
+	t, err := e.lookup(infoHash)
+	if err != nil {
+		return false
+	}
+	t.AddClientPeer(peer.client)
+	return true
 }
 
 // AddMagnet loads a magnet link and returns its info hash and display name.
@@ -247,7 +261,8 @@ func (e *Engine) AddMagnet(uri string) (infoHash, name string, err error) {
 }
 
 // AddTorrentFile loads a torrent from the contents of a .torrent file. Its
-// metadata is known at once.
+// metadata is known at once. With Config.Flat, the data on disk is checked
+// before it returns.
 func (e *Engine) AddTorrentFile(data []byte) (Meta, error) {
 	mi, err := metainfo.Load(bytes.NewReader(data))
 	if err != nil {
@@ -263,6 +278,13 @@ func (e *Engine) AddTorrentFile(data []byte) (Meta, error) {
 	t, err := e.client.AddTorrent(mi)
 	if err != nil {
 		return Meta{}, fmt.Errorf("add torrent: %w", err)
+	}
+	if e.flat {
+		// The files are already in place: check them, so what is there
+		// counts as downloaded and can be seeded.
+		if err := t.VerifyDataContext(context.Background()); err != nil {
+			return Meta{}, fmt.Errorf("verify data: %w", err)
+		}
 	}
 	return describe(t)
 }
@@ -449,13 +471,13 @@ func (e *Engine) Open(ctx context.Context, infoHash string, index int) (*Stream,
 	return e.stream(infoHash, f, r, r.Close), nil
 }
 
-// ErrNotCached is returned by a reader from OpenCached that reaches data
+// errNotCached is returned by a reader from OpenCached that reaches data
 // which has not been downloaded.
-var ErrNotCached = errors.New("data not downloaded")
+var errNotCached = errors.New("data not downloaded")
 
 // OpenCached returns a reader over the part of one file that is already
 // downloaded. It never asks peers for anything: a read that reaches a piece
-// that is not complete fails with ErrNotCached.
+// that is not complete fails with errNotCached.
 func (e *Engine) OpenCached(infoHash string, index int) (*Stream, error) {
 	f, err := e.file(infoHash, index)
 	if err != nil {
@@ -509,7 +531,7 @@ func (r *cachedReader) Read(p []byte) (int, error) {
 	abs := r.offset + r.pos
 	piece := int(abs / r.pieceLen)
 	if !r.t.PieceState(piece).Complete {
-		return 0, ErrNotCached
+		return 0, errNotCached
 	}
 	within := abs - int64(piece)*r.pieceLen
 	n := min(int64(len(p)), r.pieceLen-within, r.size-r.pos)

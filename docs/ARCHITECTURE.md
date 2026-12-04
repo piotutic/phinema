@@ -33,7 +33,9 @@ behind typed methods on `Store`. No other package writes SQL.
 
 **engine** owns the BitTorrent client: storage, rate limits, peers.
 Interface: `AddMagnet`, `AddTorrentFile`, `WaitMeta`, `Open`/`OpenCached`,
-`Stats`, `FileRanges`, `Purge`. Exception today: `Client()` (B7).
+`Stats`, `FileRanges`, `Purge`; for seeders in tests and `cmd/devseed`,
+`Port` and `Connect` (a `Flat` engine checks its files as it adds them). No
+type of the torrent library appears in the interface.
 
 **media** owns ffprobe and ffmpeg: arguments, timeouts and process limits
 (`Tools`, one shared by `library` and `convert`, built in `cmd/phinema`),
@@ -190,9 +192,6 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-- **B7. engine without the torrent library in its interface.**
-  `Engine.Client()` serves `testutil` and `cmd/devseed`, which verify data,
-  read the port and connect peers. Replace it with those three operations.
 - **B8. Unexport what only the package uses.** `library`: `ParseName`,
   `Parsed`, `CacheLimit`, `Evict`. `media`: `ContainerHint`, `SubtitleKind`,
   `Language`, `QualityHeight`, `ValidQuality`, `Original`, `Q1080`, `Q720`,

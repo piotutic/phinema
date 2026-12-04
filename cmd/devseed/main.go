@@ -58,18 +58,15 @@ func run(file string) error {
 	}
 	defer eng.Close()
 
+	// A flat engine checks the file in place as it adds the torrent.
 	meta, err := eng.AddTorrentFile(torrentFile.Bytes())
 	if err != nil {
-		return err
-	}
-	t, _ := eng.Client().Torrent(metainfo.NewHashFromHex(meta.InfoHash))
-	if err := t.VerifyDataContext(context.Background()); err != nil {
 		return err
 	}
 
 	q := url.Values{
 		"dn":   {meta.Name},
-		"x.pe": {fmt.Sprintf("127.0.0.1:%d", eng.Client().LocalPort())},
+		"x.pe": {fmt.Sprintf("127.0.0.1:%d", eng.Port())},
 	}
 	fmt.Println("magnet:?xt=urn:btih:" + meta.InfoHash + "&" + q.Encode())
 	fmt.Fprintln(os.Stderr, "seeding on loopback; Ctrl-C to stop")
