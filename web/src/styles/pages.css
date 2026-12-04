@@ -1,5 +1,5 @@
 /* The page layout browse, search, activity and settings share, and the
-   search and activity pages. */
+   activity page. */
 
 .page {
   padding: 3.2rem var(--pad) 5rem;
@@ -39,49 +39,6 @@
   color: var(--muted);
   font-size: 1.05rem;
   padding: 2rem 0;
-}
-
-/* Search */
-.search-box {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  max-width: 48rem;
-  height: 4.2rem;
-  padding: 0 0.6rem 0 1.3rem;
-  border-radius: 1.1rem;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid var(--line);
-  margin-bottom: 2.2rem;
-  transition: box-shadow 0.18s;
-}
-.search-box:focus-within {
-  box-shadow: 0 0 0 0.2rem var(--focus);
-  border-color: transparent;
-}
-.search-box > .icon {
-  width: 1.7rem;
-  height: 1.7rem;
-  color: var(--muted);
-}
-.search-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  background: none;
-  border: 0;
-  font-size: 1.5rem;
-  font-weight: 600;
-}
-.search-input::placeholder {
-  color: var(--dim);
-  font-weight: 500;
-}
-.search-input:focus-visible {
-  box-shadow: none;
-}
-.search-input::-webkit-search-cancel-button {
-  display: none;
 }
 
 /* Activity */
@@ -303,12 +260,6 @@ a.activity-row:hover {
   }
   .page-head h1 {
     font-size: 1.9rem;
-  }
-  .search-box {
-    height: 3.4rem;
-  }
-  .search-input {
-    font-size: 1.15rem;
   }
   .activity-thumb {
     width: 5rem;

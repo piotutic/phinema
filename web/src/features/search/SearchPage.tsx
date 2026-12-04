@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { TitleCard } from "../shared/ui/Cards";
-import { Icon } from "../shared/ui/Icons";
-import { ErrorState, GridSkeleton } from "../shared/ui/States";
-import { itemsByTitle, searchIndex, searchLibrary, sortTitles, type SearchResults } from "../shared/lib/titles";
-import { plural } from "../shared/lib/format";
-import { useLibrary } from "../shared/api/useLibrary";
-import { focusElement } from "../shared/nav/focus";
-import { href, navigate } from "../shared/nav/router";
+import { TitleCard } from "../../shared/ui/Cards";
+import { Icon } from "../../shared/ui/Icons";
+import { ErrorState, GridSkeleton } from "../../shared/ui/States";
+import { itemsByTitle, sortTitles } from "../../shared/lib/titles";
+import { searchIndex, searchLibrary, type SearchResults } from "./searchLibrary";
+import { plural } from "../../shared/lib/format";
+import { useLibrary } from "../../shared/api/useLibrary";
+import { focusElement } from "../../shared/nav/focus";
+import { href, navigate } from "../../shared/nav/router";
 
 /**
  * Filters the library as you type: titles, years and genres, then file names

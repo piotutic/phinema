@@ -8,7 +8,6 @@ entry App.tsx -> components/Rail.tsx
 entry App.tsx -> pages/ActivityPage.tsx
 entry App.tsx -> pages/NotFoundPage.tsx
 entry App.tsx -> pages/PlayerPage.tsx
-entry App.tsx -> pages/SearchPage.tsx
 entry App.tsx -> pages/SettingsPage.tsx
 entry App.tsx -> pages/TitlePage.tsx
 entry pages/PlayerPage.tsx -> player/Player.tsx
@@ -16,7 +15,6 @@ file components/Rail.tsx
 file pages/ActivityPage.tsx
 file pages/NotFoundPage.tsx
 file pages/PlayerPage.tsx
-file pages/SearchPage.tsx
 file pages/SettingsPage.tsx
 file pages/TitlePage.tsx
 file pages/activity/TorrentRow.tsx
