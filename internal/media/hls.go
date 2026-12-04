@@ -141,7 +141,7 @@ func maxRate(height int) string {
 // video pass a keyframe's time (see Keyframe).
 func hlsArgs(url string, start float64, p Plan, dir string) []string {
 	args := []string{"-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "1",
-		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats}
+		"-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats}
 	if start > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(start, 'f', 3, 64))
 	}
@@ -265,7 +265,7 @@ func (t *Tools) Keyframe(ctx context.Context, url string, at float64) (float64, 
 		return 0, ErrUnavailable
 	}
 	out, err := t.run(ctx, t.probe, keyframeTimeout, t.ffprobe,
-		"-v", "error", "-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
+		"-v", "error", "-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats,
 		"-read_intervals", strconv.FormatFloat(at, 'f', 3, 64)+"%+#1", "-select_streams", "v:0",
 		"-show_entries", "packet=pts_time,flags:format=start_time", "-print_format", "json", url)
 	if err != nil {

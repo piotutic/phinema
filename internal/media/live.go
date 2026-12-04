@@ -90,7 +90,7 @@ func (t *Tools) Extract(ctx context.Context, url string, from float64, clock int
 	// ffmpeg ends cleanly when its input ends early, so whether the file
 	// was read to its end is the caller's to check.
 	args := []string{"-nostdin", "-nostats", "-loglevel", "error",
-		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats}
+		"-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats}
 	at := strconv.FormatFloat(from, 'f', 3, 64)
 	if from > 0 {
 		args = append(args, "-ss", at)
