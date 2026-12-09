@@ -99,6 +99,15 @@ type Library struct {
 	noPreview   map[previewKey]int64
 	live        map[int64][]*liveRun // embedded subtitle extractions, per item
 	liveOff     bool                 // StopSubtitles was called
+	aheads      map[fileKey]int64    // see ahead
+
+	// Warming (see warm.go). The channels hold at most one request each.
+	warmWake   chan struct{}       // a round is wanted
+	warmSoon   chan struct{}       // and without the rest between rounds
+	warmFirst  int64               // the title whose page was opened last
+	warmStop   context.CancelFunc  // stops the warm-up under way
+	warmFailed map[int64]time.Time // when an item's warm-up last failed
+	warmKeep   map[string]bool     // torrents of what is being kept ready
 }
 
 // Status is a summary for the settings screen.
@@ -142,8 +151,14 @@ func New(opts Options) *Library {
 		probeFailed: map[int64]probeFail{},
 		noPreview:   map[previewKey]int64{},
 		live:        map[int64][]*liveRun{},
+		aheads:      map[fileKey]int64{},
+
+		warmWake:   make(chan struct{}, 1),
+		warmSoon:   make(chan struct{}, 1),
+		warmFailed: map[int64]time.Time{},
 	}
 	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.evict() })
+	settings.Watch(l.settings, settings.Preload, func(int) { l.warmNow() })
 	return l
 }
 
@@ -163,9 +178,10 @@ func (l *Library) SetLoopback(base string) {
 
 // Start gives items from before titles existed their titles, reads the file
 // names read by an older parser again (see heal), reloads known torrents
-// into the engine and starts the eviction loop. Torrents with data
-// on disk are loaded so they keep seeding; ones that were evicted stay
-// unloaded until they are played again.
+// into the engine and starts the eviction loop and the warming of what is
+// likely to be played next (see warm.go). Torrents with data on disk are
+// loaded so they keep seeding; ones that were evicted stay unloaded until
+// they are played or warmed again.
 func (l *Library) Start() error {
 	n, err := l.store.AssignTitles(metadata.Normalize, now())
 	if err != nil {
@@ -203,6 +219,10 @@ func (l *Library) Start() error {
 			}
 		}
 	}
+
+	l.wg.Add(1)
+	go l.warmLoop()
+	l.wakeWarm()
 
 	l.wg.Add(1)
 	go func() {

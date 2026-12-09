@@ -25,13 +25,24 @@ func (s *Stream) Close() error {
 	return s.close()
 }
 
-// readahead is how far past the read position the engine keeps fetching.
-const readahead = 32 << 20
+// firstAhead is the window a reader starts with. Right after opening or
+// seeking, the pieces under the read position are all that matter, and a
+// large window would spread the peers over pieces playback needs much later.
+const firstAhead = 8 << 20
 
-// Open returns a reader for one file. Only the pieces the reader touches (plus
-// readahead) are downloaded; other files in the torrent are not fetched. Reads
+// window is how far past the read position a reader fetches once it has
+// read `read` bytes in a row: small at first, growing to ahead as reading
+// goes on.
+func window(read, ahead int64) int64 {
+	return max(0, min(ahead, firstAhead+4*max(0, read)))
+}
+
+// Open returns a reader for one file. Only the pieces the reader touches,
+// and up to ahead bytes past them, are downloaded; other files in the
+// torrent are not fetched. ahead is the buffer kept in front of a reader
+// that reads on steadily (see window); 0 fetches only what is read. Reads
 // are cancelled when ctx is done.
-func (e *Engine) Open(ctx context.Context, infoHash string, index int) (*Stream, error) {
+func (e *Engine) Open(ctx context.Context, infoHash string, index int, ahead int64) (*Stream, error) {
 	f, err := e.file(infoHash, index)
 	if err != nil {
 		return nil, err
@@ -39,7 +50,9 @@ func (e *Engine) Open(ctx context.Context, infoHash string, index int) (*Stream,
 	r := f.NewReader()
 	r.SetContext(ctx)
 	r.SetResponsive()
-	r.SetReadahead(readahead)
+	r.SetReadaheadFunc(func(c torrent.ReadaheadContext) int64 {
+		return window(c.CurrentPos-c.ContiguousReadStartPos, ahead)
+	})
 	return e.stream(infoHash, f, r, r.Close), nil
 }
 

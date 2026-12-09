@@ -106,6 +106,8 @@ export type ConversionSession = {
   audio: "copy" | "transcode" | "none";
   /** The height a transcode is capped to; null keeps the source's. */
   height: number | null;
+  /** The server's video hardware a transcode runs on, such as "vaapi"; null on its processor. */
+  hardware: string | null;
   state: "starting" | "running" | "done" | "failed";
   /** The playlist lists a segment: playback can start. */
   ready: boolean;
@@ -117,8 +119,12 @@ export type ConversionSession = {
   error: string | null;
 };
 
-/** POST /api/items/{id}/sessions. null audio is the file's default track. */
-export type SessionRequest = { start: number; audio: number | null; quality: Quality; replace: string | null };
+/**
+ * POST /api/items/{id}/sessions. null audio is the file's default track.
+ * `plays` is what this browser decodes beyond H.264 and AAC ("hevc:10",
+ * "eac3"): the server copies such streams instead of converting them.
+ */
+export type SessionRequest = { start: number; audio: number | null; quality: Quality; plays: string[]; replace: string | null };
 
 /** GET /api/items/{id}/stats. Rates in bytes per second. */
 export type ItemStats = {

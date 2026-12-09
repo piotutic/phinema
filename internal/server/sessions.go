@@ -19,9 +19,12 @@ type sessionJSON struct {
 	Video string  `json:"video"` // "copy" or "transcode"
 	Audio string  `json:"audio"` // "copy", "transcode" or "none"
 	// Height is the height a transcode is capped to; null keeps the source's.
-	Height *int   `json:"height"`
-	State  string `json:"state"` // "starting", "running", "done" or "failed"
-	Ready  bool   `json:"ready"`
+	Height *int `json:"height"`
+	// Hardware is the video hardware a transcode runs on, such as "vaapi";
+	// null on the processor.
+	Hardware *string `json:"hardware"`
+	State    string  `json:"state"` // "starting", "running", "done" or "failed"
+	Ready    bool    `json:"ready"`
 	// From and To bound what can be played without a new session.
 	From float64 `json:"from"`
 	To   float64 `json:"to"`
@@ -35,6 +38,7 @@ func toSessionJSON(in convert.Info) sessionJSON {
 		ID: in.ID, ItemID: in.Item, PlaylistURL: fmt.Sprintf("/api/sessions/%s/index.m3u8", in.ID),
 		Start: in.Start, Video: in.Video, Audio: in.Audio, State: in.State, Ready: in.Ready,
 		From: in.From, To: in.To, Slow: nonEmpty(in.Slow), Error: nonEmpty(in.Error),
+		Hardware: nonEmpty(in.Hardware),
 	}
 	if in.Height > 0 {
 		out.Height = &in.Height
@@ -44,22 +48,24 @@ func toSessionJSON(in convert.Info) sessionJSON {
 
 // startSession takes {"start": seconds, "audio": stream index or null for
 // the default track, "quality": "original", "1080p", "720p", "480p" or
-// null for the default, "replace": a session to end first}.
+// null for the default, "plays": what the browser decodes beyond H.264 and
+// AAC, such as ["hevc:10", "eac3"], "replace": a session to end first}.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	id, ok := itemID(w, r)
 	if !ok {
 		return
 	}
 	var req struct {
-		Start   float64 `json:"start"`
-		Audio   *int    `json:"audio"`
-		Quality *string `json:"quality"`
-		Replace string  `json:"replace"`
+		Start   float64  `json:"start"`
+		Audio   *int     `json:"audio"`
+		Quality *string  `json:"quality"`
+		Plays   []string `json:"plays"`
+		Replace string   `json:"replace"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	cr := convert.Request{Item: id, Start: req.Start, Audio: -1, Replace: req.Replace}
+	cr := convert.Request{Item: id, Start: req.Start, Audio: -1, Plays: req.Plays, Replace: req.Replace}
 	if req.Audio != nil {
 		if *req.Audio < 0 {
 			writeError(w, http.StatusBadRequest, "audio must be a stream index")

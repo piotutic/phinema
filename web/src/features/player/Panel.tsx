@@ -15,6 +15,23 @@ type Props = {
 };
 
 /**
+ * The pointer whose press closed a panel, until it is lifted. That press was
+ * spent on closing the panel, so what lies under it must not act on it too.
+ */
+let dismissing: number | null = null;
+const lifted = (e: PointerEvent) => {
+  // After the handlers of this very event, which are the ones that ask.
+  if (e.pointerId === dismissing) window.setTimeout(() => (dismissing = null), 0);
+};
+window.addEventListener("pointerup", lifted, true);
+window.addEventListener("pointercancel", lifted, true);
+
+/** Whether this pointer's press closed a panel: the click that follows is not for the video. */
+export function closedPanel(pointerId: number): boolean {
+  return dismissing === pointerId;
+}
+
+/**
  * A player menu or panel on a non-modal <dialog>: spatial navigation keeps
  * the arrows inside it while it is open, the remote's Back and Escape close
  * it (they send it "cancel"), and so does a click outside.
@@ -43,6 +60,7 @@ export function Panel({ name, title, onClose, children, placement = "menu", fall
     const onPointer = (e: PointerEvent) => {
       const t = e.target;
       if (!(t instanceof Element) || dialog.contains(t) || t.closest(`[data-panel-toggle="${name}"]`)) return;
+      dismissing = e.pointerId;
       close.current();
     };
     dialog.addEventListener("cancel", onCancel);

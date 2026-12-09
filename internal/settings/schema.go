@@ -89,6 +89,15 @@ var MaxConversions = declare(decl{
 	Env: "PHINEMA_MAX_CONVERSIONS",
 }, 2)
 
+// HardwareEncoding lets conversions encode on the machine's video hardware
+// (Intel, AMD, Nvidia or Apple) where ffmpeg can drive it.
+var HardwareEncoding = declare(decl{
+	Key: "playback.hardware_encoding", Type: typeBool, Group: groupPlayback,
+	Label: "Convert on the graphics chip",
+	Help:  "Uses the machine's video hardware to convert, when it has some that works, which keeps the processor free. Turn off if converted video looks wrong.",
+	Env:   "PHINEMA_HARDWARE_ENCODING",
+}, true)
+
 // Quality is the picture quality the player starts with. Below Original,
 // videos taller than it are converted to it.
 var Quality = declare(decl{
@@ -112,6 +121,16 @@ var CacheLimitGB = declare(decl{
 	Unit:  "GB", Min: ptr(1),
 	Env: "PHINEMA_CACHE_LIMIT_GB",
 }, 20.0)
+
+// Preload is how many upcoming episodes and unwatched titles have their
+// first minutes downloaded before anyone plays them; 0 turns that off.
+var Preload = declare(decl{
+	Key: "cache.preload", Type: typeInt, Group: groupCache,
+	Label: "Keep ready to play",
+	Help:  "Downloads the first minutes of this many next episodes and newest unwatched titles ahead of time, so they start at once. 0 is off.",
+	Min:   ptr(0), Max: ptr(10), Step: ptr(1),
+	Env: "PHINEMA_PRELOAD",
+}, 3)
 
 // TMDBKey is the credential for TMDB, the metadata service: either a v3 API
 // key or a v4 read access token. Without it Phinema makes no metadata

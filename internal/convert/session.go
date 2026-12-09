@@ -45,6 +45,10 @@ type Info struct {
 	// Height is the picture height a transcode is capped to; 0 keeps the
 	// source's.
 	Height int
+	// Hardware names the video hardware a transcode runs on ("vaapi",
+	// "videotoolbox"...); "" while that is not known, when the processor
+	// does it, and for a copy.
+	Hardware string
 	// State is "starting", "running", "done" or "failed".
 	State string
 	// Ready says the playlist lists a segment, so a player can start.
@@ -98,7 +102,7 @@ func (s *session) info() Info {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	in := Info{ID: s.id, Item: s.item, Start: s.start, Video: "transcode", Audio: "none",
-		Height: s.plan.Height, State: s.state, Error: s.err, Ready: len(s.list.segments) > 0}
+		Height: s.plan.Height, Hardware: s.last.Hardware, State: s.state, Error: s.err, Ready: len(s.list.segments) > 0}
 	if s.plan.CopyVideo {
 		in.Video = "copy"
 	}

@@ -49,7 +49,7 @@ var allowed = map[string][]string{
 // ("Changing the baseline or a budget") allows, with the reason in the commit
 // message.
 var budgets = map[string]int{
-	"internal/settings": 32,
+	"internal/settings": 34,
 	"internal/store":    56,
 	"internal/engine":   29,
 	"internal/media":    37,

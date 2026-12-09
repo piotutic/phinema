@@ -11,9 +11,13 @@ func TestPlanConversion(t *testing.T) {
 	hi10 := Video{Index: 0, Codec: "h264", Profile: "High 10", Height: 1080, BitDepth: 10, PixelFormat: "yuv420p10le"}
 	h264_444 := Video{Index: 0, Codec: "h264", Profile: "High 4:4:4 Predictive", Height: 1080, BitDepth: 8, PixelFormat: "yuv444p"}
 	hevc := Video{Index: 0, Codec: "hevc", Profile: "Main 10", Height: 2160, BitDepth: 10}
+	dovi := Video{Index: 0, Codec: "hevc", Profile: "Main 10", Height: 2160, BitDepth: 10, PixelFormat: "yuv420p10le", HDR: "Dolby Vision"}
+	hevc422 := Video{Index: 0, Codec: "hevc", Profile: "Rext", Height: 1080, BitDepth: 10, PixelFormat: "yuv422p10le"}
+	av1 := Video{Index: 0, Codec: "av1", Profile: "Main", Height: 1080, PixelFormat: "yuv420p"}
 	asp := Video{Index: 0, Codec: "mpeg4", Profile: "Advanced Simple Profile", Height: 480, BitDepth: 8, PixelFormat: "yuv420p"}
 	aac := Audio{Index: 1, Codec: "aac", Channels: 2}
 	ac3 := Audio{Index: 1, Codec: "ac3", Channels: 6}
+	flac := Audio{Index: 1, Codec: "flac", Channels: 2}
 	dts := Audio{Index: 2, Codec: "dts", Channels: 8, Default: true}
 	aac2 := Audio{Index: 2, Codec: "aac", Channels: 2}
 
@@ -23,36 +27,57 @@ func TestPlanConversion(t *testing.T) {
 		audio   []Audio
 		track   int
 		quality string
+		plays   []string
 		want    Plan
 	}{
-		{"H.264 and AAC are both copied", h264, []Audio{aac}, -1, original,
+		{"H.264 and AAC are both copied", h264, []Audio{aac}, -1, original, nil,
 			Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true}},
-		{"AC-3 is transcoded, the video copied", h264, []Audio{ac3}, -1, original,
+		{"AC-3 is transcoded, the video copied", h264, []Audio{ac3}, -1, original, nil,
 			Plan{CopyVideo: true, AudioIndex: 1}},
-		{"a lower quality transcodes H.264 too", h264, []Audio{aac}, -1, q720,
+		{"a lower quality transcodes H.264 too", h264, []Audio{aac}, -1, q720, nil,
 			Plan{Height: 720, AudioIndex: 1, CopyAudio: true}},
-		{"a quality at the source's height does not scale", h264, []Audio{aac}, -1, q1080,
+		{"a quality at the source's height does not scale", h264, []Audio{aac}, -1, q1080, nil,
 			Plan{AudioIndex: 1, CopyAudio: true}},
-		{"10-bit H.264 is transcoded", hi10, []Audio{aac}, -1, original,
+		{"10-bit H.264 is transcoded", hi10, []Audio{aac}, -1, original, nil,
 			Plan{AudioIndex: 1, CopyAudio: true}},
-		{"4:4:4 H.264 is transcoded", h264_444, []Audio{aac}, -1, original,
+		{"4:4:4 H.264 is transcoded", h264_444, []Audio{aac}, -1, original, nil,
 			Plan{AudioIndex: 1, CopyAudio: true}},
-		{"HEVC is transcoded to the chosen height", hevc, []Audio{ac3}, -1, q1080,
+		{"HEVC is transcoded to the chosen height", hevc, []Audio{ac3}, -1, q1080, nil,
 			Plan{Height: 1080, AudioIndex: 1}},
-		{"MPEG-4 ASP and AC-3 are both transcoded", asp, []Audio{ac3}, -1, original,
+		{"MPEG-4 ASP and AC-3 are both transcoded", asp, []Audio{ac3}, -1, original, nil,
 			Plan{AudioIndex: 1}},
-		{"a quality above the source keeps its height", asp, []Audio{ac3}, -1, q720,
+		{"a quality above the source keeps its height", asp, []Audio{ac3}, -1, q720, nil,
 			Plan{AudioIndex: 1}},
-		{"the default track is the one marked default", h264, []Audio{aac, dts}, -1, original,
+		{"the default track is the one marked default", h264, []Audio{aac, dts}, -1, original, nil,
 			Plan{CopyVideo: true, AudioIndex: 2}},
-		{"a chosen AAC track is copied", h264, []Audio{ac3, aac2}, 2, original,
+		{"a chosen AAC track is copied", h264, []Audio{ac3, aac2}, 2, original, nil,
 			Plan{CopyVideo: true, AudioIndex: 2, CopyAudio: true}},
-		{"no audio", h264, nil, -1, original,
+		{"no audio", h264, nil, -1, original, nil,
 			Plan{CopyVideo: true, AudioIndex: -1}},
+		{"HEVC the browser decodes is copied, as hvc1", hevc, []Audio{ac3}, -1, original, []string{"hevc:10"},
+			Plan{CopyVideo: true, AudioIndex: 1, videoTag: "hvc1"}},
+		{"not at another bit depth than it decodes", hevc, []Audio{aac}, -1, original, []string{"hevc:8", "av1:10"},
+			Plan{AudioIndex: 1, CopyAudio: true}},
+		{"nor at a lower quality", hevc, []Audio{aac}, -1, q1080, []string{"hevc:10"},
+			Plan{Height: 1080, AudioIndex: 1, CopyAudio: true}},
+		{"nor Dolby Vision", dovi, []Audio{aac}, -1, original, []string{"hevc:10"},
+			Plan{AudioIndex: 1, CopyAudio: true}},
+		{"nor 4:2:2", hevc422, []Audio{aac}, -1, original, []string{"hevc:10"},
+			Plan{AudioIndex: 1, CopyAudio: true}},
+		{"AV1 is copied under its own name", av1, []Audio{aac}, -1, original, []string{"av1:8"},
+			Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true}},
+		{"what the browser says of MPEG-4 ASP changes nothing", asp, []Audio{aac}, -1, original, []string{"mpeg4:8"},
+			Plan{AudioIndex: 1, CopyAudio: true}},
+		{"audio the browser decodes is copied", h264, []Audio{ac3}, -1, original, []string{"ac3"},
+			Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true}},
+		{"FLAC with the muxer's leave", h264, []Audio{flac}, -1, original, []string{"flac"},
+			Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true, experimental: true}},
+		{"DTS never is", h264, []Audio{dts}, -1, original, []string{"dts"},
+			Plan{CopyVideo: true, AudioIndex: 2}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := PlanConversion(Info{Video: &tt.video, Audio: tt.audio}, tt.track, tt.quality)
+			got, err := PlanConversion(Info{Video: &tt.video, Audio: tt.audio}, tt.track, tt.quality, tt.plays)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +97,7 @@ func TestPlanConversion(t *testing.T) {
 		{Info{Video: &h264, Audio: []Audio{aac}}, -1, "4k"},
 		{Info{Audio: []Audio{aac}}, -1, original},
 	} {
-		if _, err := PlanConversion(bad.info, bad.track, bad.quality); err == nil {
+		if _, err := PlanConversion(bad.info, bad.track, bad.quality, nil); err == nil {
 			t.Errorf("PlanConversion(%+v, %d, %q) succeeded", bad.info, bad.track, bad.quality)
 		}
 	}
@@ -80,7 +105,7 @@ func TestPlanConversion(t *testing.T) {
 
 func TestHLSArgs(t *testing.T) {
 	url := "http://127.0.0.1:1/stream/abc/0?session=s"
-	args := hlsArgs(url, 12.5, Plan{VideoIndex: 0, Height: 720, AudioIndex: 2, sourceHeight: 1080}, "/tmp/s")
+	args := hlsArgs(url, 12.5, Plan{VideoIndex: 0, Height: 720, AudioIndex: 2, sourceHeight: 1080}, "/tmp/s", x264)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"-ss 12.500 -i " + url,
@@ -96,8 +121,13 @@ func TestHLSArgs(t *testing.T) {
 			t.Errorf("args lack %q: %s", want, joined)
 		}
 	}
-	copied := hlsArgs(url, 0, Plan{CopyVideo: true, AudioIndex: -1}, "/tmp/s")
-	if slices.Contains(copied, "-ss") || slices.Contains(copied, "-c:a") || !slices.Contains(copied, "copy") {
+	tagged := strings.Join(hlsArgs(url, 0, Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true, videoTag: "hvc1", experimental: true}, "/tmp/s", x264), " ")
+	if !strings.Contains(tagged, "-c:v copy -tag:v hvc1") || !strings.Contains(tagged, "-c:a copy -strict experimental") {
+		t.Errorf("a copy of HEVC and FLAC: %s", tagged)
+	}
+	copied := hlsArgs(url, 0, Plan{CopyVideo: true, AudioIndex: -1}, "/tmp/s", hardwareFor("linux", []string{"/dev/dri/renderD128"})[2])
+	// A copy has nothing for an encoder's device to do.
+	if slices.Contains(copied, "-ss") || slices.Contains(copied, "-c:a") || !slices.Contains(copied, "copy") || slices.Contains(copied, "-vaapi_device") {
 		t.Errorf("copy from the start: %v", copied)
 	}
 }

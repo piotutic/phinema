@@ -39,7 +39,8 @@ type of the torrent library appears in the interface.
 
 **media** owns ffprobe and ffmpeg: arguments, timeouts and process limits
 (`Tools`, one shared by `library` and `convert`, built in `cmd/phinema`),
-`Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`, `Extract` (live
+`Parse`, `DirectPlay`, `PlanConversion`, `ConvertHLS` (which picks the
+hardware encoder, see `hw.go`), `Sidecars`, `Extract` (live
 subtitle extraction), `Thumbnail` and `ReadCues`. Rule: no other package
 builds an ffmpeg command line. Because there is one `Tools`, its limits are
 shared: the two ffprobe slots serve both media-info probes and the keyframe
@@ -57,8 +58,10 @@ player, reaping, the concurrency limit. Interface: `Manager`. It reads items
 through its `Source` interface, which `library` implements.
 
 **library** owns the catalogue: torrents and files, how files become titles,
-progress, thumbnails, cache eviction, media info, subtitles and previews. It
-alone ties `store`, `engine`, `media` and `metadata` together.
+progress, thumbnails, cache eviction, media info, subtitles and previews,
+and what is downloaded ahead of time: the buffer in front of a stream and
+the warming of what is likely to be played next (`warm.go`). It alone ties
+`store`, `engine`, `media` and `metadata` together.
 
 **server** is the HTTP layer: routes, JSON shapes, the stream endpoint, the
 host and origin guard, the embedded UI. Rule: a handler turns the request
@@ -153,6 +156,11 @@ work into `library`: they raise its budget while `server` loses imports and
 other budgets fall. `pnpm check --write` regenerates the whole baseline, for
 the maintainer after merging branches that moved code; it is never a way to
 make a failure go away.
+
+A declared setting is an exported variable, so the "Add a setting" recipe
+raises the `settings` budget by one: that is the one raise that needs no
+backlog step, only the setting named in the commit (`Preload` and `HardwareEncoding`,
+32 to 34).
 
 The budgets were re-measured once, after the fix lanes merged, because those
 lanes added interface other packages use (`library` 59 to 63, `store` 51 to

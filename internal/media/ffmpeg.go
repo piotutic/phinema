@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,6 +61,12 @@ type Tools struct {
 	convert         chan struct{}
 	frame           chan struct{}
 	extract         chan struct{}
+
+	// The hardware encoder, found on first use (see hardware).
+	hwOnce     sync.Once
+	hw         *encoder
+	hwSet      bool         // a test chose hw
+	hwFailures atomic.Int32 // conversions that failed on it
 }
 
 // NewTools returns Tools for the given programs; either path may be "".

@@ -95,6 +95,7 @@ func (l *Library) adopt(meta engine.Meta) error {
 		return err
 	}
 	l.meta.Wake()
+	l.warmNow()
 	return nil
 }
 

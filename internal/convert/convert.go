@@ -2,8 +2,8 @@
 // into HLS on the fly. A session converts one item with ffmpeg from a given
 // time, with a chosen audio track and quality, into fragmented MP4 segments
 // in a folder of its own. ffmpeg reads the item through the server's own
-// stream endpoint, which paces it: a session never runs more than a minute
-// and a half ahead of the segment its player asked for last, so a
+// stream endpoint, which paces it: a session never runs more than three
+// minutes ahead of the segment its player asked for last, so a
 // conversion does not pull the whole torrent onto the disk.
 package convert
 
@@ -60,7 +60,7 @@ type limits struct {
 }
 
 var defaultLimits = limits{
-	ahead: 90, behind: 5 * 60, maxBytes: 2 << 30, idle: 3 * time.Minute,
+	ahead: 180, behind: 5 * 60, maxBytes: 2 << 30, idle: 3 * time.Minute,
 	monitor: time.Second, pace: 250 * time.Millisecond,
 }
 
@@ -138,6 +138,9 @@ type Request struct {
 	// Quality is one of media's qualities; "" is the default quality
 	// setting.
 	Quality string
+	// Plays is what the asking browser decodes beyond what every browser
+	// does (see media.PlanConversion); such streams are copied.
+	Plays []string
 	// Replace is a session of the same player to end first, so switching
 	// does not count against the limit twice.
 	Replace string
@@ -167,10 +170,11 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	plan, err := media.PlanConversion(info, req.Audio, req.Quality)
+	plan, err := media.PlanConversion(info, req.Audio, req.Quality, req.Plays)
 	if err != nil {
 		return Info{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
+	plan.Software = !settings.Get(m.settings, settings.HardwareEncoding)
 	start := req.Start
 	if info.Duration > 0 {
 		start = min(start, max(0, info.Duration-1))
@@ -193,7 +197,13 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 	go func() {
 		defer m.wg.Done()
 		defer close(s.done)
-		err := m.tools.ConvertHLS(s.ctx, input, seek, plan, s.dir, s.progress)
+		var once sync.Once
+		err := m.tools.ConvertHLS(s.ctx, input, seek, plan, s.dir, func(p media.Progress) {
+			if p.Hardware != "" {
+				once.Do(func() { m.log.Info("converting on video hardware", "session", s.id, "hardware", p.Hardware) })
+			}
+			s.progress(p)
+		})
 		m.release()
 		if err != nil && s.ctx.Err() == nil {
 			m.log.Warn("conversion failed", "item", s.item, "session", s.id, "error", err)
