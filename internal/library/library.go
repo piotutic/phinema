@@ -183,10 +183,10 @@ func (l *Library) SetLoopback(base string) {
 // Start gives items from before titles existed their titles, reads the file
 // names read by an older parser again (see heal), reloads known torrents
 // into the engine and starts the eviction loop, the warming of what is
-// likely to be played next (see warm.go) and the checks of the swarms (see
-// swarm.go). Torrents with data on disk are loaded so they keep seeding;
-// ones that were evicted stay unloaded until they are played or warmed
-// again.
+// likely to be played next (see warm.go), the checks of the swarms (see
+// swarm.go) and the sampling of download speeds (see speed.go). Torrents
+// with data on disk are loaded so they keep seeding; ones that were evicted
+// stay unloaded until they are played or warmed again.
 func (l *Library) Start() error {
 	n, err := l.store.AssignTitles(metadata.Normalize, now())
 	if err != nil {
@@ -231,6 +231,9 @@ func (l *Library) Start() error {
 
 	l.wg.Add(1)
 	go l.swarmLoop()
+
+	l.wg.Add(1)
+	go l.speedLoop()
 
 	l.wg.Add(1)
 	go func() {
