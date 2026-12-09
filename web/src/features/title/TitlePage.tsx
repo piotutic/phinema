@@ -4,6 +4,7 @@ import { api, type Item, type TitleDetail } from "../../shared/api/library";
 import { Backdrop } from "../../shared/ui/Art";
 import { CopyLink } from "../../shared/ui/CopyLink";
 import { MenuDialog, Modal, type MenuItem } from "../../shared/ui/Dialog";
+import { HealthBadge } from "../../shared/ui/Health";
 import { Icon } from "../../shared/ui/Icons";
 import { ErrorState } from "../../shared/ui/States";
 import { episodeCode, playTarget } from "../../shared/lib/titles";
@@ -154,6 +155,7 @@ function Detail({ detail, items, onChange }: { detail: TitleDetail; items: Item[
                 {target.label}
               </a>
             )}
+            {target && <HealthBadge item={target.item} />}
             <button type="button" className="btn" aria-pressed={kept} onClick={() => void toggleKeep()} data-nav-id="detail:keep">
               <Icon name={kept ? "pinned" : "pin"} />
               {kept ? "Kept" : "Keep"}

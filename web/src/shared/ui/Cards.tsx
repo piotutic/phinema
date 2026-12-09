@@ -3,8 +3,10 @@ import type { Item, Title } from "../api/library";
 import { episodeCode } from "../lib/titles";
 import { formatRemaining } from "../lib/format";
 import { fraction, isInProgress } from "../lib/progress";
+import { titleHealth } from "../lib/health";
 import { href } from "../nav/router";
 import { Art } from "./Art";
+import { HealthDot, healthDotText } from "./Health";
 import { Icon } from "./Icons";
 
 type TitleCardProps = {
@@ -21,7 +23,11 @@ export const TitleCard = memo(function TitleCard({ title, items, navId, autoFocu
   const frame = items?.find((i) => i.thumbUrl)?.thumbUrl;
   const resume = items?.filter(isInProgress).sort((a, b) => (b.progress?.updatedAt ?? 0) - (a.progress?.updatedAt ?? 0))[0];
   const done = resume ? fraction(resume.progress) : 0;
-  const label = [title.title, title.year, title.kind === "show" ? "series" : null].filter(Boolean).join(", ");
+  const health = titleHealth(title, items ?? []);
+  // The card's label replaces its contents for a screen reader, so the dot's words go here too.
+  const label = [title.title, title.year, title.kind === "show" ? "series" : null, health && healthDotText[health]]
+    .filter(Boolean)
+    .join(", ");
   return (
     <a
       className="card card-poster"
@@ -39,6 +45,7 @@ export const TitleCard = memo(function TitleCard({ title, items, navId, autoFocu
         name={title.title}
         kicker={title.year ? String(title.year) : undefined}
       />
+      {health && <HealthDot health={health} />}
       {title.kind === "show" && <span className="card-badge">Series</span>}
       {done > 0 && <Progress value={done} />}
     </a>
