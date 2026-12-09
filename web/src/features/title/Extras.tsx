@@ -25,6 +25,7 @@ export function Versions({ items }: { items: Item[] }) {
                 <span className="version-name">{fileName(it.path)}</span>
                 <span className="version-meta">
                   {formatSize(it.size)} · {percent(it.cached, it.size)}% on disk
+                  {healthBadge(it, Date.now() / 1000) && " · "}
                   <HealthBadge item={it} />
                   {state && ` · ${state}`}
                 </span>

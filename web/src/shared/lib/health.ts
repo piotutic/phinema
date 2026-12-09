@@ -23,7 +23,13 @@ export function healthBadge(item: Item, now: number): { tone: HealthTone; text: 
         tone: "good",
         // A missing count is left out of the text, never shown as "null" or 0.
         text: seeders ?? "Good",
-        detail: item.speed > 0 ? `Last downloaded at ${formatRate(item.speed)}` : `Checked ${checked()}`,
+        // Good before any check: ten or more seeders connected already.
+        detail:
+          item.speed > 0
+            ? `Last downloaded at ${formatRate(item.speed)}`
+            : item.swarmCheckedAt === 0
+              ? "Connected now"
+              : `Checked ${checked()}`,
       };
     case "slow": {
       const rate = item.speed > 0 ? formatRate(item.speed) : null;

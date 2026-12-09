@@ -121,9 +121,6 @@
   font-size: 0.8rem;
   font-weight: 700;
 }
-.version-meta .health {
-  margin-left: 0.5rem;
-}
 .health-ready {
   color: var(--good);
 }

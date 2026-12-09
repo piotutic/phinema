@@ -120,6 +120,7 @@ export class MockState {
     // Not checked yet: the trackers have not been asked.
     this.addItem(sintel, "Sintel.2010.2160p.mkv", 4.1 * GB, { ago: 2 * day, cached: 0, health: "unknown", seeders: null, swarmCheckedAt: 0 });
     this.addItem(bbb, "Big.Buck.Bunny.2008.720p.mkv", 0.5 * GB, { ago: 1 * day, cached: 0, seeders: 41 });
+    this.addItem(bbb, "Big.Buck.Bunny.2008.1080p.mkv", 1.1 * GB, { ago: 600, cached: 0, peers: 12, swarmCheckedAt: 0 }); // good before any check
     movie("Tears of Steel", "Tears.of.Steel.2012.1080p.webm", 571 * MB, 6 * day, { progress: progress(0.72, 12, 2 * day) });
     // Not on disk, and the swarm is thin or empty.
     movie("Elephants Dream", "Elephants.Dream.2006.720p.mp4", 420 * MB, 30 * day, {
