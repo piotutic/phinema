@@ -343,7 +343,7 @@ export function Player({ item }: { item: Item }) {
       <video
         ref={videoRef}
         playsInline
-        preload="metadata"
+        preload="auto"
         x-webkit-airplay="allow"
         className={failure ? "failed" : undefined}
       />

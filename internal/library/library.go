@@ -99,6 +99,7 @@ type Library struct {
 	noPreview   map[previewKey]int64
 	live        map[int64][]*liveRun // embedded subtitle extractions, per item
 	liveOff     bool                 // StopSubtitles was called
+	aheads      map[fileKey]int64    // see ahead
 }
 
 // Status is a summary for the settings screen.
@@ -142,6 +143,7 @@ func New(opts Options) *Library {
 		probeFailed: map[int64]probeFail{},
 		noPreview:   map[previewKey]int64{},
 		live:        map[int64][]*liveRun{},
+		aheads:      map[fileKey]int64{},
 	}
 	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.evict() })
 	return l

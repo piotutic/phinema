@@ -279,7 +279,9 @@ export class Source {
       } else {
         const hls = new HlsClass({
           startPosition: 0,
-          maxBufferLength: 30,
+          // A minute and a half in hand: a slow stretch of the download or of
+          // the conversion passes without a stall.
+          maxBufferLength: 90,
           backBufferLength: 30,
         });
         hls.on(HlsClass.Events.ERROR, (_event, data) => {

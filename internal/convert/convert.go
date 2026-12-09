@@ -2,8 +2,8 @@
 // into HLS on the fly. A session converts one item with ffmpeg from a given
 // time, with a chosen audio track and quality, into fragmented MP4 segments
 // in a folder of its own. ffmpeg reads the item through the server's own
-// stream endpoint, which paces it: a session never runs more than a minute
-// and a half ahead of the segment its player asked for last, so a
+// stream endpoint, which paces it: a session never runs more than three
+// minutes ahead of the segment its player asked for last, so a
 // conversion does not pull the whole torrent onto the disk.
 package convert
 
@@ -60,7 +60,7 @@ type limits struct {
 }
 
 var defaultLimits = limits{
-	ahead: 90, behind: 5 * 60, maxBytes: 2 << 30, idle: 3 * time.Minute,
+	ahead: 180, behind: 5 * 60, maxBytes: 2 << 30, idle: 3 * time.Minute,
 	monitor: time.Second, pace: 250 * time.Millisecond,
 }
 

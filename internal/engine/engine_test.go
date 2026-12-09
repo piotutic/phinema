@@ -29,7 +29,7 @@ func fetch(t *testing.T, seed *testutil.Seeded, data []byte, downloadLimit int) 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	start := time.Now()
-	s, err := eng.Open(ctx, seed.Meta.InfoHash, 0)
+	s, err := eng.Open(ctx, seed.Meta.InfoHash, 0, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestRangesAndCachedReads(t *testing.T) {
 	// Read pieces 5 to 7 with a reader that fetches nothing ahead.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s, err := eng.Open(ctx, h, 0)
+	s, err := eng.Open(ctx, h, 0, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestTransferRates(t *testing.T) {
 	seed.Connect(eng)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s, err := eng.Open(ctx, meta.InfoHash, 0)
+	s, err := eng.Open(ctx, meta.InfoHash, 0, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
