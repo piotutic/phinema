@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { topDialog } from "../../shared/nav/focus";
+import { closedPanel } from "./Panel";
 
 const HIDE_AFTER_MS = 3200;
 
@@ -256,8 +257,9 @@ const DOUBLE_TAP_MS = 320;
 
 /**
  * The area behind the controls. Mouse: click plays or pauses, double-click
- * toggles fullscreen. Touch: tap shows or hides the controls, double-tap on
- * the left or right third skips.
+ * toggles fullscreen; a click that closes an open menu does nothing else.
+ * Touch: tap shows or hides the controls, double-tap on the left or right
+ * third skips.
  */
 export function useSurface(opts: {
   visible: boolean;
@@ -270,10 +272,16 @@ export function useSurface(opts: {
   const ref = useRef(opts);
   ref.current = opts;
   const last = useRef({ at: 0, side: 0, type: "" });
+  const skipDouble = useRef(-Infinity);
 
   const onPointerUp = useCallback((e: ReactPointerEvent<HTMLElement>) => {
     const o = ref.current;
     if (e.button !== 0) return;
+    // A press that closed a menu only closes the menu.
+    if (closedPanel(e.pointerId)) {
+      skipDouble.current = performance.now();
+      return;
+    }
     if (e.pointerType === "mouse") {
       last.current.type = "mouse";
       o.toggle();
@@ -296,6 +304,8 @@ export function useSurface(opts: {
   }, []);
 
   const onDoubleClick = useCallback(() => {
+    // A double click whose first click closed a menu is that click and one more, not a pair.
+    if (performance.now() - skipDouble.current < 600) return;
     if (last.current.type === "mouse") ref.current.fullscreen();
   }, []);
 
