@@ -189,11 +189,16 @@ func (l *Library) Title(id int64) (TitleDetail, error) {
 	if err != nil {
 		return TitleDetail{}, mapErr(err)
 	}
+	torrents, err := l.store.Torrents()
+	if err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
 	stats := l.engine.Stats()
 	next := nextEpisodes(items)
+	byHash := byInfoHash(torrents)
 	for _, it := range items {
 		if it.TitleID == id {
-			d.Items = append(d.Items, withStats(it, stats, next))
+			d.Items = append(d.Items, withStats(it, stats, next, byHash))
 		}
 	}
 	if t.Kind == store.Show {

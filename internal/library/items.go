@@ -17,6 +17,13 @@ type Item struct {
 	// Next is the next episode of the same show (see nextEpisodes); 0 when
 	// there is none.
 	Next int64
+	// Health is how quickly it would start playing (see health), and
+	// Seeders the seeders it counted, -1 when unknown. SwarmAt and Speed
+	// are its torrent's last tracker check and last download speed.
+	Health  string
+	Seeders int
+	SwarmAt int64
+	Speed   int64
 }
 
 // Snapshot returns every item with live download state, and the torrents
@@ -33,9 +40,10 @@ func (l *Library) Snapshot() ([]Item, []Pending, error) {
 	stats := l.engine.Stats()
 
 	next := nextEpisodes(stored)
+	byHash := byInfoHash(torrents)
 	items := make([]Item, 0, len(stored))
 	for _, it := range stored {
-		items = append(items, withStats(it, stats, next))
+		items = append(items, withStats(it, stats, next, byHash))
 	}
 	pending := []Pending{}
 	for _, t := range torrents {
@@ -58,17 +66,35 @@ func (l *Library) Item(id int64) (Item, error) {
 	if err != nil {
 		return Item{}, mapErr(err)
 	}
-	return withStats(it, l.engine.Stats(), nextEpisodes(all)), nil
+	torrents, err := l.store.Torrents()
+	if err != nil {
+		return Item{}, mapErr(err)
+	}
+	return withStats(it, l.engine.Stats(), nextEpisodes(all), byInfoHash(torrents)), nil
 }
 
-func withStats(it store.Item, stats map[string]engine.Stats, next map[int64]int64) Item {
+// byInfoHash keys torrents by info hash, for withStats.
+func byInfoHash(torrents []store.Torrent) map[string]store.Torrent {
+	out := make(map[string]store.Torrent, len(torrents))
+	for _, t := range torrents {
+		out[t.InfoHash] = t
+	}
+	return out
+}
+
+func withStats(it store.Item, stats map[string]engine.Stats, next map[int64]int64, torrents map[string]store.Torrent) Item {
 	out := Item{Item: it, Next: next[it.ID]}
-	if s, ok := stats[it.InfoHash]; ok {
+	s, ok := stats[it.InfoHash]
+	if ok {
 		out.Peers = s.Peers
 		if it.FileIndex < len(s.FileCompleted) {
 			out.Cached = s.FileCompleted[it.FileIndex]
 		}
 	}
+	t := torrents[it.InfoHash]
+	out.SwarmAt, out.Speed = t.SwarmAt, t.Speed
+	// A torrent that is not loaded has no stats, and so no seeder connected.
+	out.Health, out.Seeders = health(out.Cached, it.Size, t, s.Seeders)
 	return out
 }
 
