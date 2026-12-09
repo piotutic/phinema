@@ -40,6 +40,13 @@ type itemJSON struct {
 	NextID *int64 `json:"nextId"`
 	// EpisodeEnd is the last episode of a file holding several.
 	EpisodeEnd *int `json:"episodeEnd,omitempty"`
+	// Health is how quickly the item would start playing: ready, good, slow,
+	// unavailable or unknown.
+	Health string `json:"health"`
+	// Seeders is null until a tracker has answered.
+	Seeders *int  `json:"seeders"`
+	SwarmAt int64 `json:"swarmCheckedAt"`
+	Speed   int64 `json:"speed"`
 }
 
 type pendingJSON struct {
@@ -56,6 +63,7 @@ func toItemJSON(it library.Item) itemJSON {
 		Path: it.Path, Size: it.Size, Cached: it.Cached, Pinned: it.Pinned,
 		StreamURL: fmt.Sprintf("/stream/%s/%d", it.InfoHash, it.FileIndex),
 		AddedAt:   it.AddedAt, Peers: it.Peers,
+		Health: it.Health, SwarmAt: it.SwarmAt, Speed: it.Speed,
 	}
 	if it.ThumbAt != 0 {
 		u := fmt.Sprintf("/api/items/%d/thumb?v=%d", it.ID, it.ThumbAt)
@@ -71,6 +79,9 @@ func toItemJSON(it library.Item) itemJSON {
 		out.NextID = &it.Next
 	}
 	out.EpisodeEnd = it.EpisodeEnd
+	if it.Seeders >= 0 {
+		out.Seeders = &it.Seeders
+	}
 	return out
 }
 
