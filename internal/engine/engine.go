@@ -77,6 +77,7 @@ type Engine struct {
 	completion storage.PieceCompletion
 	dataDir    string
 	flat       bool
+	offline    bool // asks no tracker, so Swarm has no answer
 	up, down   *rate.Limiter
 	rates      *rates
 
@@ -148,6 +149,7 @@ func New(cfg Config) (*Engine, error) {
 		completion: completion,
 		dataDir:    cfg.DataDir,
 		flat:       cfg.Flat,
+		offline:    cfg.Offline,
 		up:         up,
 		down:       down,
 		rates:      startRates(client),

@@ -51,7 +51,7 @@ var allowed = map[string][]string{
 var budgets = map[string]int{
 	"internal/settings": 34,
 	"internal/store":    58,
-	"internal/engine":   29,
+	"internal/engine":   30,
 	"internal/media":    37,
 	"internal/metadata": 26,
 	"internal/convert":  19,

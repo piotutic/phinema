@@ -33,7 +33,8 @@ behind typed methods on `Store`. No other package writes SQL.
 
 **engine** owns the BitTorrent client: storage, rate limits, peers.
 Interface: `AddMagnet`, `AddTorrentFile`, `WaitMeta`, `Open`/`OpenCached`,
-`Stats`, `FileRanges`, `Purge`; for seeders in tests and `cmd/devseed`,
+`Stats`, `FileRanges`, `Swarm` (what a torrent's trackers say of its seeders,
+loaded or not), `Purge`; for seeders in tests and `cmd/devseed`,
 `Port` and `Connect` (a `Flat` engine checks its files as it adds them). No
 type of the torrent library appears in the interface.
 
