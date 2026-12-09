@@ -87,8 +87,15 @@ export class MockState {
       progress: null,
       peers: 0,
       titleId: t.id,
+      health: "good",
+      seeders: null,
+      swarmCheckedAt: now() - 120,
+      speed: 0,
       ...rest,
     };
+    // Unless set by hand: ready once anything is on disk, else a good swarm.
+    if (rest.health === undefined) it.health = it.cached > 0 ? "ready" : "good";
+    if (rest.seeders === undefined) it.seeders = it.peers;
     this.items.push(it);
     return it;
   }
@@ -110,18 +117,30 @@ export class MockState {
     this.addItem(bbb, "Big.Buck.Bunny.2008.2160p.60fps.mp4", 3.4 * GB, { ago: 3 * day, cached: 1.2 * GB, peers: 14 });
     const sintel = movie("Sintel", "Sintel.2010.1080p.mkv", 1.2 * GB, 9 * day, { progress: progress(0.41, 15, 3600) });
     // Added and never played: nothing on disk and not loaded.
-    this.addItem(sintel, "Sintel.2010.2160p.mkv", 4.1 * GB, { ago: 2 * day, cached: 0 });
-    this.addItem(bbb, "Big.Buck.Bunny.2008.720p.mkv", 0.5 * GB, { ago: 1 * day, cached: 0 });
+    // Not checked yet: the trackers have not been asked.
+    this.addItem(sintel, "Sintel.2010.2160p.mkv", 4.1 * GB, { ago: 2 * day, cached: 0, health: "unknown", seeders: null, swarmCheckedAt: 0 });
+    this.addItem(bbb, "Big.Buck.Bunny.2008.720p.mkv", 0.5 * GB, { ago: 1 * day, cached: 0, seeders: 41 });
     movie("Tears of Steel", "Tears.of.Steel.2012.1080p.webm", 571 * MB, 6 * day, { progress: progress(0.72, 12, 2 * day) });
-    movie("Elephants Dream", "Elephants.Dream.2006.720p.mp4", 420 * MB, 30 * day);
+    // Not on disk, and the swarm is thin or empty.
+    movie("Elephants Dream", "Elephants.Dream.2006.720p.mp4", 420 * MB, 30 * day, {
+      cached: 0,
+      health: "slow",
+      seeders: 6,
+      speed: 670 * 1024,
+    });
     movie("Cosmos Laundromat", "Cosmos.Laundromat.2015.1080p.mp4", 1.4 * GB, 12 * day, {
       progress: progress(0.18, 12, 5 * day),
       pinned: true,
     });
-    movie("Spring", "Spring.2019.2160p.mkv", 2.1 * GB, 1 * day);
+    // Checked, but no tracker answered.
+    movie("Spring", "Spring.2019.2160p.mkv", 2.1 * GB, 1 * day, { cached: 0, health: "unknown", seeders: null });
     movie("Charge", "Charge.2022.1080p.mp4", 690 * MB, 600, { cached: 210 * MB, peers: 23 });
     const sprite = movie("Sprite Fright", "Sprite.Fright.2021.1080p.mp4", 980 * MB, 4 * day);
-    movie("Agent 327: Operation Barbershop", "Agent.327.Operation.Barbershop.2017.mkv", 410 * MB, 20 * day);
+    movie("Agent 327: Operation Barbershop", "Agent.327.Operation.Barbershop.2017.mkv", 410 * MB, 20 * day, {
+      cached: 0,
+      health: "unavailable",
+      seeders: 0,
+    });
     const coffee = movie("Coffee Run", "Coffee.Run.2020.1080p.mp4", 180 * MB, 15 * day);
     movie("Nosferatu", "Nosferatu.1922.restored.mkv", 2.6 * GB, 60 * day, { pinned: true });
     movie("The General", "The.General.1926.mkv", 2.2 * GB, 55 * day, { progress: progress(1, 78, 20 * day) });
