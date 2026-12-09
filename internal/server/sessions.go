@@ -44,22 +44,24 @@ func toSessionJSON(in convert.Info) sessionJSON {
 
 // startSession takes {"start": seconds, "audio": stream index or null for
 // the default track, "quality": "original", "1080p", "720p", "480p" or
-// null for the default, "replace": a session to end first}.
+// null for the default, "plays": what the browser decodes beyond H.264 and
+// AAC, such as ["hevc:10", "eac3"], "replace": a session to end first}.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	id, ok := itemID(w, r)
 	if !ok {
 		return
 	}
 	var req struct {
-		Start   float64 `json:"start"`
-		Audio   *int    `json:"audio"`
-		Quality *string `json:"quality"`
-		Replace string  `json:"replace"`
+		Start   float64  `json:"start"`
+		Audio   *int     `json:"audio"`
+		Quality *string  `json:"quality"`
+		Plays   []string `json:"plays"`
+		Replace string   `json:"replace"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	cr := convert.Request{Item: id, Start: req.Start, Audio: -1, Replace: req.Replace}
+	cr := convert.Request{Item: id, Start: req.Start, Audio: -1, Plays: req.Plays, Replace: req.Replace}
 	if req.Audio != nil {
 		if *req.Audio < 0 {
 			writeError(w, http.StatusBadRequest, "audio must be a stream index")

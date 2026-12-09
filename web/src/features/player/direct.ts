@@ -44,6 +44,38 @@ function browserPlays(v: HTMLVideoElement, codec: string | undefined, kind: "vid
   return ["mp4", "webm"].some((c) => v.canPlayType(`${kind}/${c}; codecs="${codec}"`) !== "");
 }
 
+// What a session may copy instead of converting, as the server names it,
+// with the fragmented MP4 type to ask the browser about. Video is asked per
+// bit depth, at a level that covers 4K.
+const copyTypes: [string, string][] = [
+  ["hevc:8", 'video/mp4; codecs="hvc1.1.6.L153.B0"'],
+  ["hevc:10", 'video/mp4; codecs="hvc1.2.4.L153.B0"'],
+  ["av1:8", 'video/mp4; codecs="av01.0.12M.08"'],
+  ["av1:10", 'video/mp4; codecs="av01.0.12M.10"'],
+  ["ac3", 'audio/mp4; codecs="ac-3"'],
+  ["eac3", 'audio/mp4; codecs="ec-3"'],
+  ["opus", 'audio/mp4; codecs="opus"'],
+  ["flac", 'audio/mp4; codecs="flac"'],
+  ["mp3", 'audio/mp4; codecs="mp3"'],
+];
+
+/**
+ * What this browser decodes in a session beyond H.264 and AAC. `native` says
+ * the element plays HLS itself (Safari); elsewhere the answer that counts is
+ * Media Source's, which is where hls.js puts the segments.
+ */
+export function sessionCodecs(v: HTMLVideoElement, native: boolean): string[] {
+  const plays = (type: string) => {
+    try {
+      if (native) return v.canPlayType(type) === "probably";
+      return typeof MediaSource !== "undefined" && MediaSource.isTypeSupported(type);
+    } catch {
+      return false;
+    }
+  };
+  return copyTypes.filter(([, type]) => plays(type)).map(([name]) => name);
+}
+
 /** Safari switches the tracks of a directly played file itself. */
 export function nativeAudioSwitching(v: HTMLVideoElement): boolean {
   return "audioTracks" in v;

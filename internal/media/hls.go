@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,13 +63,23 @@ type Plan struct {
 	CopyAudio bool
 	// sourceHeight sets the bit rate cap of a transcode at original quality.
 	sourceHeight int
+	// videoTag is the sample entry a copied video stream is written with,
+	// where the muxer's own choice is not one browsers take; "" leaves it.
+	videoTag string
+	// experimental says the copied audio needs the muxer's leave to be put
+	// in MP4 by older ffmpeg versions.
+	experimental bool
 }
 
 // PlanConversion decides how to convert a file. audio is the stream index
 // of the wanted audio track, or -1 for the file's default track; quality is
-// one of the qualities. Streams a browser can already decode are copied:
-// H.264 that is 8-bit 4:2:0, at original quality, and AAC audio.
-func PlanConversion(info Info, audio int, quality string) (Plan, error) {
+// one of the qualities. Streams the browser can already decode are copied,
+// which costs next to nothing and loses nothing: H.264 that is 8-bit 4:2:0,
+// at original quality, and AAC audio, which every browser plays; and the
+// codecs in plays, which is what the asking browser says it decodes beyond
+// those: video as codec and bit depth ("hevc:10", "av1:8"), audio as the
+// codec ("eac3"), in ffprobe's names. Names it does not know are ignored.
+func PlanConversion(info Info, audio int, quality string, plays []string) (Plan, error) {
 	if info.Video == nil {
 		return Plan{}, errors.New("the file has no video")
 	}
@@ -77,7 +88,18 @@ func PlanConversion(info Info, audio int, quality string) (Plan, error) {
 	}
 	v := *info.Video
 	p := Plan{VideoIndex: v.Index, AudioIndex: -1, sourceHeight: v.Height}
-	p.CopyVideo = quality == original && browserH264(v)
+	if quality == original {
+		switch {
+		case browserH264(v):
+			p.CopyVideo = true
+		case copyable(v) && slices.Contains(plays, videoToken(v)):
+			p.CopyVideo = true
+			if v.Codec == "hevc" {
+				// Safari takes HEVC in MP4 only as hvc1; ffmpeg writes hev1.
+				p.videoTag = "hvc1"
+			}
+		}
+	}
 	if !p.CopyVideo {
 		if h := qualityHeight(quality); h > 0 && (v.Height == 0 || v.Height > h) {
 			p.Height = h
@@ -98,10 +120,15 @@ func PlanConversion(info Info, audio int, quality string) (Plan, error) {
 	}
 	if a != nil {
 		p.AudioIndex = a.Index
-		p.CopyAudio = a.Codec == "aac"
+		p.CopyAudio = a.Codec == "aac" || (mp4Audio[a.Codec] && slices.Contains(plays, a.Codec))
+		p.experimental = p.CopyAudio && a.Codec == "flac"
 	}
 	return p, nil
 }
+
+// mp4Audio are the audio codecs besides AAC that fragmented MP4 carries
+// and some browsers decode.
+var mp4Audio = map[string]bool{"ac3": true, "eac3": true, "opus": true, "flac": true, "mp3": true}
 
 // browserH264 reports whether a video stream is H.264 every browser decodes.
 func browserH264(v Video) bool {
@@ -113,6 +140,31 @@ func browserH264(v Video) bool {
 		return true
 	}
 	return false
+}
+
+// copyable reports whether a video stream could be copied for a browser
+// that decodes its codec: HEVC or AV1 in 4:2:0, which is all browsers
+// decode of them. Dolby Vision is left out: without its enhancement layer
+// read, some of it shows in false colours.
+func copyable(v Video) bool {
+	if (v.Codec != "hevc" && v.Codec != "av1") || v.HDR == "Dolby Vision" {
+		return false
+	}
+	switch v.PixelFormat {
+	case "", "yuv420p", "yuvj420p", "yuv420p10le":
+		return true
+	}
+	return false
+}
+
+// videoToken names a video stream as browsers are asked about it: the
+// codec and its bit depth, 8 when that is not known.
+func videoToken(v Video) string {
+	depth := v.BitDepth
+	if depth == 0 {
+		depth = 8
+	}
+	return v.Codec + ":" + strconv.Itoa(depth)
 }
 
 // maxRate caps a transcode's bit rate by picture height, so a CRF encode of
@@ -152,14 +204,17 @@ func hlsArgs(url string, start float64, p Plan, dir string) []string {
 	args = append(args, "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn")
 	if p.CopyVideo {
 		args = append(args, "-c:v", "copy")
-	} else {
-		filter := "format=yuv420p"
-		if p.Height > 0 {
-			filter = "scale=-2:" + strconv.Itoa(p.Height) + "," + filter
+		if p.videoTag != "" {
+			args = append(args, "-tag:v", p.videoTag)
 		}
+	} else {
 		height := p.Height
 		if height == 0 {
 			height = p.sourceHeight
+		}
+		filter := "format=yuv420p"
+		if p.Height > 0 {
+			filter = "scale=-2:" + strconv.Itoa(p.Height) + "," + filter
 		}
 		rate := maxRate(height)
 		args = append(args, "-vf", filter, "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
@@ -169,6 +224,9 @@ func hlsArgs(url string, start float64, p Plan, dir string) []string {
 	if p.AudioIndex >= 0 {
 		if p.CopyAudio {
 			args = append(args, "-c:a", "copy")
+			if p.experimental {
+				args = append(args, "-strict", "experimental")
+			}
 		} else {
 			// -ac 2 downmixes with libswresample's ITU-R BS.775 matrix: centre
 			// and surrounds at -3 dB, LFE left out, scaled so nothing clips.

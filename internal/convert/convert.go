@@ -138,6 +138,9 @@ type Request struct {
 	// Quality is one of media's qualities; "" is the default quality
 	// setting.
 	Quality string
+	// Plays is what the asking browser decodes beyond what every browser
+	// does (see media.PlanConversion); such streams are copied.
+	Plays []string
 	// Replace is a session of the same player to end first, so switching
 	// does not count against the limit twice.
 	Replace string
@@ -167,7 +170,7 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	plan, err := media.PlanConversion(info, req.Audio, req.Quality)
+	plan, err := media.PlanConversion(info, req.Audio, req.Quality, req.Plays)
 	if err != nil {
 		return Info{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}

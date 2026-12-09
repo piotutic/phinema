@@ -7,7 +7,7 @@
 import type Hls from "hls.js";
 import { ApiError, errorText } from "../../shared/api/client";
 import { api, type ConversionSession } from "../../shared/api/playback";
-import { sameTarget, type Target } from "./direct";
+import { sameTarget, sessionCodecs, type Target } from "./direct";
 import { fileTime, timelineChanged, type Timeline } from "./timeline";
 
 export type SourceState = {
@@ -56,6 +56,8 @@ export class Source {
   private fellBack = false;
   private poll = 0;
   private lostAt = 0;
+  /** Sessions may copy what this browser says it decodes; off once that has failed. */
+  private copies = true;
   private destroyed = false;
   private state: SourceState = { target: null, session: null, starting: false, error: null };
 
@@ -225,6 +227,7 @@ export class Source {
       // Not aborted with the load: a session the server made must be known, to be ended.
       s = await api.startSession(this.o.itemId, {
         start: at, audio: target.audio, quality: target.quality, replace: this.session?.id ?? null,
+        plays: this.copies ? sessionCodecs(this.o.video, nativeHls(this.o.video)) : [],
       });
       this.session = s;
     } catch (err) {
@@ -345,11 +348,18 @@ export class Source {
     // Already starting again (one failure can be reported twice).
     if (!this.target || this.target.kind !== "session" || this.o.timeline.pending !== null) return;
     const now = performance.now();
-    if (this.lostAt && now - this.lostAt < RELOST_MS) {
+    const s = this.session;
+    if (this.copies && s && (s.video === "copy" || s.audio === "copy")) {
+      // The browser may not decode what it said it does: convert everything
+      // but plain H.264 and AAC from here on. Not held against the session.
+      this.copies = false;
+      this.lostAt = 0;
+    } else if (this.lostAt && now - this.lostAt < RELOST_MS) {
       this.fail(new ApiError("The conversion keeps stopping."));
       return;
+    } else {
+      this.lostAt = now;
     }
-    this.lostAt = now;
     this.session = null;
     const v = this.o.video;
     this.load(this.target, fileTime(v, this.o.timeline), !v.paused && !v.ended);
