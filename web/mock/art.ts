@@ -75,6 +75,8 @@ export function poster(title: string, year: number | null): string {
   const text = lines
     .map((l, i) => `<text x="34" y="${(top + (i + 1) * size).toFixed(0)}" font-size="${size}">${esc(l)}</text>`)
     .join("");
+  // The year sits just above the title, not in a top corner: the app draws a
+  // health dot at top left and a "Series" badge at top right of a poster.
   return svg(
     400,
     600,
@@ -82,7 +84,7 @@ export function poster(title: string, year: number | null): string {
     <rect y="330" width="400" height="270" fill="url(#fade)"/>
     <defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity="0"/><stop offset="1" stop-opacity=".75"/></linearGradient></defs>
     <g font-family="system-ui, sans-serif" font-weight="800" fill="#fff" letter-spacing="-1">${text}</g>
-    ${year ? `<text x="36" y="58" font-family="system-ui, sans-serif" font-weight="700" font-size="20" fill="#fff" opacity=".75" letter-spacing="3">${year}</text>` : ""}`,
+    ${year ? `<text x="36" y="${(top - 6).toFixed(0)}" font-family="system-ui, sans-serif" font-weight="700" font-size="20" fill="#fff" opacity=".75" letter-spacing="3">${year}</text>` : ""}`,
   );
 }
 
