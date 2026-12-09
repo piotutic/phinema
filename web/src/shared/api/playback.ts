@@ -106,6 +106,8 @@ export type ConversionSession = {
   audio: "copy" | "transcode" | "none";
   /** The height a transcode is capped to; null keeps the source's. */
   height: number | null;
+  /** The server's video hardware a transcode runs on, such as "vaapi"; null on its processor. */
+  hardware: string | null;
   state: "starting" | "running" | "done" | "failed";
   /** The playlist lists a segment: playback can start. */
   ready: boolean;

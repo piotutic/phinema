@@ -121,8 +121,10 @@ export function modeLabel(target: Target | null, s: ConversionSession | null): s
   if (target.kind === "direct") return "Direct";
   if (!s) return "Converting";
   if (s.video === "transcode") {
-    if (s.height) return `Converting video to ${s.height}p`;
-    return s.audio === "transcode" ? "Converting video and audio" : "Converting video";
+    // Where the server's graphics chip does the work, say so: it is how its owner knows.
+    const how = s.hardware ? " (hardware)" : "";
+    if (s.height) return `Converting video to ${s.height}p${how}`;
+    return (s.audio === "transcode" ? "Converting video and audio" : "Converting video") + how;
   }
   return s.audio === "transcode" ? "Converting audio" : "Repackaging";
 }

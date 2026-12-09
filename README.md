@@ -16,6 +16,18 @@ docker compose up -d --build
 
 Then open http://localhost:8080. Settings are in the web UI.
 
+## Converting video
+
+A video the browser cannot play is converted while it plays. That runs on
+the processor unless the server has video hardware ffmpeg can use: an Intel
+or AMD graphics chip on Linux (through VA-API or Quick Sync), an Nvidia card
+where ffmpeg was built for it, or any Mac. In Docker, the container has to be
+given the chip: uncomment `devices` and `group_add` in `docker-compose.yml`.
+Phinema tries the hardware when it first converts, falls back to the
+processor if that fails, and the player's stats say "(hardware)" when the
+chip is doing the work. "Convert on the graphics chip" in Settings turns it
+off.
+
 ## Metadata
 
 Posters, descriptions and cast are optional and come from TMDB, with your own

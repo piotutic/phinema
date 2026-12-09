@@ -31,6 +31,8 @@ const defs: Def[] = [
     help: "Converts video or sound the browser can't play while it plays. Turn off on a machine too slow for it." },
   { group: "playback", key: "playback.max_conversions", type: "int", label: "Simultaneous conversions", min: 1, max: 8, step: 1, default: 2, env: "PHINEMA_MAX_CONVERSIONS",
     help: "Each one keeps a processor core or more busy." },
+  { group: "playback", key: "playback.hardware_encoding", type: "bool", label: "Convert on the graphics chip", default: true, env: "PHINEMA_HARDWARE_ENCODING",
+    help: "Uses the machine's video hardware to convert, when it has some that works, which keeps the processor free. Turn off if converted video looks wrong." },
   { group: "playback", key: "playback.quality", type: "enum", label: "Default quality", default: "original", env: "PHINEMA_QUALITY",
     help: "Lower qualities convert the video, for slow networks.",
     options: [{ value: "original", label: "Original" }, { value: "1080p", label: "1080p" }, { value: "720p", label: "720p" }, { value: "480p", label: "480p" }] },

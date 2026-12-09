@@ -61,6 +61,9 @@ type Plan struct {
 	// CopyAudio keeps the audio stream as it is; otherwise it becomes
 	// stereo AAC.
 	CopyAudio bool
+	// Software keeps a transcode on the processor even where the machine
+	// has video hardware for it.
+	Software bool
 	// sourceHeight sets the bit rate cap of a transcode at original quality.
 	sourceHeight int
 	// videoTag is the sample entry a copied video stream is written with,
@@ -188,12 +191,17 @@ func maxRate(height int) string {
 // playlist with fragmented MP4 segments in dir: index.m3u8, init.mp4 and
 // seg<n>.m4s from 0. Progress goes to standard output as key=value lines.
 //
-// Seeking is on the input. Re-encoded streams start exactly at start;
+// Video that is not copied is encoded with enc. Seeking is on the input.
+// Re-encoded streams start exactly at start;
 // copied video starts at the keyframe at or before it, so callers that copy
 // video pass a keyframe's time (see Keyframe).
-func hlsArgs(url string, start float64, p Plan, dir string) []string {
-	args := []string{"-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "1",
+func hlsArgs(url string, start float64, p Plan, dir string, enc encoder) []string {
+	// -y: a second attempt (see ConvertHLS) writes over what the first left.
+	args := []string{"-nostdin", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "1",
 		"-protocol_whitelist", loopbackProtocols, "-format_whitelist", videoFormats}
+	if !p.CopyVideo {
+		args = append(args, enc.input...)
+	}
 	if start > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(start, 'f', 3, 64))
 	}
@@ -212,14 +220,7 @@ func hlsArgs(url string, start float64, p Plan, dir string) []string {
 		if height == 0 {
 			height = p.sourceHeight
 		}
-		filter := "format=yuv420p"
-		if p.Height > 0 {
-			filter = "scale=-2:" + strconv.Itoa(p.Height) + "," + filter
-		}
-		rate := maxRate(height)
-		args = append(args, "-vf", filter, "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-			"-maxrate", rate, "-bufsize", rate, "-profile:v", "high",
-			"-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%d)", SegmentSeconds))
+		args = append(args, enc.videoArgs(p.Height, maxRate(height))...)
 	}
 	if p.AudioIndex >= 0 {
 		if p.CopyAudio {
@@ -247,36 +248,66 @@ type Progress struct {
 	Out float64
 	// At is when the report arrived.
 	At time.Time
+	// Hardware names the video hardware interface the video is encoded
+	// with ("vaapi", "videotoolbox"...); "" when the processor does it or
+	// the video is copied.
+	Hardware string
 }
 
 // ConvertHLS converts the video at a loopback URL from start seconds into an
 // HLS playlist in dir, as p says (see hlsArgs), until ffmpeg finishes or ctx
 // ends; ending ctx kills the process. progress is called for each report.
 // There is no time limit: the caller owns the conversion's lifetime.
+//
+// Video is encoded on the machine's video hardware when it has some that
+// works (see hardware) and p allows it. A conversion that fails there
+// before it has made anything is started again on the processor: hardware
+// refuses some videos the trial did not, such as sizes it cannot take.
 func (t *Tools) ConvertHLS(ctx context.Context, url string, start float64, p Plan, dir string, progress func(Progress)) error {
 	if !t.Available() {
 		return ErrUnavailable
 	}
-	args := hlsArgs(url, start, p, dir)
+	if !p.CopyVideo && !p.Software {
+		if hw := t.hardware(); hw != nil {
+			made, err := t.runHLS(ctx, hlsArgs(url, start, p, dir, *hw), hw.name, progress)
+			if err == nil || made || ctx.Err() != nil {
+				return err
+			}
+			t.hwFailures.Add(1)
+		}
+	}
+	_, err := t.runHLS(ctx, hlsArgs(url, start, p, dir, x264), "", progress)
+	return err
+}
+
+// runHLS runs one ffmpeg conversion and reports whether it made any video
+// before it ended.
+func (t *Tools) runHLS(ctx context.Context, args []string, hardware string, progress func(Progress)) (made bool, err error) {
 	cmd := exec.CommandContext(ctx, t.ffmpeg, args...)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &limitedBuffer{max: 4 << 10}
 	cmd.Stderr = stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("ffmpeg: %w", err)
+		return false, fmt.Errorf("ffmpeg: %w", err)
 	}
-	readProgress(out, progress)
+	readProgress(out, func(p Progress) {
+		made = made || p.Out > 0
+		p.Hardware = hardware
+		if progress != nil {
+			progress(p)
+		}
+	})
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("ffmpeg: %w", ctx.Err())
+			return made, fmt.Errorf("ffmpeg: %w", ctx.Err())
 		}
-		return fmt.Errorf("ffmpeg: %v: %s", err, strings.TrimSpace(stderr.String()))
+		return made, fmt.Errorf("ffmpeg: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	return nil
+	return made, nil
 }
 
 // readProgress reads ffmpeg's -progress output until it ends.

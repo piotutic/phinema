@@ -24,7 +24,14 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /out/phinema ./cmd/phinema
 
 FROM alpine:3
-RUN apk add --no-cache ca-certificates ffmpeg \
+# ffmpeg converts video on the graphics chip through VA-API when the
+# container is given /dev/dri (see docker-compose.yml). The drivers: Mesa's
+# for AMD, and for Intel, which exist for x86-64 only, the current one, the
+# one for chips before Broadwell, and the Quick Sync runtime.
+RUN apk add --no-cache ca-certificates ffmpeg mesa-va-gallium \
+    && if [ "$(apk --print-arch)" = "x86_64" ]; then \
+         apk add --no-cache intel-media-driver libva-intel-driver onevpl-intel-gpu; \
+       fi \
     && adduser -D -u 1000 phinema \
     && mkdir /data && chown phinema /data
 COPY --from=build /out/phinema /usr/local/bin/phinema

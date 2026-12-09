@@ -89,6 +89,15 @@ var MaxConversions = declare(decl{
 	Env: "PHINEMA_MAX_CONVERSIONS",
 }, 2)
 
+// HardwareEncoding lets conversions encode on the machine's video hardware
+// (Intel, AMD, Nvidia or Apple) where ffmpeg can drive it.
+var HardwareEncoding = declare(decl{
+	Key: "playback.hardware_encoding", Type: typeBool, Group: groupPlayback,
+	Label: "Convert on the graphics chip",
+	Help:  "Uses the machine's video hardware to convert, when it has some that works, which keeps the processor free. Turn off if converted video looks wrong.",
+	Env:   "PHINEMA_HARDWARE_ENCODING",
+}, true)
+
 // Quality is the picture quality the player starts with. Below Original,
 // videos taller than it are converted to it.
 var Quality = declare(decl{

@@ -174,6 +174,7 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 	if err != nil {
 		return Info{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
+	plan.Software = !settings.Get(m.settings, settings.HardwareEncoding)
 	start := req.Start
 	if info.Duration > 0 {
 		start = min(start, max(0, info.Duration-1))
@@ -196,7 +197,13 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 	go func() {
 		defer m.wg.Done()
 		defer close(s.done)
-		err := m.tools.ConvertHLS(s.ctx, input, seek, plan, s.dir, s.progress)
+		var once sync.Once
+		err := m.tools.ConvertHLS(s.ctx, input, seek, plan, s.dir, func(p media.Progress) {
+			if p.Hardware != "" {
+				once.Do(func() { m.log.Info("converting on video hardware", "session", s.id, "hardware", p.Hardware) })
+			}
+			s.progress(p)
+		})
 		m.release()
 		if err != nil && s.ctx.Err() == nil {
 			m.log.Warn("conversion failed", "item", s.item, "session", s.id, "error", err)

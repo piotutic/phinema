@@ -105,7 +105,7 @@ func TestPlanConversion(t *testing.T) {
 
 func TestHLSArgs(t *testing.T) {
 	url := "http://127.0.0.1:1/stream/abc/0?session=s"
-	args := hlsArgs(url, 12.5, Plan{VideoIndex: 0, Height: 720, AudioIndex: 2, sourceHeight: 1080}, "/tmp/s")
+	args := hlsArgs(url, 12.5, Plan{VideoIndex: 0, Height: 720, AudioIndex: 2, sourceHeight: 1080}, "/tmp/s", x264)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"-ss 12.500 -i " + url,
@@ -121,12 +121,13 @@ func TestHLSArgs(t *testing.T) {
 			t.Errorf("args lack %q: %s", want, joined)
 		}
 	}
-	tagged := strings.Join(hlsArgs(url, 0, Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true, videoTag: "hvc1", experimental: true}, "/tmp/s"), " ")
+	tagged := strings.Join(hlsArgs(url, 0, Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true, videoTag: "hvc1", experimental: true}, "/tmp/s", x264), " ")
 	if !strings.Contains(tagged, "-c:v copy -tag:v hvc1") || !strings.Contains(tagged, "-c:a copy -strict experimental") {
 		t.Errorf("a copy of HEVC and FLAC: %s", tagged)
 	}
-	copied := hlsArgs(url, 0, Plan{CopyVideo: true, AudioIndex: -1}, "/tmp/s")
-	if slices.Contains(copied, "-ss") || slices.Contains(copied, "-c:a") || !slices.Contains(copied, "copy") {
+	copied := hlsArgs(url, 0, Plan{CopyVideo: true, AudioIndex: -1}, "/tmp/s", hardwareFor("linux", []string{"/dev/dri/renderD128"})[2])
+	// A copy has nothing for an encoder's device to do.
+	if slices.Contains(copied, "-ss") || slices.Contains(copied, "-c:a") || !slices.Contains(copied, "copy") || slices.Contains(copied, "-vaapi_device") {
 		t.Errorf("copy from the start: %v", copied)
 	}
 }

@@ -8,6 +8,16 @@ services:
       - "42069:42069/udp"
     volumes:
       - ./data:/data
+    # Convert video on the graphics chip (Intel or AMD) instead of the
+    # processor: give the container the chip, and the group that may use
+    # it. The group's number differs between systems; find yours with
+    #   getent group render | cut -d: -f3
+    # While a video is being converted, the player's stats say
+    # "(hardware)" when the chip does it.
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "104"
     # Settings can be changed in the web UI. A variable set here (non-empty)
     # pins its setting: the UI shows it but cannot change it.
     environment:

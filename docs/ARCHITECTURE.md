@@ -39,7 +39,8 @@ type of the torrent library appears in the interface.
 
 **media** owns ffprobe and ffmpeg: arguments, timeouts and process limits
 (`Tools`, one shared by `library` and `convert`, built in `cmd/phinema`),
-`Parse`, `DirectPlay`, `PlanConversion`, `Sidecars`, `Extract` (live
+`Parse`, `DirectPlay`, `PlanConversion`, `ConvertHLS` (which picks the
+hardware encoder, see `hw.go`), `Sidecars`, `Extract` (live
 subtitle extraction), `Thumbnail` and `ReadCues`. Rule: no other package
 builds an ffmpeg command line. Because there is one `Tools`, its limits are
 shared: the two ffprobe slots serve both media-info probes and the keyframe
@@ -158,7 +159,8 @@ make a failure go away.
 
 A declared setting is an exported variable, so the "Add a setting" recipe
 raises the `settings` budget by one: that is the one raise that needs no
-backlog step, only the setting named in the commit (`Preload`, 32 to 33).
+backlog step, only the setting named in the commit (`Preload` and `HardwareEncoding`,
+32 to 34).
 
 The budgets were re-measured once, after the fix lanes merged, because those
 lanes added interface other packages use (`library` 59 to 63, `store` 51 to

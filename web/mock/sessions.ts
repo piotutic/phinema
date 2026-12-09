@@ -47,6 +47,7 @@ export class MockSessions {
       video: copyVideo ? "copy" : "transcode",
       audio: !audio ? "none" : audio.codec === "aac" ? "copy" : "transcode",
       height: !copyVideo && h > 0 && (v?.height ?? 0) > h ? h : null,
+      hardware: null,
       state: "starting", ready: false, from, to: from, slow: null, error: null,
     };
     this.all.set(id, { session, createdAt: Date.now(), duration: media.duration ?? 0 });

@@ -19,9 +19,12 @@ type sessionJSON struct {
 	Video string  `json:"video"` // "copy" or "transcode"
 	Audio string  `json:"audio"` // "copy", "transcode" or "none"
 	// Height is the height a transcode is capped to; null keeps the source's.
-	Height *int   `json:"height"`
-	State  string `json:"state"` // "starting", "running", "done" or "failed"
-	Ready  bool   `json:"ready"`
+	Height *int `json:"height"`
+	// Hardware is the video hardware a transcode runs on, such as "vaapi";
+	// null on the processor.
+	Hardware *string `json:"hardware"`
+	State    string  `json:"state"` // "starting", "running", "done" or "failed"
+	Ready    bool    `json:"ready"`
 	// From and To bound what can be played without a new session.
 	From float64 `json:"from"`
 	To   float64 `json:"to"`
@@ -35,6 +38,7 @@ func toSessionJSON(in convert.Info) sessionJSON {
 		ID: in.ID, ItemID: in.Item, PlaylistURL: fmt.Sprintf("/api/sessions/%s/index.m3u8", in.ID),
 		Start: in.Start, Video: in.Video, Audio: in.Audio, State: in.State, Ready: in.Ready,
 		From: in.From, To: in.To, Slow: nonEmpty(in.Slow), Error: nonEmpty(in.Error),
+		Hardware: nonEmpty(in.Hardware),
 	}
 	if in.Height > 0 {
 		out.Height = &in.Height
