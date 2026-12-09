@@ -173,8 +173,8 @@ applies to every raise.
 
 Swarm health is a feature, not a backlog step, and added interface other
 packages call: `store` 56 to 58 (`SetSwarm`, `SetSpeed`) and `engine` 29 to
-30 (`Swarm`). A feature that needs a new exported name raises the budget in
-the commit that adds the name, and names it in the commit message.
+30 (`Swarm`). The owner approved this raise as a one-off decision; it is
+not a rule for later features.
 
 ## Conventions
 
