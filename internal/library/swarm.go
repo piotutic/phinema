@@ -3,6 +3,7 @@ package library
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -145,7 +146,13 @@ func (l *Library) swarmLoop() {
 			// Read when handled, so an ask for a torrent since deleted, or
 			// checked since it was asked for, is nothing.
 			t, err := l.store.Torrent(h)
-			if err != nil || now()-t.SwarmAt < int64(swarmStale.Seconds()) {
+			if err != nil {
+				if !errors.Is(err, store.ErrNotFound) {
+					l.log.Warn("could not read a torrent to check", "infoHash", h, "error", err)
+				}
+				continue
+			}
+			if now()-t.SwarmAt < int64(swarmStale.Seconds()) {
 				continue
 			}
 			l.checkSwarm(t)

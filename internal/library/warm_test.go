@@ -211,10 +211,9 @@ func TestPreloadOff(t *testing.T) {
 // Making room for a warm-up deletes the oldest download that may go: not a
 // kept one, not one that is itself being kept ready.
 func TestMakeRoom(t *testing.T) {
-	clock := time.Now()
-	timeNow = func() time.Time { return clock }
+	clock := clockAhead(t)
 	bytesPerGB = 1 << 20
-	t.Cleanup(func() { timeNow, bytesPerGB = time.Now, 1<<30 })
+	t.Cleanup(func() { bytesPerGB = 1 << 30 })
 
 	tests := []struct {
 		name    string
@@ -261,9 +260,9 @@ func TestMakeRoom(t *testing.T) {
 				return Item{}
 			}
 			older := add("Night.of.the.Living.Dead.1968.mp4", 31, 1_500_000)
-			clock = clock.Add(time.Hour)
+			clock.Add(int64(time.Hour))
 			newer := add("Sintel.2010.mp4", 32, 1_200_000)
-			clock = clock.Add(time.Hour) // past the just-watched window
+			clock.Add(int64(time.Hour)) // past the just-watched window
 			if tt.prepare != nil {
 				tt.prepare(s, older, newer)
 			}

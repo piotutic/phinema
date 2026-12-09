@@ -1,6 +1,7 @@
 package library
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -66,11 +67,29 @@ func (l *Library) Item(id int64) (Item, error) {
 	if err != nil {
 		return Item{}, mapErr(err)
 	}
-	torrents, err := l.store.Torrents()
+	torrents, err := l.torrentsOf([]store.Item{it})
 	if err != nil {
 		return Item{}, mapErr(err)
 	}
-	return withStats(it, l.engine.Stats(), nextEpisodes(all), byInfoHash(torrents)), nil
+	return withStats(it, l.engine.Stats(), nextEpisodes(all), torrents), nil
+}
+
+// torrentsOf reads the torrents of its, keyed by info hash, one read per
+// torrent rather than every torrent with its metainfo. A torrent not found
+// is the zero Torrent, so its items read as never checked.
+func (l *Library) torrentsOf(its []store.Item) (map[string]store.Torrent, error) {
+	out := map[string]store.Torrent{}
+	for _, it := range its {
+		if _, ok := out[it.InfoHash]; ok {
+			continue
+		}
+		t, err := l.store.Torrent(it.InfoHash)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		out[it.InfoHash] = t
+	}
+	return out, nil
 }
 
 // byInfoHash keys torrents by info hash, for withStats.

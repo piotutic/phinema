@@ -69,6 +69,10 @@ func TestItemsCarryHealth(t *testing.T) {
 	if it.Health != "good" || it.Seeders != 41 || it.SwarmAt != 1000 {
 		t.Fatalf("after a check: %+v", it)
 	}
+	d, err := s.lib.Title(it.TitleID)
+	if err != nil || len(d.Items) != 1 || d.Items[0].Health != "good" {
+		t.Fatalf("Title items after a check: %+v, %v", d.Items, err)
+	}
 	s.readAll(t, seed, 0)
 	if it = s.items(t)[0]; it.Health != "ready" {
 		t.Fatalf("once on disk: %q, want ready", it.Health)
@@ -153,14 +157,22 @@ func TestSwarmCheckRecordsAnAttemptWithoutAnAnswer(t *testing.T) {
 	}
 }
 
-func TestOpeningATitleChecksItAgainWhenStale(t *testing.T) {
-	asks := answer(t, 41, 7, true)
-	// The clock is moved while the loop reads it, so through an atomic; it is
-	// set back after the library is closed (cleanups run last first).
+// clockAhead makes the clock run ahead of real time by what the returned
+// offset holds, in nanoseconds. Call it before opening the library: the
+// swarm loop reads the clock on its own goroutine, so the offset is an
+// atomic, and the clock is set back after the library is closed (cleanups
+// run last first).
+func clockAhead(t *testing.T) *atomic.Int64 {
 	var ahead atomic.Int64
 	old := timeNow
 	timeNow = func() time.Time { return old().Add(time.Duration(ahead.Load())) }
 	t.Cleanup(func() { timeNow = old })
+	return &ahead
+}
+
+func TestOpeningATitleChecksItAgainWhenStale(t *testing.T) {
+	asks := answer(t, 41, 7, true)
+	ahead := clockAhead(t)
 	s := open(t, t.TempDir())
 	addSeeded(t, s)
 	eventually(t, "the first check is stored", func() bool { return s.items(t)[0].SwarmAt > 0 })

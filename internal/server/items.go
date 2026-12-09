@@ -44,9 +44,11 @@ type itemJSON struct {
 	// unavailable or unknown.
 	Health string `json:"health"`
 	// Seeders is null until a tracker has answered.
-	Seeders *int  `json:"seeders"`
+	Seeders *int `json:"seeders"`
+	// SwarmAt is when trackers were last asked, in Unix seconds; 0 for never.
 	SwarmAt int64 `json:"swarmCheckedAt"`
-	Speed   int64 `json:"speed"`
+	// Speed is the last download speed in bytes per second; 0 when unknown.
+	Speed int64 `json:"speed"`
 }
 
 type pendingJSON struct {

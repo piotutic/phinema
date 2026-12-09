@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,8 +112,8 @@ func TestTrackersOf(t *testing.T) {
 }
 
 func TestSwarmAsksNobodyWhenOffline(t *testing.T) {
-	asked := false
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	var asked atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Store(true) }))
 	t.Cleanup(srv.Close)
 	e, err := New(Config{DataDir: t.TempDir(), Offline: true})
 	if err != nil {
@@ -120,7 +121,7 @@ func TestSwarmAsksNobodyWhenOffline(t *testing.T) {
 	}
 	t.Cleanup(e.Close)
 	magnet := "magnet:?xt=urn:btih:" + hash + "&tr=" + url.QueryEscape(srv.URL+"/announce")
-	if _, _, ok := e.Swarm(context.Background(), hash, magnet, nil); ok || asked {
-		t.Fatalf("offline: ok = %v, asked = %v; want false, false", ok, asked)
+	if _, _, ok := e.Swarm(context.Background(), hash, magnet, nil); ok || asked.Load() {
+		t.Fatalf("offline: ok = %v, asked = %v; want false, false", ok, asked.Load())
 	}
 }

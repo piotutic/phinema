@@ -10,7 +10,10 @@ func TestSwarmIsStoredOnTheTorrent(t *testing.T) {
 	if err := s.AddTorrent(Torrent{InfoHash: "aa", Name: "A", AddedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := s.Torrent("aa")
+	got, err := s.Torrent("aa")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Seeders != 0 || got.Leechers != 0 || got.SwarmAt != 0 || got.Speed != 0 {
 		t.Fatalf("new torrent = %+v, want no swarm data", got)
 	}
@@ -20,13 +23,19 @@ func TestSwarmIsStoredOnTheTorrent(t *testing.T) {
 	if err := s.SetSpeed("aa", 4<<20); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = s.Torrent("aa")
+	if got, err = s.Torrent("aa"); err != nil {
+		t.Fatal(err)
+	}
 	if got.Seeders != 41 || got.Leechers != 7 || got.SwarmAt != 1000 || got.Speed != 4<<20 {
 		t.Fatalf("after a check = %+v", got)
 	}
 	// A check without an answer keeps the speed.
-	s.SetSwarm("aa", -1, 0, 2000)
-	got, _ = s.Torrent("aa")
+	if err := s.SetSwarm("aa", -1, 0, 2000); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.Torrent("aa"); err != nil {
+		t.Fatal(err)
+	}
 	if got.Seeders != -1 || got.SwarmAt != 2000 || got.Speed != 4<<20 {
 		t.Fatalf("after a check without an answer = %+v", got)
 	}
