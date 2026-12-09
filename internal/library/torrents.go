@@ -96,6 +96,7 @@ func (l *Library) adopt(meta engine.Meta) error {
 	}
 	l.meta.Wake()
 	l.warmNow()
+	l.askSwarm(meta.InfoHash)
 	return nil
 }
 

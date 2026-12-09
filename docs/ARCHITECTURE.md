@@ -61,8 +61,11 @@ through its `Source` interface, which `library` implements.
 **library** owns the catalogue: torrents and files, how files become titles,
 progress, thumbnails, cache eviction, media info, subtitles and previews,
 and what is downloaded ahead of time: the buffer in front of a stream and
-the warming of what is likely to be played next (`warm.go`). It alone ties
-`store`, `engine`, `media` and `metadata` together.
+the warming of what is likely to be played next (`warm.go`), and how soon
+each item would start: seeder counts asked of trackers in the background,
+the speed of the last download, and the health they add up to
+(`swarm.go`). It alone ties `store`, `engine`, `media` and `metadata`
+together.
 
 **server** is the HTTP layer: routes, JSON shapes, the stream endpoint, the
 host and origin guard, the embedded UI. Rule: a handler turns the request

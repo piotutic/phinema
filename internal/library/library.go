@@ -108,6 +108,8 @@ type Library struct {
 	warmStop   context.CancelFunc  // stops the warm-up under way
 	warmFailed map[int64]time.Time // when an item's warm-up last failed
 	warmKeep   map[string]bool     // torrents of what is being kept ready
+
+	swarmAsk chan string // torrents to check soon (see swarm.go)
 }
 
 // Status is a summary for the settings screen.
@@ -156,6 +158,8 @@ func New(opts Options) *Library {
 		warmWake:   make(chan struct{}, 1),
 		warmSoon:   make(chan struct{}, 1),
 		warmFailed: map[int64]time.Time{},
+
+		swarmAsk: make(chan string, swarmAsks),
 	}
 	settings.Watch(l.settings, settings.CacheLimitGB, func(float64) { l.evict() })
 	settings.Watch(l.settings, settings.Preload, func(int) { l.warmNow() })
@@ -178,10 +182,11 @@ func (l *Library) SetLoopback(base string) {
 
 // Start gives items from before titles existed their titles, reads the file
 // names read by an older parser again (see heal), reloads known torrents
-// into the engine and starts the eviction loop and the warming of what is
-// likely to be played next (see warm.go). Torrents with data on disk are
-// loaded so they keep seeding; ones that were evicted stay unloaded until
-// they are played or warmed again.
+// into the engine and starts the eviction loop, the warming of what is
+// likely to be played next (see warm.go) and the checks of the swarms (see
+// swarm.go). Torrents with data on disk are loaded so they keep seeding;
+// ones that were evicted stay unloaded until they are played or warmed
+// again.
 func (l *Library) Start() error {
 	n, err := l.store.AssignTitles(metadata.Normalize, now())
 	if err != nil {
@@ -223,6 +228,9 @@ func (l *Library) Start() error {
 	l.wg.Add(1)
 	go l.warmLoop()
 	l.wakeWarm()
+
+	l.wg.Add(1)
+	go l.swarmLoop()
 
 	l.wg.Add(1)
 	go func() {

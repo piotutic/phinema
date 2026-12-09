@@ -204,8 +204,16 @@ func (l *Library) Title(id int64) (TitleDetail, error) {
 	if t.Kind == store.Show {
 		d.Seasons = seasons(episodes, d.Items)
 	}
-	// Its page is open: have what Play would start ready.
+	// Its page is open: have what Play would start ready, and the health of
+	// its items from recent seeder counts.
 	l.warmTitle(id)
+	asked := map[string]bool{}
+	for _, it := range d.Items {
+		if !asked[it.InfoHash] {
+			asked[it.InfoHash] = true
+			l.askSwarm(it.InfoHash)
+		}
+	}
 	return d, nil
 }
 
