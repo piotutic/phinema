@@ -167,6 +167,11 @@ lanes added interface other packages use (`library` 59 to 63, `store` 51 to
 57, `media` 44 to 50, `metadata` 44 to 46). From then on the rule above
 applies to every raise.
 
+Swarm health is a feature, not a backlog step, and added interface other
+packages call: `store` 56 to 58 (`SetSwarm`, `SetSpeed`) and `engine` 29 to
+30 (`Swarm`). A feature that needs a new exported name raises the budget in
+the commit that adds the name, and names it in the commit message.
+
 ## Conventions
 
 - **Names.** Go: packages are short nouns for what they own, files are named

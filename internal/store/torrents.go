@@ -11,6 +11,14 @@ type Torrent struct {
 	// ParsedWith is the version of the file name parser that read its files
 	// (see SetParsed); 0 for none.
 	ParsedWith int
+	// Seeders and Leechers are what its trackers last said (see SetSwarm);
+	// Seeders is -1 when that check got no answer. SwarmAt is when it was
+	// checked, 0 for never.
+	Seeders, Leechers int
+	SwarmAt           int64
+	// Speed is how fast it last downloaded, in bytes per second; 0 when
+	// unknown.
+	Speed int64
 }
 
 // AddTorrent records a torrent. An existing row keeps its data; a magnet is
@@ -32,6 +40,22 @@ func (s *Store) SetTorrentMeta(infoHash, name string, metaInfo []byte) error {
 	return err
 }
 
+// SetSwarm records what a torrent's trackers said of its swarm at a time;
+// seeders is -1 when they gave no answer. A torrent deleted meanwhile is no
+// error: there is nothing left to record.
+func (s *Store) SetSwarm(infoHash string, seeders, leechers int, at int64) error {
+	_, err := s.db.Exec(`UPDATE torrents SET seeders = ?, leechers = ?, swarm_at = ? WHERE infohash = ?`,
+		seeders, leechers, at, infoHash)
+	return err
+}
+
+// SetSpeed records how fast a torrent last downloaded, in bytes per second.
+// Like SetSwarm, it ignores a torrent deleted meanwhile.
+func (s *Store) SetSpeed(infoHash string, speed int64) error {
+	_, err := s.db.Exec(`UPDATE torrents SET speed = ? WHERE infohash = ?`, speed, infoHash)
+	return err
+}
+
 // Torrent returns one torrent.
 func (s *Store) Torrent(infoHash string) (Torrent, error) {
 	ts, err := s.torrents(`WHERE infohash = ?`, infoHash)
@@ -50,7 +74,8 @@ func (s *Store) Torrents() ([]Torrent, error) {
 }
 
 func (s *Store) torrents(where string, args ...any) ([]Torrent, error) {
-	rows, err := s.db.Query(`SELECT infohash, name, magnet, metainfo, added_at, parsed_with FROM torrents `+where, args...)
+	rows, err := s.db.Query(`SELECT infohash, name, magnet, metainfo, added_at, parsed_with,
+		seeders, leechers, swarm_at, speed FROM torrents `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +83,8 @@ func (s *Store) torrents(where string, args ...any) ([]Torrent, error) {
 	var out []Torrent
 	for rows.Next() {
 		var t Torrent
-		if err := rows.Scan(&t.InfoHash, &t.Name, &t.Magnet, &t.MetaInfo, &t.AddedAt, &t.ParsedWith); err != nil {
+		if err := rows.Scan(&t.InfoHash, &t.Name, &t.Magnet, &t.MetaInfo, &t.AddedAt, &t.ParsedWith,
+			&t.Seeders, &t.Leechers, &t.SwarmAt, &t.Speed); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
