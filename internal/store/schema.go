@@ -114,6 +114,13 @@ ALTER TABLE torrents ADD COLUMN parsed_with INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE items ADD COLUMN user_set INTEGER NOT NULL DEFAULT 0;`,
 	// 6: facts about the database itself, such as where its backup is.
 	`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+	// 7: what a torrent's trackers last said of its swarm, and how fast it
+	// last downloaded.
+	`
+ALTER TABLE torrents ADD COLUMN seeders  INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE torrents ADD COLUMN leechers INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE torrents ADD COLUMN swarm_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE torrents ADD COLUMN speed    INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // migrate applies the steps a database has not had yet, each in its own

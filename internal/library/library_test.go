@@ -386,11 +386,10 @@ func TestRestartKeepsLibraryProgressAndCache(t *testing.T) {
 }
 
 func TestEviction(t *testing.T) {
-	clock := time.Now()
-	timeNow = func() time.Time { return clock }
+	clock := clockAhead(t)
 	// Cache limits in MiB rather than GiB, to keep the test data small.
 	bytesPerGB = 1 << 20
-	t.Cleanup(func() { timeNow, bytesPerGB = time.Now, 1<<30 })
+	t.Cleanup(func() { bytesPerGB = 1 << 30 })
 
 	oldData := testutil.RandomBytes(6, 1_500_000)
 	newData := testutil.RandomBytes(7, 1_200_000)
@@ -418,7 +417,7 @@ func TestEviction(t *testing.T) {
 	if err := s.lib.SetProgress(oldItem.ID, 100, 5000); err != nil {
 		t.Fatal(err)
 	}
-	clock = clock.Add(time.Hour)
+	clock.Add(int64(time.Hour))
 	newItem := add(newSeed, newData)
 	if err := s.lib.SetProgress(newItem.ID, 100, 5000); err != nil {
 		t.Fatal(err)
@@ -451,7 +450,7 @@ func TestEviction(t *testing.T) {
 	}
 
 	// An open stream protects a torrent even after the recent-watch window.
-	clock = clock.Add(time.Hour)
+	clock.Add(int64(time.Hour))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	stream, err := s.lib.Open(ctx, newItem.InfoHash, newItem.FileIndex, false)

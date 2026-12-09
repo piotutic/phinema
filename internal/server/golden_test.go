@@ -19,7 +19,7 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata/go
 
 // clockKeys hold clock times, which change from run to run. Their values
 // are replaced, so the files pin the rest of the JSON exactly.
-var clockKeys = []string{"addedAt", "updatedAt"}
+var clockKeys = []string{"addedAt", "updatedAt", "swarmCheckedAt"}
 
 // golden compares a JSON response with testdata/golden/<name>.json. Keys are
 // compared sorted, so only the content counts, not the order of fields.

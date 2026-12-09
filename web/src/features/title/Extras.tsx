@@ -1,9 +1,12 @@
 import type { CastMember, Item, TitleDetail } from "../../shared/api/library";
 import { Art } from "../../shared/ui/Art";
 import { Progress } from "../../shared/ui/Cards";
+import { HealthBadge } from "../../shared/ui/Health";
 import { Icon } from "../../shared/ui/Icons";
 import { fileName, formatRemaining, formatSize, percent, plural, resolutionOf } from "../../shared/lib/format";
+import { healthBadge } from "../../shared/lib/health";
 import { fraction, isInProgress, isWatched } from "../../shared/lib/progress";
+import { playTarget } from "../../shared/lib/titles";
 import { href } from "../../shared/nav/router";
 
 /** A movie's files when there is more than one: pick which to play. */
@@ -22,6 +25,8 @@ export function Versions({ items }: { items: Item[] }) {
                 <span className="version-name">{fileName(it.path)}</span>
                 <span className="version-meta">
                   {formatSize(it.size)} · {percent(it.cached, it.size)}% on disk
+                  {healthBadge(it, Date.now() / 1000) && " · "}
+                  <HealthBadge item={it} />
                   {state && ` · ${state}`}
                 </span>
                 <Icon name="play" />
@@ -82,8 +87,9 @@ export function Facts({ detail, items, metadataOff }: { detail: TitleDetail; ite
   const size = items.reduce((n, i) => n + i.size, 0);
   const cached = items.reduce((n, i) => n + i.cached, 0);
   const kept = items.length > 0 && items.every((i) => i.pinned);
-  const peers = items.reduce((n, i) => n + i.peers, 0);
   const only = items.length === 1 ? items[0] : undefined;
+  const target = playTarget(detail, items);
+  const sharing = target ? healthBadge(target.item, Date.now() / 1000) : null;
   return (
     <section className="detail-section" aria-labelledby="facts-heading">
       <h2 id="facts-heading">Files</h2>
@@ -94,8 +100,14 @@ export function Facts({ detail, items, metadataOff }: { detail: TitleDetail; ite
         </dd>
         <dt>On disk</dt>
         <dd>
-          {formatSize(cached)} cached ({percent(cached, size)}%){peers > 0 && ` · ${plural(peers, "peer")}`}
+          {formatSize(cached)} cached ({percent(cached, size)}%)
         </dd>
+        {sharing && (
+          <>
+            <dt>Sharing</dt>
+            <dd>{sharing.detail ? `${sharing.text} · ${sharing.detail}` : sharing.text}</dd>
+          </>
+        )}
         <dt>Kept</dt>
         <dd>{kept ? "Yes, never cleared from the cache" : "No, may be cleared when the cache is full"}</dd>
         <dt>Details</dt>

@@ -115,6 +115,40 @@
   border-radius: 0.3rem;
   padding: 0.15rem 0.4rem;
 }
+/* How soon a video would start. The tone sets the colour; the words say it. */
+.health {
+  justify-self: start;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.health-ready {
+  color: var(--good);
+}
+.health-slow {
+  color: var(--accent);
+}
+.health-unavailable {
+  color: var(--danger);
+}
+.health-good,
+.health-checking {
+  color: var(--muted);
+}
+/* Top left, opposite the "Series" badge; the ring shows on any poster. */
+.health-dot {
+  position: absolute;
+  left: 0.6rem;
+  top: 0.6rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6);
+}
+/* Generated art puts the year where the dot sits: move it past the dot. */
+.card:has(.health-dot) .art-kicker {
+  left: 1.7rem;
+}
 .card-left {
   position: absolute;
   left: 0.85rem;

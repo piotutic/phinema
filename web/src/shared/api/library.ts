@@ -5,12 +5,25 @@ import { enc, json, jsonBody, request } from "./client";
 
 export type Progress = { position: number; duration: number; updatedAt: number };
 
+/**
+ * How quickly an item would start: its start is on disk, the swarm is healthy,
+ * slow, empty, or not known yet.
+ */
+export type Health = "ready" | "good" | "slow" | "unavailable" | "unknown";
+
 export type Item = {
   id: number;
   infoHash: string;
   fileIndex: number;
   title: string;
   year: number | null;
+  health: Health;
+  /** null when no tracker has answered; 0 means nobody is seeding. */
+  seeders: number | null;
+  /** Unix seconds of the last tracker check; 0 for never. */
+  swarmCheckedAt: number;
+  /** Bytes per second of the last real download; 0 when unknown. */
+  speed: number;
   kind: "movie" | "episode";
   season: number | null;
   episode: number | null;

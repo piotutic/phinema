@@ -33,7 +33,8 @@ behind typed methods on `Store`. No other package writes SQL.
 
 **engine** owns the BitTorrent client: storage, rate limits, peers.
 Interface: `AddMagnet`, `AddTorrentFile`, `WaitMeta`, `Open`/`OpenCached`,
-`Stats`, `FileRanges`, `Purge`; for seeders in tests and `cmd/devseed`,
+`Stats`, `FileRanges`, `Swarm` (what a torrent's trackers say of its seeders,
+loaded or not), `Purge`; for seeders in tests and `cmd/devseed`,
 `Port` and `Connect` (a `Flat` engine checks its files as it adds them). No
 type of the torrent library appears in the interface.
 
@@ -60,8 +61,11 @@ through its `Source` interface, which `library` implements.
 **library** owns the catalogue: torrents and files, how files become titles,
 progress, thumbnails, cache eviction, media info, subtitles and previews,
 and what is downloaded ahead of time: the buffer in front of a stream and
-the warming of what is likely to be played next (`warm.go`). It alone ties
-`store`, `engine`, `media` and `metadata` together.
+the warming of what is likely to be played next (`warm.go`), and how soon
+each item would start: seeder counts asked of trackers in the background,
+the speed of the last download, and the health they add up to
+(`swarm.go`). It alone ties `store`, `engine`, `media` and `metadata`
+together.
 
 **server** is the HTTP layer: routes, JSON shapes, the stream endpoint, the
 host and origin guard, the embedded UI. Rule: a handler turns the request
@@ -166,6 +170,11 @@ The budgets were re-measured once, after the fix lanes merged, because those
 lanes added interface other packages use (`library` 59 to 63, `store` 51 to
 57, `media` 44 to 50, `metadata` 44 to 46). From then on the rule above
 applies to every raise.
+
+Swarm health is a feature, not a backlog step, and added interface other
+packages call: `store` 56 to 58 (`SetSwarm`, `SetSpeed`) and `engine` 29 to
+30 (`Swarm`). The owner approved this raise as a one-off decision; it is
+not a rule for later features.
 
 ## Conventions
 

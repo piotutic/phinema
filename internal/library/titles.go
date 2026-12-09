@@ -189,18 +189,34 @@ func (l *Library) Title(id int64) (TitleDetail, error) {
 	if err != nil {
 		return TitleDetail{}, mapErr(err)
 	}
-	stats := l.engine.Stats()
-	next := nextEpisodes(items)
+	var own []store.Item
 	for _, it := range items {
 		if it.TitleID == id {
-			d.Items = append(d.Items, withStats(it, stats, next))
+			own = append(own, it)
 		}
+	}
+	torrents, err := l.torrentsOf(own)
+	if err != nil {
+		return TitleDetail{}, mapErr(err)
+	}
+	stats := l.engine.Stats()
+	next := nextEpisodes(items)
+	for _, it := range own {
+		d.Items = append(d.Items, withStats(it, stats, next, torrents))
 	}
 	if t.Kind == store.Show {
 		d.Seasons = seasons(episodes, d.Items)
 	}
-	// Its page is open: have what Play would start ready.
+	// Its page is open: have what Play would start ready, and the health of
+	// its items from recent seeder counts.
 	l.warmTitle(id)
+	asked := map[string]bool{}
+	for _, it := range d.Items {
+		if !asked[it.InfoHash] {
+			asked[it.InfoHash] = true
+			l.askSwarm(it.InfoHash)
+		}
+	}
 	return d, nil
 }
 
