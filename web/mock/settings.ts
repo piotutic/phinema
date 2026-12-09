@@ -36,6 +36,8 @@ const defs: Def[] = [
     options: [{ value: "original", label: "Original" }, { value: "1080p", label: "1080p" }, { value: "720p", label: "720p" }, { value: "480p", label: "480p" }] },
   { group: "cache", key: "cache.limit_gb", type: "number", label: "Cache limit", unit: "GB", min: 1, default: 20, env: "PHINEMA_CACHE_LIMIT_GB",
     help: "Past this size, the least recently watched items leave the disk. They stay in your library." },
+  { group: "cache", key: "cache.preload", type: "int", label: "Keep ready to play", min: 0, max: 10, step: 1, default: 3, env: "PHINEMA_PRELOAD",
+    help: "Downloads the first minutes of this many next episodes and newest unwatched titles ahead of time, so they start at once. 0 is off." },
   { group: "metadata", key: "metadata.tmdb_key", type: "secret", label: "TMDB API key", env: "PHINEMA_TMDB_KEY",
     help: "Fetches posters, descriptions and cast. Sends the titles in your library to TMDB. Free key at themoviedb.org." },
   { group: "metadata", key: "metadata.language", type: "string", label: "Metadata language", default: "en-US", env: "PHINEMA_METADATA_LANGUAGE",

@@ -80,7 +80,9 @@ func startApp(t *testing.T, tools bool, env ...string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UpdateSettings(map[string]*string{"server.allowed_hosts": ptr("media.example.org")}); err != nil {
+	// Warming is off: it downloads in the background whenever it likes,
+	// which tests of what is on disk and of who is streaming cannot have.
+	if err := db.UpdateSettings(map[string]*string{"server.allowed_hosts": ptr("media.example.org"), "cache.preload": ptr("0")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.Load(db, slog.New(slog.DiscardHandler)); err != nil {

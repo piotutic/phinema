@@ -292,6 +292,7 @@ func (l *Library) forgetMedia(id int64) {
 	l.mu.Lock()
 	runs := slices.Clone(l.live[id])
 	delete(l.probeFailed, id)
+	delete(l.warmFailed, id)
 	for k := range l.noPreview {
 		if k.item == id {
 			delete(l.noPreview, k)

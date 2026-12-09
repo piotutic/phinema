@@ -174,5 +174,7 @@ func (l *Library) SetProgress(id int64, position, duration float64) error {
 	if it.ThumbAt == 0 && position >= min(thumbAfter, duration/2) {
 		l.makeThumb(it, position)
 	}
+	// Someone is watching: the episodes after this one are next.
+	l.wakeWarm()
 	return nil
 }

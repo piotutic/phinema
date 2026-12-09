@@ -170,7 +170,8 @@ func (l *Library) Titles() ([]Title, error) {
 	return out, nil
 }
 
-// Title returns one title in full.
+// Title returns one title in full, and has what its Play button would
+// start made ready ahead of time (see warm.go).
 func (l *Library) Title(id int64) (TitleDetail, error) {
 	t, err := l.store.Title(id)
 	if err != nil {
@@ -198,6 +199,8 @@ func (l *Library) Title(id int64) (TitleDetail, error) {
 	if t.Kind == store.Show {
 		d.Seasons = seasons(episodes, d.Items)
 	}
+	// Its page is open: have what Play would start ready.
+	l.warmTitle(id)
 	return d, nil
 }
 

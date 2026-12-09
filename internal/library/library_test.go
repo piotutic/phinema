@@ -54,6 +54,11 @@ func open(t *testing.T, root string) *stack {
 	if err := cfg.Load(db, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
+	// Warming downloads in the background whenever it likes, which the
+	// tests of what is on disk cannot have; the warming tests turn it on.
+	if err := cfg.Update(map[string]json.RawMessage{"cache.preload": json.RawMessage("0")}); err != nil {
+		t.Fatal(err)
+	}
 	// No TMDB key is set, so metadata makes no requests.
 	meta := metadata.New(metadata.Options{Store: db, Settings: cfg, Dir: filepath.Join(dbDir, "metadata")})
 	lib := New(Options{Store: db, Engine: eng, Metadata: meta, ThumbDir: dbDir, MediaDir: filepath.Join(dbDir, "media"), Settings: cfg})
