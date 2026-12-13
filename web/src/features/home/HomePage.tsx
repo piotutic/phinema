@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type WheelEvent } from "react";
 import type { Item, Library, Title } from "../../shared/api/library";
 import { Backdrop } from "../../shared/ui/Art";
 import { ResumeCard, SeeAllCard, TitleCard } from "../../shared/ui/Cards";
@@ -91,6 +91,17 @@ function Home({ library }: { library: Library }) {
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
+  // Home is a fixed screen and only the rows scroll, so a wheel over the hero
+  // or backdrop would do nothing: pass it on to the rows. Over the rows the
+  // browser scrolls them itself.
+  const onWheel = useCallback((e: WheelEvent) => {
+    const el = rowsRef.current;
+    // Ctrl+wheel and a trackpad pinch are the browser's zoom, not a scroll.
+    if (!el || e.ctrlKey || el.contains(e.target as Node) || e.deltaY === 0) return;
+    const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? el.clientHeight : 1;
+    el.scrollBy({ top: e.deltaY * unit });
+  }, []);
+
   useBackHandler(() => {
     const el = rowsRef.current;
     const active = document.activeElement;
@@ -110,7 +121,7 @@ function Home({ library }: { library: Library }) {
   });
 
   return (
-    <div className={compact ? "home compact" : "home"} onFocus={onFocus}>
+    <div className={compact ? "home compact" : "home"} onFocus={onFocus} onWheel={onWheel}>
       {hero && <Backdrop key={hero.key} urls={hero.backdrops} name={hero.name} />}
       {hero && <Hero hero={hero} />}
       <div className="home-rows" ref={rowsRef} data-nav-reveal="manual">
