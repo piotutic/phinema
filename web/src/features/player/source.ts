@@ -228,6 +228,7 @@ export class Source {
       s = await api.startSession(this.o.itemId, {
         start: at, audio: target.audio, quality: target.quality, replace: this.session?.id ?? null,
         plays: this.copies ? sessionCodecs(this.o.video, nativeHls(this.o.video)) : [],
+        native: nativeHls(this.o.video),
       });
       this.session = s;
     } catch (err) {

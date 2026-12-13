@@ -64,6 +64,10 @@ type Plan struct {
 	// Software keeps a transcode on the processor even where the machine
 	// has video hardware for it.
 	Software bool
+	// Separate writes picture and sound as separate streams under a
+	// multivariant playlist, for Apple's player (see hlsArgs). It needs
+	// audio and is ignored without.
+	Separate bool
 	// sourceHeight sets the bit rate cap of a transcode at original quality.
 	sourceHeight int
 	// videoTag is the sample entry a copied video stream is written with,
@@ -191,6 +195,13 @@ func maxRate(height int) string {
 // playlist with fragmented MP4 segments in dir: index.m3u8, init.mp4 and
 // seg<n>.m4s from 0. Progress goes to standard output as key=value lines.
 //
+// With p.Separate and audio, picture and sound are separate streams
+// instead: dir holds the multivariant index.m3u8, which names them, and a
+// folder for each, video/ and audio/, with its own index.m3u8,
+// init_<stream>.mp4 and seg<n>.m4s. Apple's player refuses fragmented MP4
+// segments that carry both: it loads the first again and again and never
+// plays.
+//
 // Video that is not copied is encoded with enc. Seeking is on the input.
 // Re-encoded streams start exactly at start;
 // copied video starts at the keyframe at or before it, so callers that copy
@@ -234,10 +245,19 @@ func hlsArgs(url string, start float64, p Plan, dir string, enc encoder) []strin
 			args = append(args, "-c:a", "aac", "-b:a", "160k", "-ac", "2")
 		}
 	}
-	return append(args, "-max_muxing_queue_size", "4096",
+	args = append(args, "-max_muxing_queue_size", "4096",
 		"-f", "hls", "-hls_time", strconv.Itoa(SegmentSeconds), "-hls_list_size", "0",
-		"-hls_playlist_type", "event", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
-		"-hls_flags", "temp_file+independent_segments", "-start_number", "0",
+		"-hls_playlist_type", "event", "-hls_segment_type", "fmp4",
+		"-hls_flags", "temp_file+independent_segments", "-start_number", "0")
+	if p.Separate && p.AudioIndex >= 0 {
+		// The mapped video is output stream v:0 and the audio a:0; %v is
+		// each stream's name.
+		return append(args, "-hls_fmp4_init_filename", "init_%v.mp4",
+			"-var_stream_map", "v:0,agroup:aud,name:video a:0,agroup:aud,name:audio,default:yes",
+			"-master_pl_name", "index.m3u8",
+			"-hls_segment_filename", dir+"/%v/seg%d.m4s", dir+"/%v/index.m3u8")
+	}
+	return append(args, "-hls_fmp4_init_filename", "init.mp4",
 		"-hls_segment_filename", dir+"/seg%d.m4s", dir+"/index.m3u8")
 }
 

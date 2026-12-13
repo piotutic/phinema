@@ -84,6 +84,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{sid}", s.deleteSession)
 	mux.HandleFunc("GET /api/sessions/{sid}/index.m3u8", s.getPlaylist)
 	mux.HandleFunc("GET /api/sessions/{sid}/{name}", s.getSegment)
+	mux.HandleFunc("GET /api/sessions/{sid}/{stream}/{name}", s.getStreamFile)
 	mux.HandleFunc("GET /api/activity", s.getActivity)
 	mux.HandleFunc("GET /api/titles/{id}", s.getTitle)
 	mux.HandleFunc("PATCH /api/titles/{id}", s.patchTitle)

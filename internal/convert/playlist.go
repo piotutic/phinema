@@ -42,14 +42,14 @@ func (p playlist) find(index int) (segment, bool) {
 
 var segmentName = regexp.MustCompile(`^seg(\d{1,6})\.m4s$`)
 
-// fileKinds are the files of a session that may be served, by name; any
-// other name is refused, so a request can never reach outside the session's
-// folder.
-func fileKind(name string) (kind string, segmentIndex int) {
+// fileKind names what a file of a track is, by its name and the track's
+// init file's name; any other name is refused, so a request can never reach
+// outside the track's folder.
+func fileKind(name, init string) (kind string, segmentIndex int) {
 	switch name {
 	case "index.m3u8":
 		return "playlist", -1
-	case "init.mp4":
+	case init:
 		return "init", -1
 	}
 	if m := segmentName.FindStringSubmatch(name); m != nil {
@@ -74,7 +74,7 @@ func parsePlaylist(data []byte) playlist {
 		case line == "#EXT-X-ENDLIST":
 			p.ended = true
 		case line != "" && !strings.HasPrefix(line, "#"):
-			if kind, n := fileKind(line); kind == "segment" && dur > 0 {
+			if kind, n := fileKind(line, ""); kind == "segment" && dur > 0 {
 				p.segments = append(p.segments, segment{index: n, start: t, end: t + dur})
 				t += dur
 			}
@@ -101,4 +101,22 @@ func withStart(data []byte) []byte {
 	out = append(out, startTag...)
 	out = append(out, '\n')
 	return append(out, rest...)
+}
+
+// namesStream reports whether a multivariant playlist names a stream: an
+// EXT-X-STREAM-INF line followed by its URI. Until then it may be only
+// partly written.
+func namesStream(data []byte) bool {
+	inf := false
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		switch {
+		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"):
+			inf = true
+		case inf && line != "" && !strings.HasPrefix(line, "#"):
+			return true
+		}
+	}
+	return false
 }

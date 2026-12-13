@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
@@ -66,6 +65,11 @@ type Info struct {
 var errEnded = errors.New("conversion session ended")
 
 // session is one ffmpeg conversion and its folder of segments.
+//
+// Its main track is the muxed stream, or the video stream when picture and
+// sound are separate (media.Plan.Separate); that track paces ffmpeg, says
+// where the player is and bounds what the session serves. The audio track,
+// nil unless separate, follows it.
 type session struct {
 	id    string
 	item  int64
@@ -82,13 +86,18 @@ type session struct {
 	mu        sync.Mutex
 	state     string
 	err       string
-	list      playlist
-	refreshed time.Time // when the playlist was last read
-	pruned    int       // leading segments deleted
-	sizes     map[int]int64
-	bytes     int64
-	requested int // latest segment asked for; -1 before the first
+	main      track
+	audio     *track
+	master    bool      // the multivariant playlist names a stream (separate only)
+	refreshed time.Time // when the playlists were last read
+	bytes     int64     // of both tracks' segments on disk
 	lastSeen  time.Time
+	// trickle is how many bytes a second ffmpeg may read while held, for
+	// Apple's player (see trickles); 0 for others. budget is what it may
+	// read now, as of budgetAt.
+	trickle   float64
+	budget    float64
+	budgetAt  time.Time
 	holding   bool // the pacer is holding ffmpeg's input back
 	held      bool // it did since the last progress report
 	inputWait time.Duration
@@ -102,7 +111,7 @@ func (s *session) info() Info {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	in := Info{ID: s.id, Item: s.item, Start: s.start, Video: "transcode", Audio: "none",
-		Height: s.plan.Height, Hardware: s.last.Hardware, State: s.state, Error: s.err, Ready: len(s.list.segments) > 0}
+		Height: s.plan.Height, Hardware: s.last.Hardware, State: s.state, Error: s.err, Ready: s.ready()}
 	if s.plan.CopyVideo {
 		in.Video = "copy"
 	}
@@ -112,10 +121,10 @@ func (s *session) info() Info {
 			in.Audio = "copy"
 		}
 	}
-	in.To = s.start + s.list.produced()
+	in.To = s.start + s.main.list.produced()
 	in.From = in.To
-	if s.pruned < len(s.list.segments) {
-		in.From = s.start + s.list.segments[s.pruned].start
+	if s.main.pruned < len(s.main.list.segments) {
+		in.From = s.start + s.main.list.segments[s.main.pruned].start
 	}
 	if (s.state == stateStarting || s.state == stateRunning) && !s.holding {
 		switch {
@@ -126,6 +135,16 @@ func (s *session) info() Info {
 		}
 	}
 	return in
+}
+
+// ready says a player can start: every media playlist it reads lists a
+// segment and, with separate streams, the multivariant playlist names one;
+// s.mu is held.
+func (s *session) ready() bool {
+	if len(s.main.list.segments) == 0 {
+		return false
+	}
+	return s.audio == nil || (s.master && len(s.audio.list.segments) > 0)
 }
 
 func (s *session) touch() {
@@ -140,33 +159,25 @@ func (s *session) idleSince() time.Time {
 	return s.lastSeen
 }
 
-// segment marks segment n as asked for and reports whether it can be
-// served: listed in the playlist and not deleted. The player may have a
-// newer playlist than the one read last, so a segment not found makes the
-// session read it again.
-func (s *session) segment(n int) bool {
+// segment marks segment n of track t as asked for and reports whether it
+// can be served: listed in its playlist and not deleted. Only the main
+// track's request says where the player is: audio is cut on its own
+// timeline, so its numbers say nothing about the video's. The player may
+// have a newer playlist than the one read last, so a segment not found
+// makes the session read them again.
+func (s *session) segment(t *track, n int) bool {
 	s.mu.Lock()
 	s.lastSeen = time.Now()
-	s.requested = n
-	ok := s.serves(n)
+	t.requested = n
+	ok := t.serves(n)
 	s.mu.Unlock()
 	if !ok {
 		s.refresh()
 		s.mu.Lock()
-		ok = s.serves(n)
+		ok = t.serves(n)
 		s.mu.Unlock()
 	}
 	return ok
-}
-
-// serves reports whether segment n is listed and not deleted; s.mu is held.
-func (s *session) serves(n int) bool {
-	for i := s.pruned; i < len(s.list.segments); i++ {
-		if s.list.segments[i].index == n {
-			return true
-		}
-	}
-	return false
 }
 
 // ahead reports whether ffmpeg's output is far enough past what the player
@@ -174,13 +185,13 @@ func (s *session) serves(n int) bool {
 func (s *session) ahead() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.list.ended || s.state == stateDone || s.state == stateFailed {
+	if s.main.list.ended || s.state == stateDone || s.state == stateFailed {
 		return false
 	}
-	produced, asked := s.list.produced(), 0.0
-	if s.requested >= 0 {
+	produced, asked := s.main.list.produced(), 0.0
+	if s.main.requested >= 0 {
 		asked = produced
-		if seg, ok := s.list.find(s.requested); ok {
+		if seg, ok := s.main.list.find(s.main.requested); ok {
 			asked = seg.end
 		}
 	}
@@ -194,10 +205,11 @@ func (s *session) setHolding(on bool) {
 	s.mu.Unlock()
 }
 
-// wait blocks while the session is too far ahead of the player. The
-// playlist is read again when it is more than a moment old: a fast
-// conversion makes several seconds of video in that moment.
-func (s *session) wait(ctx context.Context) error {
+// wait blocks while the session is too far ahead of the player, apart from
+// what trickles allows; trickled says the read that follows counts against
+// that. The playlist is read again when it is more than a moment old: a
+// fast conversion makes several seconds of video in that moment.
+func (s *session) wait(ctx context.Context) (trickled bool, err error) {
 	for {
 		s.mu.Lock()
 		stale := time.Since(s.refreshed) > s.lim.pace/2
@@ -208,23 +220,27 @@ func (s *session) wait(ctx context.Context) error {
 		if !s.ahead() {
 			break
 		}
+		if s.trickles() {
+			trickled = true
+			break
+		}
 		s.setHolding(true)
 		t := time.NewTimer(s.lim.pace)
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			return ctx.Err()
+			return false, ctx.Err()
 		case <-s.ctx.Done():
 			t.Stop()
-			return errEnded
+			return false, errEnded
 		case <-t.C:
 		}
 	}
-	s.setHolding(false)
+	s.setHolding(trickled)
 	if s.ctx.Err() != nil {
-		return errEnded
+		return false, errEnded
 	}
-	return nil
+	return trickled, nil
 }
 
 func (s *session) addInputWait(d time.Duration) {
@@ -256,8 +272,11 @@ func (s *session) progress(p media.Progress) {
 	s.last, s.lastWait = p, s.inputWait
 }
 
-// finish records how ffmpeg ended.
+// finish records how ffmpeg ended. It reads the playlists first, as ffmpeg
+// left them: separate streams whose audio lists nothing, as when the chosen
+// track ends before the start, could never become ready, so they fail.
 func (s *session) finish(err error) {
+	s.refresh()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -267,6 +286,8 @@ func (s *session) finish(err error) {
 		if errors.Is(err, media.ErrUnavailable) {
 			s.err = "conversion needs ffmpeg, which is not installed"
 		}
+	case s.audio != nil && len(s.audio.list.segments) == 0:
+		s.state, s.err = stateFailed, "the audio track has no sound from this point"
 	default:
 		s.state = stateDone
 	}
@@ -287,56 +308,112 @@ func (s *session) monitor() {
 	}
 }
 
-// refresh reads the playlist and deletes segments the player has left
-// behind: those that ended more than the keep-behind time before the
-// segment it asked for last, and the oldest ones besides while the
-// session's segments take more than the disk limit. Segments at or after
-// the one asked for last are kept.
+// refresh reads the playlists and deletes segments the player has left
+// behind: main segments that ended more than the keep-behind time before
+// the one it asked for last, and the oldest ones besides while the
+// session's segments take more than the disk limit. Main segments at or
+// after the one asked for last are kept. Audio is cut on its own timeline,
+// so its segments go by time: those that end before the first main segment
+// kept. The player fetches audio apart from video, so audio at or after
+// the audio segment it asked for last is kept too.
 func (s *session) refresh() {
-	data, err := os.ReadFile(filepath.Join(s.dir, "index.m3u8"))
+	data, err := os.ReadFile(filepath.Join(s.main.dir, "index.m3u8"))
+	var audio, top []byte
+	if s.audio != nil {
+		audio, _ = os.ReadFile(filepath.Join(s.audio.dir, "index.m3u8"))
+		top, _ = os.ReadFile(filepath.Join(s.dir, "index.m3u8"))
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refreshed = time.Now()
 	if err != nil {
 		return
 	}
-	list := parsePlaylist(data)
-	s.list = list
-	if s.state == stateStarting && len(list.segments) > 0 {
+	s.main.list = parsePlaylist(data)
+	if s.audio != nil {
+		if audio != nil {
+			s.audio.list = parsePlaylist(audio)
+		}
+		s.master = s.master || namesStream(top)
+	}
+	if s.state == stateStarting && len(s.main.list.segments) > 0 {
 		s.state = stateRunning
 	}
-	var bytes int64
-	for _, seg := range list.segments[min(s.pruned, len(list.segments)):] {
-		size, ok := s.sizes[seg.index]
-		if !ok {
-			if fi, err := os.Stat(s.segmentPath(seg.index)); err == nil {
-				size = fi.Size()
-				s.sizes[seg.index] = size
-			}
-		}
-		bytes += size
+	bytes := s.main.size()
+	if s.audio != nil {
+		bytes += s.audio.size()
 	}
+	list := s.main.list
 	cut := -1.0
-	if seg, ok := list.find(s.requested); ok {
+	if seg, ok := list.find(s.main.requested); ok {
 		cut = seg.start - s.lim.behind
 	}
-	for s.pruned < len(list.segments) {
-		seg := list.segments[s.pruned]
-		if seg.index >= s.requested || (seg.end >= cut && bytes <= s.lim.maxBytes) {
+	for s.main.pruned < len(list.segments) {
+		seg := list.segments[s.main.pruned]
+		if seg.index >= s.main.requested || (seg.end >= cut && bytes <= s.lim.maxBytes) {
 			break
 		}
-		if err := os.Remove(s.segmentPath(seg.index)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		n, ok := s.main.prune()
+		if !ok {
 			break
 		}
-		bytes -= s.sizes[seg.index]
-		delete(s.sizes, seg.index)
-		s.pruned++
+		bytes -= n
+	}
+	if s.audio != nil && s.main.pruned > 0 {
+		kept := list.produced()
+		if s.main.pruned < len(list.segments) {
+			kept = list.segments[s.main.pruned].start
+		}
+		for s.audio.pruned < len(s.audio.list.segments) {
+			seg := s.audio.list.segments[s.audio.pruned]
+			if seg.index >= s.audio.requested || seg.end > kept {
+				break
+			}
+			n, ok := s.audio.prune()
+			if !ok {
+				break
+			}
+			bytes -= n
+		}
 	}
 	s.bytes = bytes
 }
 
-func (s *session) segmentPath(n int) string {
-	return filepath.Join(s.dir, "seg"+strconv.Itoa(n)+".m4s")
+// trickles reports whether a held session may read anyway. Apple's player
+// stops asking while it plays from its buffer, and gives up on a growing
+// playlist left unchanged for longer than 1.5 target durations, so once it
+// has asked, its session goes on reading at the trickle rate, a little
+// faster than the file plays, with at most a second's worth saved up. Not
+// past the disk limit.
+func (s *session) trickles() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	since := now.Sub(s.budgetAt).Seconds()
+	s.budgetAt = now
+	if s.trickle == 0 || s.main.requested < 0 || s.bytes > s.lim.maxBytes {
+		return false
+	}
+	s.budget = min(s.budget+s.trickle*since, s.trickle)
+	return s.budget > 0
+}
+
+// trickleRate is the bytes a second a session for req may read while held:
+// a quarter faster than the file plays, so its playlists keep changing in
+// time, and 0 but for Apple's player. Without a known bit rate it is 0 too,
+// and that player may stall after a long hold.
+func trickleRate(req Request, info media.Info) float64 {
+	if !req.Native {
+		return 0
+	}
+	return 1.25 * float64(info.Bitrate) / 8
+}
+
+// spend counts n bytes read on the trickle.
+func (s *session) spend(n int) {
+	s.mu.Lock()
+	s.budget -= float64(n)
+	s.mu.Unlock()
 }
 
 // pacedReader is ffmpeg's input for a session: reads wait while the session
@@ -349,11 +426,15 @@ type pacedReader struct {
 }
 
 func (p *pacedReader) Read(b []byte) (int, error) {
-	if err := p.s.wait(p.ctx); err != nil {
+	trickled, err := p.s.wait(p.ctx)
+	if err != nil {
 		return 0, err
 	}
 	start := time.Now()
 	n, err := p.ReadSeeker.Read(b)
+	if trickled {
+		p.s.spend(n)
+	}
 	p.s.addInputWait(time.Since(start))
 	return n, err
 }

@@ -189,10 +189,17 @@ type stream struct {
 // the way a player reads them.
 func output(t *testing.T, m *Manager, id string) []stream {
 	t.Helper()
+	return streamOutput(t, m, id, "", "init.mp4")
+}
+
+// streamOutput is output for one stream of a session: "" for the muxed
+// layout, "video" or "audio" for separate streams, with its init file.
+func streamOutput(t *testing.T, m *Manager, id, which, init string) []stream {
+	t.Helper()
 	_, ffprobe := tools(t)
 	var data []byte
-	for _, name := range []string{"init.mp4", "seg0.m4s"} {
-		file, err := m.File(id, name)
+	for _, name := range []string{init, "seg0.m4s"} {
+		file, err := m.File(id, which, name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -319,8 +326,8 @@ func TestAudioTrackSelection(t *testing.T) {
 func channelLevels(t *testing.T, m *Manager, id string) (left, right float64) {
 	t.Helper()
 	ffmpeg, _ := tools(t)
-	init, _ := m.File(id, "init.mp4")
-	seg, _ := m.File(id, "seg0.m4s")
+	init, _ := m.File(id, "", "init.mp4")
+	seg, _ := m.File(id, "", "seg0.m4s")
 	a, _ := os.ReadFile(init)
 	b, _ := os.ReadFile(seg)
 	joined := filepath.Join(t.TempDir(), "audio.mp4")
@@ -374,12 +381,47 @@ func TestThrottleHoldsNearThePlayer(t *testing.T) {
 
 	// Asking for the last segment made lets it go on, as far again.
 	last := int(held.To/media.SegmentSeconds) - 1
-	if _, err := m.File(in.ID, fmt.Sprintf("seg%d.m4s", last)); err != nil {
+	if _, err := m.File(in.ID, "", fmt.Sprintf("seg%d.m4s", last)); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the conversion to go on", func() bool {
 		now, _ := m.Status(in.ID)
 		return now.To >= held.To+lim.ahead-media.SegmentSeconds
+	})
+}
+
+// A held session for Apple's player goes on adding segments, a little
+// faster than real time, rather than stopping or running free.
+func TestNativeSessionGrowsWhileHeld(t *testing.T) {
+	args := append(picture(150, "640x360"), tone(150, 440)...)
+	file := makeVideo(t, "busy.mkv", append(args, "-c:v", "mpeg4", "-b:v", "8M", "-c:a", "ac3")...)
+	lim := defaultLimits
+	lim.ahead = 12
+	m, _ := startManager(t, lim, []string{file})
+	in, err := m.Start(context.Background(), Request{Item: 1, Audio: -1, Quality: "480p", Native: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready(t, m, in.ID)
+	if _, err := m.File(in.ID, "video", "seg0.m4s"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Once past the limit, every few seconds adds a segment or two.
+	growth := func() float64 {
+		before, _ := m.Status(in.ID)
+		time.Sleep(5 * time.Second)
+		after, _ := m.Status(in.ID)
+		return after.To - before.To
+	}
+	eventually(t, "the session to be held but growing", func() bool {
+		first := growth()
+		if first <= 0 || first > 10 {
+			return false
+		}
+		second := growth()
+		t.Logf("grew %.1f s, then %.1f s, in 5 s each", first, second)
+		return second > 0 && second <= 10
 	})
 }
 
@@ -395,7 +437,7 @@ func TestOldSegmentsAreDeleted(t *testing.T) {
 		in, _ = m.Status(in.ID)
 		return in.State == stateDone
 	})
-	if _, err := m.File(in.ID, "seg8.m4s"); err != nil {
+	if _, err := m.File(in.ID, "", "seg8.m4s"); err != nil {
 		t.Fatal(err)
 	}
 	// Segment 8 starts at 32 s: segments that ended before 24 s go, the
@@ -412,10 +454,10 @@ func TestOldSegmentsAreDeleted(t *testing.T) {
 			t.Errorf("segment %d still there: %v", n, err)
 		}
 	}
-	if _, err := m.File(in.ID, "seg2.m4s"); !errors.Is(err, ErrNotFound) {
+	if _, err := m.File(in.ID, "", "seg2.m4s"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a deleted segment: %v", err)
 	}
-	if _, err := m.File(in.ID, "seg5.m4s"); err != nil {
+	if _, err := m.File(in.ID, "", "seg5.m4s"); err != nil {
 		t.Errorf("a kept segment: %v", err)
 	}
 }
@@ -559,20 +601,27 @@ func TestFileNames(t *testing.T) {
 	}
 	ready(t, m, in.ID)
 	for _, name := range []string{"init.mp4", "seg0.m4s"} {
-		if _, err := m.File(in.ID, name); err != nil {
+		if _, err := m.File(in.ID, "", name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	for _, name := range []string{"", "index.m3u8", "../index.m3u8", "..", "seg0.m4s/..", "seg-1.m4s", "seg0.ts",
 		"seg1234567.m4s", "seg999.m4s", "/etc/passwd", "init.mp4.tmp", "seg0.m4s\x00"} {
-		if _, err := m.File(in.ID, name); !errors.Is(err, ErrNotFound) {
+		if _, err := m.File(in.ID, "", name); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
-	if _, err := m.File("../"+in.ID, "init.mp4"); !errors.Is(err, ErrNotFound) {
+	if _, err := m.File("../"+in.ID, "", "init.mp4"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a session id that is a path: %v", err)
 	}
-	pl, err := m.Playlist(context.Background(), in.ID)
+	// A muxed session has no separate streams.
+	if _, err := m.File(in.ID, "video", "seg0.m4s"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a video stream of a muxed session: %v", err)
+	}
+	if _, err := m.Playlist(context.Background(), in.ID, "audio"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an audio playlist of a muxed session: %v", err)
+	}
+	pl, err := m.Playlist(context.Background(), in.ID, "")
 	if err != nil || !strings.HasPrefix(string(pl), "#EXTM3U\n"+startTag+"\n") {
 		t.Errorf("playlist: %v\n%s", err, pl)
 	}
@@ -592,5 +641,273 @@ func TestParsePlaylist(t *testing.T) {
 	}
 	if p.produced() != 9.5 {
 		t.Errorf("produced %v", p.produced())
+	}
+}
+
+// Apple's player gets picture and sound as separate streams, each with its
+// own playlist, init file and segments, under a multivariant playlist.
+func TestSeparateStreams(t *testing.T) {
+	m, _ := startManager(t, defaultLimits, []string{h264AC3(t, 20)})
+	ctx := context.Background()
+	in, err := m.Start(ctx, Request{Item: 1, Audio: -1, Native: true, Plays: []string{"ac3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in = ready(t, m, in.ID)
+	if in.Video != "copy" || in.Audio != "copy" {
+		t.Errorf("session: %+v", in)
+	}
+	top, err := m.Playlist(ctx, in.ID, "")
+	if err != nil || !strings.Contains(string(top), "#EXT-X-STREAM-INF") || strings.Contains(string(top), startTag) {
+		t.Errorf("multivariant playlist: %v\n%s", err, top)
+	}
+	for _, stream := range []string{"video", "audio"} {
+		pl, err := m.Playlist(ctx, in.ID, stream)
+		if err != nil || !strings.HasPrefix(string(pl), "#EXTM3U\n"+startTag+"\n") || !strings.Contains(string(pl), "\nseg0.m4s\n") {
+			t.Errorf("%s playlist: %v\n%s", stream, err, pl)
+		}
+	}
+	if s := streamOutput(t, m, in.ID, "video", "init_video.mp4"); len(s) != 1 || s[0].Codec != "h264" {
+		t.Errorf("video stream: %+v", s)
+	}
+	if s := streamOutput(t, m, in.ID, "audio", "init_audio.mp4"); len(s) != 1 || s[0].Codec != "ac3" {
+		t.Errorf("audio stream: %+v", s)
+	}
+	for _, bad := range [][2]string{{"", "init.mp4"}, {"", "seg0.m4s"}, {"video", "init_audio.mp4"},
+		{"video", "init.mp4"}, {"video", "index.m3u8"}, {"subs", "seg0.m4s"}, {"../x", "seg0.m4s"}, {"video/..", "seg0.m4s"}} {
+		if _, err := m.File(in.ID, bad[0], bad[1]); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s/%s: %v", bad[0], bad[1], err)
+		}
+	}
+	if _, err := m.Playlist(ctx, in.ID, "subs"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown stream's playlist: %v", err)
+	}
+}
+
+// The video stream paces and prunes a session with separate streams; the
+// audio stream, cut on its own timeline, follows it by time.
+func TestSeparateAudioFollowsVideo(t *testing.T) {
+	lim := defaultLimits
+	lim.behind = 8
+	m, dir := startManager(t, lim, []string{h264AC3(t, 40)})
+	in, err := m.Start(context.Background(), Request{Item: 1, Audio: -1, Native: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the whole file", func() bool {
+		in, _ = m.Status(in.ID)
+		return in.State == stateDone
+	})
+	s, err := m.get(in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requested := func() int {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.main.requested
+	}
+
+	if _, err := m.File(in.ID, "audio", "seg9.m4s"); err != nil {
+		t.Fatal(err)
+	}
+	s.refresh()
+	if now, _ := m.Status(in.ID); requested() != -1 || now.From != in.From {
+		t.Fatalf("an audio request moved the player: requested %d, from %v", requested(), now.From)
+	}
+
+	if _, err := m.File(in.ID, "video", "seg8.m4s"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "old segments to be deleted", func() bool {
+		in, _ = m.Status(in.ID)
+		return in.From > 0
+	})
+	from := in.From - in.Start
+	data, err := os.ReadFile(filepath.Join(dir, in.ID, "audio", "index.m3u8"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted := 0
+	for _, seg := range parsePlaylist(data).segments {
+		_, err := os.Stat(filepath.Join(dir, in.ID, "audio", fmt.Sprintf("seg%d.m4s", seg.index)))
+		gone := errors.Is(err, os.ErrNotExist)
+		switch {
+		case gone && seg.end > from+0.01:
+			t.Errorf("audio segment %d (%.2f-%.2f s) deleted, video kept from %.2f s", seg.index, seg.start, seg.end, from)
+		case !gone && seg.end <= from-0.01:
+			t.Errorf("audio segment %d (%.2f-%.2f s) kept, video kept from %.2f s", seg.index, seg.start, seg.end, from)
+		}
+		if gone {
+			deleted++
+		}
+	}
+	if deleted == 0 {
+		t.Error("no audio segment deleted")
+	}
+}
+
+// A session with separate streams is ready once both streams list a
+// segment and the multivariant playlist names a stream, not before.
+func TestReadyWaitsForEveryPlaylist(t *testing.T) {
+	dir := t.TempDir()
+	s := &session{dir: dir, lim: defaultLimits, state: stateStarting, plan: media.Plan{AudioIndex: 1}}
+	s.main, s.audio = layout(dir, true)
+	list := "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.000000,\nseg0.m4s\n"
+	for _, step := range []struct {
+		file, data string
+		ready      bool
+	}{
+		{"video/index.m3u8", list, false},
+		{"index.m3u8", "#EXTM3U\n", false},
+		{"index.m3u8", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n", false},
+		// The sound may lag the picture: not ready while it lists nothing.
+		{"index.m3u8", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvideo/index.m3u8\n", false},
+		{"audio/index.m3u8", list, true},
+	} {
+		path := filepath.Join(dir, step.file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(step.data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s.refresh()
+		if got := s.info().Ready; got != step.ready {
+			t.Errorf("after %s %q: ready %v, want %v", step.file, step.data, got, step.ready)
+		}
+	}
+}
+
+// Over the disk limit, video is cut up to the segment the player asked for
+// last. Apple's player fetches sound on its own, so sound it has not asked
+// for yet stays, however far the video was cut.
+func TestDiskLimitKeepsUnfetchedAudio(t *testing.T) {
+	dir := t.TempDir()
+	lim := defaultLimits
+	lim.maxBytes = 1
+	s := &session{dir: dir, lim: lim, state: stateStarting, plan: media.Plan{AudioIndex: 1}}
+	s.main, s.audio = layout(dir, true)
+	var list strings.Builder
+	list.WriteString("#EXTM3U\n#EXT-X-TARGETDURATION:4\n")
+	for n := range 6 {
+		fmt.Fprintf(&list, "#EXTINF:4.000000,\nseg%d.m4s\n", n)
+	}
+	files := map[string]string{"index.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvideo/index.m3u8\n"}
+	for _, stream := range []string{"video", "audio"} {
+		files[stream+"/index.m3u8"] = list.String()
+		for n := range 6 {
+			files[fmt.Sprintf("%s/seg%d.m4s", stream, n)] = strings.Repeat("x", 100)
+		}
+	}
+	for name, data := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.refresh()
+	if !s.segment(s.audio, 2) || !s.segment(&s.main, 5) {
+		t.Fatal("segments not served")
+	}
+	s.refresh()
+	for n := range 6 {
+		_, err := os.Stat(filepath.Join(dir, "audio", fmt.Sprintf("seg%d.m4s", n)))
+		if n >= 2 && err != nil {
+			t.Errorf("audio segment %d, not fetched yet, was deleted: %v", n, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "video", "seg4.m4s")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("video before the one asked for is kept over the limit: %v", err)
+	}
+}
+
+// A conversion that ends with picture but no sound, as when the chosen
+// audio track ends before the start, fails; with separate streams it would
+// otherwise never be ready, and the player would wait for it forever.
+func TestSeparateWithoutAudioFails(t *testing.T) {
+	dir := t.TempDir()
+	s := &session{dir: dir, lim: defaultLimits, state: stateStarting, plan: media.Plan{AudioIndex: 1}, ctx: context.Background()}
+	s.main, s.audio = layout(dir, true)
+	for name, data := range map[string]string{
+		"index.m3u8":       "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvideo/index.m3u8\n",
+		"video/index.m3u8": "#EXTM3U\n#EXTINF:4.000000,\nseg0.m4s\n#EXT-X-ENDLIST\n",
+		"audio/index.m3u8": "#EXTM3U\n#EXT-X-ENDLIST\n",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.finish(nil)
+	if in := s.info(); in.State != stateFailed || in.Error == "" || in.Ready {
+		t.Errorf("ended without audio: %+v", in)
+	}
+}
+
+// While held, a session for Apple's player may still read its input at a set
+// rate, with at most a second's worth saved up.
+func TestHeldSessionTrickles(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		rate      float64 // bytes a second; 0 unless Apple's player
+		requested int
+		full      bool // over the disk limit
+		spent     int
+		since     time.Duration
+		want      bool
+	}{
+		{"hls.js player", 0, 10, false, 0, time.Second, false},
+		{"Apple's player that never asked", 1000, -1, false, 0, time.Second, false},
+		{"Apple's player, over the disk limit", 1000, 10, true, 0, time.Second, false},
+		{"Apple's player, a second later", 1000, 10, false, 0, time.Second, true},
+		{"Apple's player, read more than it earned", 1000, 10, false, 5000, time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &session{lim: defaultLimits, trickle: tc.rate}
+			s.main.requested = tc.requested
+			if tc.full {
+				s.bytes = s.lim.maxBytes + 1
+			}
+			s.budgetAt = time.Now().Add(-tc.since)
+			s.spend(tc.spent)
+			if got := s.trickles(); got != tc.want {
+				t.Errorf("trickles = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	// An hour held saves up only a second's worth.
+	s := &session{lim: defaultLimits, trickle: 1000, budgetAt: time.Now().Add(-time.Hour)}
+	s.main.requested = 10
+	if !s.trickles() {
+		t.Fatal("no reading after an hour held")
+	}
+	s.spend(1500)
+	if s.trickles() {
+		t.Error("read 1.5 s worth at once after an hour held")
+	}
+}
+
+func TestTrickleRate(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		native  bool
+		bitrate int64
+		want    float64
+	}{
+		{"hls.js player", false, 8000, 0},
+		{"Apple's player", true, 8000, 1250},
+		{"Apple's player, bit rate unknown", true, 0, 0},
+	} {
+		if got := trickleRate(Request{Native: tc.native}, media.Info{Bitrate: tc.bitrate}); got != tc.want {
+			t.Errorf("%s: %v bytes a second, want %v", tc.name, got, tc.want)
+		}
 	}
 }

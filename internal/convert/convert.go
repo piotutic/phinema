@@ -4,7 +4,8 @@
 // in a folder of its own. ffmpeg reads the item through the server's own
 // stream endpoint, which paces it: a session never runs more than three
 // minutes ahead of the segment its player asked for last, so a
-// conversion does not pull the whole torrent onto the disk.
+// conversion does not pull the whole torrent onto the disk. For Apple's
+// player a held session still reads on at a trickle (see session.trickles).
 package convert
 
 import (
@@ -144,6 +145,11 @@ type Request struct {
 	// Replace is a session of the same player to end first, so switching
 	// does not count against the limit twice.
 	Replace string
+	// Native is set for Apple's player, which plays HLS itself and is
+	// stricter than hls.js: it needs picture and sound as separate streams
+	// (see media.Plan.Separate), when there is sound, and gives up on a
+	// growing playlist that stops changing (see session.trickles).
+	Native bool
 }
 
 // Start starts a session and returns it. Copied video starts at the
@@ -175,6 +181,7 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 		return Info{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	plan.Software = !settings.Get(m.settings, settings.HardwareEncoding)
+	plan.Separate = req.Native && plan.AudioIndex >= 0
 	start := req.Start
 	if info.Duration > 0 {
 		start = min(start, max(0, info.Duration-1))
@@ -183,7 +190,7 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 	if err := m.reserve(); err != nil {
 		return Info{}, err
 	}
-	s, seek, err := m.newSession(ctx, req.Item, start, plan, url)
+	s, seek, err := m.newSession(ctx, req.Item, start, plan, trickleRate(req, info), url)
 	if err != nil {
 		m.release()
 		return Info{}, err
@@ -222,7 +229,7 @@ func (m *Manager) Start(ctx context.Context, req Request) (Info, error) {
 
 // newSession makes a session's folder and finds its real start: where a
 // copy of the video begins. seek is the time to hand ffmpeg.
-func (m *Manager) newSession(ctx context.Context, item int64, start float64, plan media.Plan, url string) (*session, float64, error) {
+func (m *Manager) newSession(ctx context.Context, item int64, start float64, plan media.Plan, trickle float64, url string) (*session, float64, error) {
 	seek := start
 	if plan.CopyVideo && start > 0 {
 		k, err := m.tools.Keyframe(ctx, url, start)
@@ -250,8 +257,9 @@ func (m *Manager) newSession(ctx context.Context, item int64, start float64, pla
 	s := &session{
 		id: id, item: item, start: start, plan: plan, dir: dir, lim: m.lim,
 		ctx: sctx, cancel: cancel, done: make(chan struct{}), watched: make(chan struct{}),
-		state: stateStarting, sizes: map[int]int64{}, requested: -1, lastSeen: time.Now(),
+		state: stateStarting, lastSeen: time.Now(), trickle: trickle,
 	}
+	s.main, s.audio = layout(dir, plan.Separate)
 	m.mu.Lock()
 	m.sessions[id] = s
 	m.mu.Unlock()
@@ -307,12 +315,19 @@ func (m *Manager) Status(id string) (Info, error) {
 // first segment.
 const playlistWait = 15 * time.Second
 
-// Playlist returns a session's playlist, made to start at its beginning.
-// Before the first segment exists it waits a while for it.
-func (m *Manager) Playlist(ctx context.Context, id string) ([]byte, error) {
+// Playlist returns a session's playlist for stream: "" for its top
+// playlist, which with separate streams is the multivariant playlist, and
+// "video" or "audio" for theirs. Media playlists are made to start at their
+// beginning. Before the session is ready it waits a while for it. Another
+// stream is ErrNotFound.
+func (m *Manager) Playlist(ctx context.Context, id, stream string) ([]byte, error) {
 	s, err := m.get(id)
 	if err != nil {
 		return nil, err
+	}
+	t, ok := s.track(stream)
+	if !ok {
+		return nil, ErrNotFound
 	}
 	s.touch()
 	ctx, cancel := context.WithTimeout(ctx, playlistWait)
@@ -330,33 +345,46 @@ func (m *Manager) Playlist(ctx context.Context, id string) ([]byte, error) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(s.dir, "index.m3u8"))
+	if t == nil {
+		data, err := os.ReadFile(filepath.Join(s.dir, "index.m3u8"))
+		if err != nil {
+			return nil, ErrNotFound
+		}
+		return data, nil
+	}
+	data, err := os.ReadFile(filepath.Join(t.dir, "index.m3u8"))
 	if err != nil {
 		return nil, ErrNotFound
 	}
 	return withStart(data), nil
 }
 
-// File returns the path of a session's init segment or of one of its media
-// segments. Any other name, a segment not listed yet and one already
-// deleted are ErrNotFound. Asking for a segment moves the player's position.
-func (m *Manager) File(id, name string) (string, error) {
-	kind, n := fileKind(name)
-	if kind != "init" && kind != "segment" {
-		return "", ErrNotFound
-	}
+// File returns the path of the init segment or of a media segment of one of
+// a session's streams: "" for a muxed session's only one, "video" or
+// "audio" for separate ones. Any other stream or name, a segment not listed
+// yet and one already deleted are ErrNotFound. Asking for a muxed or video
+// segment moves the player's position.
+func (m *Manager) File(id, stream, name string) (string, error) {
 	s, err := m.get(id)
 	if err != nil {
 		return "", err
 	}
-	if kind == "segment" {
-		if !s.segment(n) {
+	t, ok := s.track(stream)
+	if !ok || t == nil {
+		return "", ErrNotFound
+	}
+	kind, n := fileKind(name, t.init)
+	switch kind {
+	case "segment":
+		if !s.segment(t, n) {
 			return "", ErrNotFound
 		}
-	} else {
+	case "init":
 		s.touch()
+	default:
+		return "", ErrNotFound
 	}
-	return filepath.Join(s.dir, name), nil
+	return filepath.Join(t.dir, name), nil
 }
 
 // Pace wraps a reader of a session's input so that reads wait while the

@@ -1,6 +1,13 @@
 package media
 
 import (
+	"context"
+	"encoding/binary"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -130,4 +137,93 @@ func TestHLSArgs(t *testing.T) {
 	if slices.Contains(copied, "-ss") || slices.Contains(copied, "-c:a") || !slices.Contains(copied, "copy") || slices.Contains(copied, "-vaapi_device") {
 		t.Errorf("copy from the start: %v", copied)
 	}
+
+	// Apple's player: picture and sound as separate streams under a
+	// multivariant playlist.
+	separate := strings.Join(hlsArgs(url, 0, Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true, Separate: true}, "/tmp/s", x264), " ")
+	for _, want := range []string{
+		"-hls_fmp4_init_filename init_%v.mp4",
+		"-var_stream_map v:0,agroup:aud,name:video a:0,agroup:aud,name:audio,default:yes",
+		"-master_pl_name index.m3u8",
+		"-hls_segment_filename /tmp/s/%v/seg%d.m4s /tmp/s/%v/index.m3u8",
+	} {
+		if !strings.Contains(separate, want) {
+			t.Errorf("separate streams lack %q: %s", want, separate)
+		}
+	}
+	// Without sound there is nothing to separate.
+	silent := Plan{CopyVideo: true, AudioIndex: -1}
+	loud := silent
+	loud.Separate = true
+	if a, b := hlsArgs(url, 0, silent, "/tmp/s", x264), hlsArgs(url, 0, loud, "/tmp/s", x264); !slices.Equal(a, b) {
+		t.Errorf("separate without audio:\n%v\nwant\n%v", b, a)
+	}
+}
+
+// A conversion into separate streams gives a multivariant playlist that
+// names both, and each stream's init file holds no media of its own.
+func TestConvertSeparateStreams(t *testing.T) {
+	tools := realTools(t)
+	dir := t.TempDir()
+	video := filepath.Join(dir, "v.mkv")
+	out, err := exec.Command(tools.ffmpeg, "-loglevel", "error",
+		"-f", "lavfi", "-i", "testsrc2=duration=9:size=320x180:rate=24", "-f", "lavfi", "-i", "sine=duration=9",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "48", "-c:a", "aac", "-y", video).CombinedOutput()
+	if err != nil {
+		t.Skipf("ffmpeg could not make a test video: %v: %s", err, out)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, video)
+	}))
+	defer ts.Close()
+	outDir := filepath.Join(dir, "out")
+	if err := os.Mkdir(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan := Plan{CopyVideo: true, AudioIndex: 1, CopyAudio: true, Separate: true}
+	if err := tools.ConvertHLS(context.Background(), ts.URL, 0, plan, outDir, func(Progress) {}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	top := string(read("index.m3u8"))
+	for _, want := range []string{"#EXT-X-STREAM-INF", "\nvideo/index.m3u8", `URI="audio/index.m3u8"`, `CODECS="avc1.`} {
+		if !strings.Contains(top, want) {
+			t.Errorf("multivariant playlist lacks %q:\n%s", want, top)
+		}
+	}
+	for _, stream := range []string{"video", "audio"} {
+		list := string(read(stream + "/index.m3u8"))
+		if !strings.Contains(list, "\nseg0.m4s\n") || !strings.Contains(list, "#EXT-X-ENDLIST") {
+			t.Errorf("%s playlist:\n%s", stream, list)
+		}
+		if n := countBoxes(read(stream+"/init_"+stream+".mp4"), "moof"); n != 0 {
+			t.Errorf("%s init file holds %d fragments", stream, n)
+		}
+		if n := countBoxes(read(stream+"/seg0.m4s"), "moof"); n == 0 {
+			t.Errorf("%s/seg0.m4s holds no fragment", stream)
+		}
+	}
+}
+
+// countBoxes counts the top-level MP4 boxes of the given type in data.
+func countBoxes(data []byte, kind string) int {
+	n := 0
+	for len(data) >= 8 {
+		size := int(binary.BigEndian.Uint32(data))
+		if string(data[4:8]) == kind {
+			n++
+		}
+		if size < 8 || size > len(data) {
+			break
+		}
+		data = data[size:]
+	}
+	return n
 }

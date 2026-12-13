@@ -217,7 +217,7 @@ the table, budgets and baseline in the same commit.
 
 ### Backend
 
-Nothing left: B1-B9 have landed. `convert/convert.go` (425 lines) and
+Nothing left: B1-B9 have landed. `convert/convert.go` (460 lines) and
 `metadata/tmdb.go` (445) are each one concept, the conversion manager and
 the TMDB client, and stay whole; `store/titles.go` (408) sits at the line.
 

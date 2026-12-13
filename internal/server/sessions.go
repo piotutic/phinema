@@ -49,7 +49,9 @@ func toSessionJSON(in convert.Info) sessionJSON {
 // startSession takes {"start": seconds, "audio": stream index or null for
 // the default track, "quality": "original", "1080p", "720p", "480p" or
 // null for the default, "plays": what the browser decodes beyond H.264 and
-// AAC, such as ["hevc:10", "eac3"], "replace": a session to end first}.
+// AAC, such as ["hevc:10", "eac3"], "replace": a session to end first,
+// "native": true for Apple's player, which plays HLS itself (see
+// convert.Request.Native)}.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	id, ok := itemID(w, r)
 	if !ok {
@@ -61,11 +63,12 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		Quality *string  `json:"quality"`
 		Plays   []string `json:"plays"`
 		Replace string   `json:"replace"`
+		Native  bool     `json:"native"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	cr := convert.Request{Item: id, Start: req.Start, Audio: -1, Plays: req.Plays, Replace: req.Replace}
+	cr := convert.Request{Item: id, Start: req.Start, Audio: -1, Plays: req.Plays, Replace: req.Replace, Native: req.Native}
 	if req.Audio != nil {
 		if *req.Audio < 0 {
 			writeError(w, http.StatusBadRequest, "audio must be a stream index")
@@ -103,7 +106,27 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getPlaylist(w http.ResponseWriter, r *http.Request) {
-	data, err := s.conv.Playlist(r.Context(), r.PathValue("sid"))
+	s.writePlaylist(w, r, "")
+}
+
+// getSegment serves a session's init segment or a media segment. The name
+// is checked against the session's own file names before it becomes a path.
+func (s *Server) getSegment(w http.ResponseWriter, r *http.Request) {
+	s.writeFile(w, r, "")
+}
+
+// getStreamFile serves the playlist, init segment or a media segment of one
+// of a session's separate streams, "video" or "audio".
+func (s *Server) getStreamFile(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("name") == "index.m3u8" {
+		s.writePlaylist(w, r, r.PathValue("stream"))
+		return
+	}
+	s.writeFile(w, r, r.PathValue("stream"))
+}
+
+func (s *Server) writePlaylist(w http.ResponseWriter, r *http.Request, stream string) {
+	data, err := s.conv.Playlist(r.Context(), r.PathValue("sid"), stream)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -114,10 +137,8 @@ func (s *Server) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// getSegment serves a session's init segment or a media segment. The name
-// is checked against the session's own file names before it becomes a path.
-func (s *Server) getSegment(w http.ResponseWriter, r *http.Request) {
-	file, err := s.conv.File(r.PathValue("sid"), r.PathValue("name"))
+func (s *Server) writeFile(w http.ResponseWriter, r *http.Request, stream string) {
+	file, err := s.conv.File(r.PathValue("sid"), stream, r.PathValue("name"))
 	if err != nil {
 		s.fail(w, err)
 		return

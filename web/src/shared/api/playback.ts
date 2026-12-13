@@ -123,8 +123,15 @@ export type ConversionSession = {
  * POST /api/items/{id}/sessions. null audio is the file's default track.
  * `plays` is what this browser decodes beyond H.264 and AAC ("hevc:10",
  * "eac3"): the server copies such streams instead of converting them.
+ * `native` is true when the video element plays HLS itself (Apple's player),
+ * which is stricter than hls.js: it refuses picture and sound in the same fMP4
+ * segments, so the session serves them as separate streams, and it gives up
+ * on a growing playlist that stops changing, so a held session keeps adding to
+ * it.
  */
-export type SessionRequest = { start: number; audio: number | null; quality: Quality; plays: string[]; replace: string | null };
+export type SessionRequest = {
+  start: number; audio: number | null; quality: Quality; plays: string[]; replace: string | null; native: boolean;
+};
 
 /** GET /api/items/{id}/stats. Rates in bytes per second. */
 export type ItemStats = {

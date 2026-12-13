@@ -100,6 +100,47 @@ func TestConversionSessionAPI(t *testing.T) {
 		t.Errorf("session files left: %v", entries)
 	}
 	eventually(t, "the input to be closed", func() bool { return !a.engine.Streaming(seed.Meta.InfoHash) })
+
+	// Apple's player asks for picture and sound as separate streams.
+	status, s, body = start(`{"start": 30, "native": true}`)
+	if status != http.StatusCreated {
+		t.Fatalf("start separate: status %d: %s", status, body)
+	}
+	base = "/api/sessions/" + s.ID
+	eventually(t, "both streams' first segments", func() bool {
+		a.getJSON(base, &s)
+		return s.Ready
+	})
+	status, header, playlist = a.do("GET", s.PlaylistURL, "", nil)
+	if status != http.StatusOK || header.Get("Content-Type") != "application/vnd.apple.mpegurl" ||
+		!strings.Contains(string(playlist), "\nvideo/index.m3u8") || !strings.Contains(string(playlist), `URI="audio/index.m3u8"`) {
+		t.Fatalf("multivariant playlist: status %d\n%s", status, playlist)
+	}
+	for _, stream := range []string{"video", "audio"} {
+		status, header, list := a.do("GET", base+"/"+stream+"/index.m3u8", "", nil)
+		if status != http.StatusOK || header.Get("Content-Type") != "application/vnd.apple.mpegurl" ||
+			!strings.Contains(string(list), "#EXT-X-START:TIME-OFFSET=0") || !strings.Contains(string(list), "\nseg0.m4s\n") {
+			t.Errorf("%s playlist: status %d\n%s", stream, status, list)
+		}
+		for _, name := range []string{"init_" + stream + ".mp4", "seg0.m4s"} {
+			status, header, data := a.do("GET", base+"/"+stream+"/"+name, "", nil)
+			if status != http.StatusOK || header.Get("Content-Type") != "video/mp4" || len(data) < 8 {
+				t.Errorf("%s/%s: status %d, %d bytes", stream, name, status, len(data))
+			}
+		}
+	}
+	for _, path := range []string{"init.mp4", "seg0.m4s", "subs/index.m3u8", "video/init_audio.mp4",
+		"video/..%2f..%2fdb%2fphinema.db", "audio/init_video.mp4", "video/seg0.ts", "video/seg999.m4s", "audio/index.m3u8.tmp"} {
+		if status, _, _ := a.do("GET", base+"/"+path, "", nil); status != http.StatusNotFound {
+			t.Errorf("%s: status %d", path, status)
+		}
+	}
+	if status, _, _ := a.do("DELETE", base, "", nil); status != http.StatusNoContent {
+		t.Fatalf("delete separate: status %d", status)
+	}
+	if entries, _ := os.ReadDir(a.sessionDir); len(entries) != 0 {
+		t.Errorf("session files left: %v", entries)
+	}
 }
 
 func TestConversionWithoutFFmpeg(t *testing.T) {
