@@ -221,7 +221,7 @@ a.episode:hover .still-play {
 }
 .person span {
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   line-height: 1.25;
 }
 

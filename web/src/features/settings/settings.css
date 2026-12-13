@@ -75,7 +75,12 @@
   border-radius: 0.4rem;
   background: rgba(255, 255, 255, 0.06);
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
+}
+/* The variable's name keeps the lock's size; code's usual 0.85em would put
+   it under the 0.8rem floor. */
+.lock code {
+  font-size: 1em;
 }
 .lock .icon {
   width: 0.95rem;
@@ -215,13 +220,13 @@
 }
 .about-env {
   color: var(--dim);
-  font-size: 0.72rem;
+  font-size: 0.8rem;
 }
 .attribution {
   margin-top: 1rem;
   padding: 0 0.2rem;
   color: var(--dim);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   line-height: 1.5;
   max-width: 40rem;
 }

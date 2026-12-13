@@ -189,13 +189,26 @@ html:has(.player) body {
   flex: 1 1 0;
   min-width: 0;
 }
-/* The menus and extras. Fullscreen stays outside them, so it always shows. */
+/* The menus and extras. Fullscreen stays outside them, so it always shows.
+   Where the row cannot hold them all (phones, or a wide font), they scroll
+   sideways, under the finger, by the wheel (see Player) and to the focused
+   one by keys, instead of running over Fullscreen. The padding leaves room
+   for a focused button's ring, which the scrolling would clip. */
 .player-tools {
   flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.35rem;
+  padding: 0.3rem;
+  margin: -0.3rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.player-tools::-webkit-scrollbar {
+  display: none;
 }
 .text-btn {
   height: 3rem;
@@ -544,7 +557,7 @@ html:has(.player) body {
 .next-text small {
   color: var(--accent);
   font-weight: 700;
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -765,7 +778,7 @@ html:has(.player) body {
   border-top: 1px solid var(--line);
 }
 .panel-section h3 {
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -862,8 +875,10 @@ html:has(.player) body {
   white-space: nowrap;
 }
 
-/* Below a TV or a wide window, menus with an icon show only the icon. */
-@media (max-width: 1099px) {
+/* Below a wide window, menus with an icon show only the icon. The controls
+   are in rem and grow with the root size, so the full labels only fit from
+   about 1366px wide (measured with a wide fallback font). */
+@media (max-width: 1399px) {
   .text-btn.has-icon {
     width: 3rem;
     padding: 0;
@@ -883,10 +898,7 @@ html:has(.player) body {
     display: none;
   }
 }
-/* Narrow: a tighter row. Where even that cannot hold everything (phones),
-   the menus and extras scroll sideways, under the finger, by the wheel
-   (see Player) and to the focused one by keys. The padding leaves room for
-   a focused button's ring, which the scrolling would clip. */
+/* Narrow: a tighter row. */
 @media (max-width: 899px) {
   .player {
     --controls-h: 6.45rem;
@@ -910,17 +922,6 @@ html:has(.player) body {
   .time-btn {
     padding: 0 0.4rem;
     font-size: 0.8rem;
-  }
-  .player-tools {
-    padding: 0.3rem;
-    margin: -0.3rem;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-  }
-  .player-tools::-webkit-scrollbar {
-    display: none;
   }
 }
 

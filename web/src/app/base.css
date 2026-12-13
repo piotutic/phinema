@@ -24,9 +24,12 @@
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-/* Type scales with the screen, so a 1080p TV gets sofa-distance sizes. */
+/* Type grows with the screen and has no ceiling, so a 4K page scales like
+   a 1080p one. The fixed 10px part is what lets browser zoom enlarge it: a
+   pure vw size shrinks as fast as zoom grows each pixel, so Ctrl + did
+   nothing. */
 html {
-  font-size: clamp(14px, 1.08vw, 24px);
+  font-size: max(14px, calc(10px + 0.56vw));
   -webkit-text-size-adjust: 100%;
   background: var(--bg);
 }
@@ -138,7 +141,7 @@ main:focus-visible {
   color: var(--accent);
 }
 .eyebrow {
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -162,7 +165,7 @@ main:focus-visible {
   border: 1px solid var(--line-strong);
   border-radius: 0.35rem;
   padding: 0.05rem 0.42rem;
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   font-weight: 700;
   color: var(--text);
   letter-spacing: 0.02em;
