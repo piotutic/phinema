@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { Episode, Item, Season } from "../../shared/api/library";
 import { Art } from "../../shared/ui/Art";
 import { Progress } from "../../shared/ui/Cards";
-import { HealthBadge } from "../../shared/ui/Health";
+import { HealthSignal } from "../../shared/ui/Health";
+import { signalTone } from "../../shared/lib/health";
 import { Icon } from "../../shared/ui/Icons";
 import { formatRemaining, formatRuntime } from "../../shared/lib/format";
 import { fraction, isInProgress, isWatched } from "../../shared/lib/progress";
@@ -86,10 +87,14 @@ function EpisodeRow({ titleName, season, ep, items }: { titleName: string; seaso
           {ep.episode}. {name}
         </b>
         {status && <span className={item ? "episode-status" : "episode-status missing"}>{status}</span>}
-        {item && !isWatched(item) && <HealthBadge item={item} />}
         {ep.overview && <span className="episode-overview">{ep.overview}</span>}
       </div>
-      {runtime ? <span className="episode-dur">{formatRuntime(runtime)}</span> : null}
+      {/* Runtime and signal share the last column; the signal's slot is always
+          there, so every row's signal lines up. */}
+      <span className="episode-side">
+        {runtime ? <span className="episode-dur">{formatRuntime(runtime)}</span> : null}
+        <span className="episode-signal">{item && !isWatched(item) && <HealthSignal tone={signalTone(item)} />}</span>
+      </span>
     </>
   );
 

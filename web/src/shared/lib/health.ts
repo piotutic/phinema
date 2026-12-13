@@ -49,3 +49,19 @@ export function titleHealth(title: Pick<Title, "kind">, items: Item[]): "ready" 
   const h = playTarget(title, items)?.item.health;
   return h === "ready" || h === "slow" || h === "unavailable" ? h : null;
 }
+
+/** The four states the signal glyph draws; unknown and checking draw none. */
+export type SignalTone = "ready" | "good" | "slow" | "unavailable";
+
+/** What the glyph says to a screen reader. There are no visible words. */
+export const signalWords: Record<SignalTone, string> = {
+  ready: "Starts at once",
+  good: "Should start quickly",
+  slow: "Slow start",
+  unavailable: "May not play",
+};
+
+export function signalTone(item: Item): SignalTone | null {
+  const h = item.health;
+  return h === "ready" || h === "good" || h === "slow" || h === "unavailable" ? h : null;
+}

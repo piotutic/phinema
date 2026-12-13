@@ -76,7 +76,7 @@ export function poster(title: string, year: number | null): string {
     .map((l, i) => `<text x="34" y="${(top + (i + 1) * size).toFixed(0)}" font-size="${size}">${esc(l)}</text>`)
     .join("");
   // The year sits just above the title, not in a top corner: the app draws a
-  // health dot at top left and a "Series" badge at top right of a poster.
+  // health signal at top left and a "Series" badge at top right of a poster.
   return svg(
     400,
     600,

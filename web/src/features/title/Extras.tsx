@@ -1,10 +1,10 @@
 import type { CastMember, Item, TitleDetail } from "../../shared/api/library";
 import { Art } from "../../shared/ui/Art";
 import { Progress } from "../../shared/ui/Cards";
-import { HealthBadge } from "../../shared/ui/Health";
+import { HealthSignal } from "../../shared/ui/Health";
 import { Icon } from "../../shared/ui/Icons";
 import { fileName, formatRemaining, formatSize, percent, plural, resolutionOf } from "../../shared/lib/format";
-import { healthBadge } from "../../shared/lib/health";
+import { healthBadge, signalTone } from "../../shared/lib/health";
 import { fraction, isInProgress, isWatched } from "../../shared/lib/progress";
 import { playTarget } from "../../shared/lib/titles";
 import { href } from "../../shared/nav/router";
@@ -25,9 +25,10 @@ export function Versions({ items }: { items: Item[] }) {
                 <span className="version-name">{fileName(it.path)}</span>
                 <span className="version-meta">
                   {formatSize(it.size)} · {percent(it.cached, it.size)}% on disk
-                  {healthBadge(it, Date.now() / 1000) && " · "}
-                  <HealthBadge item={it} />
                   {state && ` · ${state}`}
+                </span>
+                <span className="version-signal">
+                  <HealthSignal tone={signalTone(it)} />
                 </span>
                 <Icon name="play" />
                 {it.progress && <Progress value={fraction(it.progress)} />}

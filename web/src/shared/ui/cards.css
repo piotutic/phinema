@@ -115,39 +115,50 @@
   border-radius: 0.3rem;
   padding: 0.15rem 0.4rem;
 }
-/* How soon a video would start. The tone sets the colour; the words say it. */
-.health {
-  justify-self: start;
-  font-size: 0.8rem;
-  font-weight: 700;
+/* How soon a video would start (HealthSignal). The tone colours the lit
+   bars and the corner mark; unlit bars are a faint white on any surface.
+   Not amber --accent for slow: that gold means "selected" here. */
+.signal {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
 }
-.health-ready {
+.signal-dim {
+  fill: rgba(255, 255, 255, 0.16);
+}
+.signal-ready {
   color: var(--good);
 }
-.health-slow {
-  color: var(--accent);
+.signal-good {
+  color: var(--soft);
 }
-.health-unavailable {
+.signal-slow {
+  color: var(--warn);
+}
+.signal-unavailable {
   color: var(--danger);
 }
-.health-good,
-.health-checking {
-  color: var(--muted);
-}
-/* Top left, opposite the "Series" badge; the ring shows on any poster. */
-.health-dot {
+/* Top left, opposite the "Series" badge; the backing shows it on any poster. */
+.card-signal {
   position: absolute;
-  left: 0.6rem;
-  top: 0.6rem;
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6);
+  left: 0.5rem;
+  top: 0.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0.22rem;
+  border-radius: 0.4rem;
+  background: rgba(9, 11, 15, 0.72);
 }
-/* Generated art puts the year where the dot sits: move it past the dot. */
-.card:has(.health-dot) .art-kicker {
-  left: 1.7rem;
+/* Generated art puts the year where the signal sits: move it past it. */
+.card:has(.card-signal) .art-kicker {
+  left: 2.4rem;
+}
+/* A phone poster is too narrow for the year between the signal and the
+   "Series" badge; the card's label still says the year. */
+@media (max-width: 700px) {
+  .card:has(.card-signal):has(.card-badge) .art-kicker {
+    display: none;
+  }
 }
 .card-left {
   position: absolute;

@@ -160,14 +160,26 @@ a.episode:hover .still-play {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* The last column: runtime, then a fixed slot for the signal, filled or not,
+   so the signals line up. Side by side here; stacked on phones. */
+.episode-side {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-top: 0.2rem;
+  padding-right: 0.4rem;
+}
+.episode-signal {
+  width: 1.1rem;
+  display: flex;
+}
 .episode-dur {
   color: var(--muted);
   font-size: 0.86rem;
   font-weight: 600;
-  padding-right: 0.4rem;
   white-space: nowrap;
-  align-self: flex-start;
-  margin-top: 0.2rem;
 }
 
 /* Sections under the top */
@@ -234,8 +246,8 @@ a.episode:hover .still-play {
 .version {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "tag name play" "tag meta play";
+  grid-template-columns: auto minmax(0, 1fr) 1.1rem auto;
+  grid-template-areas: "tag name signal play" "tag meta signal play";
   column-gap: 1rem;
   align-items: center;
   padding: 0.8rem 1rem;
@@ -268,6 +280,10 @@ a.episode:hover .still-play {
   grid-area: meta;
   color: var(--muted);
   font-size: 0.85rem;
+}
+.version-signal {
+  grid-area: signal;
+  display: flex;
 }
 .version > .icon {
   grid-area: play;
@@ -322,6 +338,12 @@ a.episode:hover .still-play {
   }
   .episode-overview {
     -webkit-line-clamp: 1;
+  }
+  .episode-side {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+    padding-right: 0;
   }
   .detail-info .actions .btn:not(.icon) {
     padding: 0 1.1rem;
