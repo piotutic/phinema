@@ -7,7 +7,7 @@ import { ErrorState } from "../../shared/ui/States";
 import { Icon } from "../../shared/ui/Icons";
 import { episodeCode, genreCounts, itemsByTitle, playTarget, sortTitles } from "../../shared/lib/titles";
 import { continueWatching, type ResumeEntry } from "./continueWatching";
-import { formatRemaining, formatRuntime, plural, resolutionOf } from "../../shared/lib/format";
+import { formatRuntime, plural, resolutionOf } from "../../shared/lib/format";
 import { useLibrary } from "../../shared/api/useLibrary";
 import { focusElement, scrollBehavior } from "../../shared/nav/focus";
 import { useBackHandler } from "../../shared/nav/keys";
@@ -209,16 +209,14 @@ function resolveHero(lib: Library, key: string | null): HeroData | null {
     if (!title) return null;
   }
   const items = lib.items.filter((i) => i.titleId === title?.id);
-  const target = item ? { item, label: "Resume" } : title ? playTarget(title, items) : null;
+  // The episode goes on the button, as on the title page; the card below
+  // already shows the time left, so the hero's meta leaves both out.
+  const code = item ? episodeCode(item) : "";
+  const target = item ? { item, label: code ? `Resume ${code}` : "Resume" } : title ? playTarget(title, items) : null;
   const file = target?.item ?? items[0];
   const res = file ? resolutionOf(file.path) : null;
 
   const meta: string[] = [];
-  if (item) {
-    const code = episodeCode(item);
-    if (code) meta.push(code);
-    if (item.progress) meta.push(formatRemaining(item.progress));
-  }
   const year = title?.year ?? item?.year;
   if (year) meta.push(String(year));
   if (title?.kind === "show" && title.seasonCount) meta.push(plural(title.seasonCount, "season"));
