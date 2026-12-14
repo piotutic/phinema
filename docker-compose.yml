@@ -1,6 +1,10 @@
 services:
   phinema:
     build: .
+    # Tag the build phinema:latest, the image `docker build -t phinema .`
+    # makes, instead of Compose's <folder>-phinema, so Compose and docker run
+    # start the same build.
+    image: phinema
     # A plain name for `docker logs phinema` and the like, rather than
     # Compose's <folder>-phinema-1. Phinema runs as a single container, so
     # no second copy needs a name of its own.
