@@ -6,8 +6,13 @@ services:
       - "8080:8080"           # web UI
       - "42069:42069/tcp"     # BitTorrent peers
       - "42069:42069/udp"
+    # The library, the database and the download cache live in a Docker
+    # volume rather than a folder in this checkout, so deleting or
+    # re-cloning the repository keeps them. The volume also takes the
+    # ownership of the image's /data, which a folder Docker creates here
+    # would not: it would belong to root and the server could not write.
     volumes:
-      - ./data:/data
+      - phinema-data:/data
     # Convert video on the graphics chip (Intel or AMD) instead of the
     # processor: give the container the chip, and the group that may use
     # it. The group's number differs between systems; find yours with
@@ -29,3 +34,9 @@ services:
       # TMDB API key or read access token, for posters, descriptions and
       # cast. Titles in the library are sent to TMDB to look them up.
       # - PHINEMA_TMDB_KEY=
+
+volumes:
+  phinema-data:
+    # A fixed name, without Compose's project prefix, so a container started
+    # with `docker run -v phinema-data:/data` uses the same data.
+    name: phinema-data

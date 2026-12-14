@@ -16,6 +16,29 @@ docker compose up -d --build
 
 Then open http://localhost:8080. Settings are in the web UI.
 
+## Where your data lives
+
+Everything Phinema keeps is in the Docker volume `phinema-data`, mounted at
+`/data` in the container: the database (`db/phinema.db`, with your library,
+torrents and watch progress), posters and subtitles under `db/`, and the
+downloaded torrent data under `cache/`. It is not in this checkout, so
+deleting or re-cloning the repository keeps it, and so do
+`docker compose down`, rebuilds and upgrades.
+
+To back up the database, which is small and is all you need to get your
+library back (the cache downloads again):
+
+```sh
+docker compose exec phinema tar -C /data -cf - db | gzip > phinema-db.tar.gz
+```
+
+To delete everything, library, torrents and cache, which cannot be undone:
+
+```sh
+docker compose down
+docker volume rm phinema-data
+```
+
 ## Converting video
 
 A video the browser cannot play is converted while it plays. That runs on
