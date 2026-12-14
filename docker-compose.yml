@@ -44,3 +44,8 @@ volumes:
     # A fixed name, without Compose's project prefix, so a container started
     # with `docker run -v phinema-data:/data` uses the same data.
     name: phinema-data
+
+networks:
+  default:
+    # Rather than Compose's <folder>_default, to match the container's name.
+    name: phinema
