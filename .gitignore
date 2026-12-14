@@ -1,5 +1,6 @@
 /data/
 /phinema
+/docker-compose.override.yml
 .DS_Store
 .claude/
 

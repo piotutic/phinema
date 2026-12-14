@@ -45,8 +45,8 @@ A video the browser cannot play is converted while it plays. That runs on
 the processor unless the server has video hardware ffmpeg can use: an Intel
 or AMD graphics chip on Linux (through VA-API or Quick Sync), an Nvidia card
 where ffmpeg was built for it, or any Mac. In Docker, the container has to be
-given the chip: uncomment `devices` and `group_add` in `docker-compose.yml`.
-Phinema tries the hardware when it first converts, falls back to the
+given the chip in a `docker-compose.override.yml`, which git ignores; the
+comment in `docker-compose.yml` shows what goes in it. Phinema tries the hardware when it first converts, falls back to the
 processor if that fails, and the player's stats say "(hardware)" when the
 chip is doing the work. "Convert on the graphics chip" in Settings turns it
 off.
